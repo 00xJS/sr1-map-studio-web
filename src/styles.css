@@ -274,6 +274,10 @@ table.mats tr:hover td { background: #22172a; }
   .side { border-left: 0; border-top: 1px solid var(--line); }
   .form-grid { grid-template-columns: 1fr; }
   .topnav { flex-wrap: wrap; padding: 10px 16px; }
+  /* Six links don't fit a phone: the row scrolls sideways instead of widening the page. */
+  .topnav nav { flex-basis: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .topnav nav::-webkit-scrollbar { display: none; }
+  .topnav nav a { flex: none; white-space: nowrap; }
   .page { padding: 20px 16px 48px; }
 }
 
