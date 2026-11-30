@@ -6,7 +6,7 @@
 // textures as recipes (generator settings or a starter-library id) that the
 // viewer's browser remakes. So nothing uploaded by a user, and nothing from
 // Saints Row, can ride along: there are no image bytes in a share at all.
-import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate'
+import { Inflate, gzipSync, strFromU8, strToU8 } from 'fflate'
 import { isPose, standInObj, validFigureScale, type PoseId } from '../lib/dummies/figure'
 import { gameSignature, MB } from '../lib/hubRules'
 import { isDataPackPath, normalizeProject, type Project, type Vec3 } from '../lib/project'
@@ -469,8 +469,28 @@ export function unpackShareText(bytes: Uint8Array): string {
   if (bytes.length > SHARE_LIMITS.packedBytes * 1.1) throw new Error('This shared map is too large.')
   // gzip ends with the unpacked size (mod 4 GB): check it before unpacking.
   const n = bytes.length, size = (bytes[n - 4] | (bytes[n - 3] << 8) | (bytes[n - 2] << 16) | (bytes[n - 1] << 24)) >>> 0
-  if (size > SHARE_LIMITS.modelChars + SHARE_LIMITS.projectChars + MB) throw new Error('This shared map is too large.')
-  return strFromU8(gunzipSync(bytes))
+  const max = SHARE_LIMITS.modelChars + SHARE_LIMITS.projectChars + MB
+  if (size > max) throw new Error('This shared map is too large.')
+  // That size is the sender's word (and wraps at 4 GB): count what really comes out, and stop at the limit.
+  const parts: Uint8Array[] = []
+  let total = 0
+  const inflate = new Inflate((chunk) => {
+    total += chunk.length
+    if (total > max) throw new Error('This shared map is too large.')
+    parts.push(chunk)
+  })
+  // The gzip header: ten bytes, then an extra field, a file name and a comment if its flags say so, and a header checksum.
+  const flags = bytes[3]
+  let start = 10
+  if (flags & 4) start += (bytes[10] | (bytes[11] << 8)) + 2
+  for (let texts = ((flags >> 3) & 1) + ((flags >> 4) & 1); texts > 0 && start < n; start++) if (!bytes[start]) texts--
+  start += flags & 2
+  const body = bytes.subarray(Math.min(start, n), Math.max(start, n - 8))
+  for (let at = 0; at < body.length; at += 65536) inflate.push(body.subarray(at, at + 65536), at + 65536 >= body.length)
+  const out = new Uint8Array(total)
+  let o = 0
+  for (const p of parts) { out.set(p, o); o += p.length }
+  return strFromU8(out)
 }
 
 export function toBase64(bytes: Uint8Array): string {

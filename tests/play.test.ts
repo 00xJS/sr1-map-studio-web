@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { gzipSync } from 'fflate'
 import {
   DROP_RADIUS, PICKUP_RADIUS, availableRuns, bestTime, elapsed, formatTime, inDropoff, newRun, pickupsOf, progress, recordTime,
   stepRun, targets, visible, weaponName, type TimeStore,
@@ -237,6 +238,14 @@ describe('share documents', () => {
     packed[n - 4] = big & 0xff; packed[n - 3] = (big >> 8) & 0xff; packed[n - 2] = (big >> 16) & 0xff; packed[n - 1] = (big >>> 24) & 0xff
     expect(() => unpackShare(packed)).toThrow(/too large/)
     expect(() => unpackShare(new Uint8Array([1, 2, 3]))).toThrow()
+  })
+  it('refuses a gzip bomb whose size field lies', () => {
+    // 21 MB of zeros packs to about 20 KB; the last four bytes then claim it unpacks to 100.
+    const lie = gzipSync(new Uint8Array(21 * 1024 * 1024))
+    lie.set([100, 0, 0, 0], lie.length - 4)
+    expect(() => unpackShare(lie)).toThrow(/too large/)
+    const d = doc()
+    for (const level of [3, 9] as const) expect(unpackShare(packShare(d, level))).toEqual(JSON.parse(JSON.stringify(d)))
   })
   it('makes unguessable link tokens', () => {
     const a = newShareToken(), b = newShareToken()
