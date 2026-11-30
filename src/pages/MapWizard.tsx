@@ -182,8 +182,8 @@ export function MapWizard({ busy, progress = null, footer = null, onCreate, init
           </span>
         )}
         <span className="faint small">
-          <span style={{ color: '#ff4d4d' }}>●</span> red <span style={{ color: '#4d8dff' }}>●</span> blue <span style={{ color: '#f2f2f2' }}>●</span> anyone{' '}
-          <span style={{ color: '#ffd23f' }}>●</span> weapon <span style={{ color: '#3dff9a' }}>●</span> chains drop-off · lighter is taller, tan is a deck or ramp. Seed {o.seed}.
+          <span className="key-dot" style={{ color: '#ff4d4d' }}>●</span> red <span className="key-dot" style={{ color: '#4d8dff' }}>●</span> blue <span className="key-dot" style={{ color: '#f2f2f2' }}>●</span> anyone{' '}
+          <span className="key-dot" style={{ color: '#ffd23f' }}>●</span> weapon <span className="key-dot" style={{ color: '#3dff9a' }}>●</span> chains drop-off · lighter is taller, tan is a deck or ramp. Seed {o.seed}.
         </span>
       </div>
       <FooterActions footer={footer}>

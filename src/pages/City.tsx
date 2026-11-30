@@ -247,7 +247,7 @@ export default function City() {
               <div className="card col" style={{ gap: 8 }}>
                 <span className="section-title">Found {shown.length}{holes.length !== shown.length ? ` of ${holes.length}` : ''}</span>
                 <label className="row small"><input type="checkbox" checked={nearStreet} onChange={(e) => setNearStreet(e.target.checked)} /> Only within {NEAR_STREET} m of street level</label>
-                <span className="faint small"><span style={{ color: '#ff5a5a' }}>●</span> a raised floor the game may not treat as solid · <span style={{ color: '#ffb02e' }}>●</span> open top: no roof seen from above. These are candidates to check in game: part of the game's road and ground collision can't be read yet, so expect some false alarms, mostly on ramps and freeways.</span>
+                <span className="faint small"><span className="key-dot" style={{ color: '#ff5a5a' }}>●</span> a raised floor the game may not treat as solid · <span className="key-dot" style={{ color: '#ffb02e' }}>●</span> open top: no roof seen from above. These are candidates to check in game: part of the game's road and ground collision can't be read yet, so expect some false alarms, mostly on ramps and freeways.</span>
                 <div className="list" style={{ maxHeight: 360 }}>
                   {shown.slice(0, 300).map((h, i) => (
                     <button type="button" key={i} className="list-item" onClick={() => setSel(around(h.x, h.z, Math.max(60, Math.max(h.w, h.d) / 2 + 30)))}>

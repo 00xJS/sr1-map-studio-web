@@ -211,7 +211,7 @@ function Fairness({ r }: { r: HealthReport }) {
       <span className="section-title">Red vs blue{f.basis === 'halves' ? ' (the two halves)' : ''}</span>
       {f.red && f.blue && (
         <table className="mats">
-          <thead><tr><th></th><th style={{ color: '#ff8f9c' }}>Red (−Z)</th><th style={{ color: '#8fb4ff' }}>Blue (+Z)</th></tr></thead>
+          <thead><tr><th></th><th style={{ color: 'var(--team-red)' }}>Red (−Z)</th><th style={{ color: 'var(--team-blue)' }}>Blue (+Z)</th></tr></thead>
           <tbody>{rows.map(([label, get]) => <tr key={label}><td>{label}</td><td>{get(f.red!)}</td><td>{get(f.blue!)}</td></tr>)}</tbody>
         </table>
       )}

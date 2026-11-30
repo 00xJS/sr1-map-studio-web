@@ -8,6 +8,7 @@ import Home from './pages/Home'
 import Connect from './pages/Connect'
 import { OpenOrImport } from './pages/OpenOrImport'
 import About from './pages/About'
+import { ThemeToggle } from './ThemeToggle'
 
 const Editor = lazy(() => import('./editor/EditorPage'))
 const Hub = lazy(() => import('./pages/Hub'))
@@ -50,6 +51,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {accountsEnabled && (user
           ? <Link to="/account" className="row" title="Account"><Avatar name={user.name} url={user.avatar_url} /><span className="muted">{user.name}</span></Link>
           : <Link to="/account" className="btn">Sign in</Link>)}
+        <ThemeToggle />
       </header>
       {children}
       <footer className="site-footer">
