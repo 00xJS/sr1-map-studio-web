@@ -25,6 +25,7 @@ export function parseMorph(u8: Uint8Array, nameOfHash: (h: number) => string = h
   for (let i = 0; i < nrec; i++) {
     const o = sec0 + 48 * i, hash = dv.getUint32(o), cnt = dv.getUint32(o + 4), off = dv.getUint32(o + 44)
     if (!cnt) continue
+    if (off + 16 * cnt > u8.byteLength) throw new Error('morph target ' + i + ' runs past the end of the file')
     const sc = [0, 1, 2, 3, 4, 5].map((k) => dv.getFloat32(o + 8 + 4 * k))
     let total = 0
     for (let k = 0; k < cnt; k++) total += u8[off + 16 * k + 11]

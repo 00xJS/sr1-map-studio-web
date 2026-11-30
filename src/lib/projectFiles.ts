@@ -47,6 +47,9 @@ export async function importProjectZip(file: File): Promise<string> {
   const zip = unzipSync(new Uint8Array(await file.arrayBuffer()))
   if (!zip['project.json']) throw new Error('This zip is not an SR1 Map Studio project backup.')
   const project = normalizeProject(JSON.parse(strFromU8(zip['project.json'])))
+  // The file is someone's word: a name that isn't text would break the list of maps every time it's drawn.
+  if (typeof project.name !== 'string' || !project.name.trim()) project.name = 'Imported map'
+  if (typeof project.id !== 'string' || !project.id) project.id = uid()
   for (const [name, data] of Object.entries(zip)) {
     if (!name.startsWith('files/')) continue
     const blob = new Blob([data])
