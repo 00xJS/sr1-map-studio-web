@@ -9,9 +9,8 @@ import { toast, toastError } from '../ui'
 import { SETTINGS, type WizardSetting } from '../lib/mapWizard'
 import { NeedGameFolder, buildIndex, connect, getObject, loadIndex, useGameObjects } from '../lib/gameObjects/client'
 import { identify, type GameRole, type PropKind } from '../lib/gameObjects/identity'
-import { loadCityLabels, loadLabels, setLabels, useCityLabels, useGameLabels, withLabels, type GameLabel } from '../lib/gameObjects/labels'
-import { placementOf } from '../lib/gameObjects/cityModules'
-import { CityView, PlacementView } from './CityReview'
+import { loadCityLabels, loadLabels, setLabels, useGameLabels, withLabels, type GameLabel } from '../lib/gameObjects/labels'
+import { CityView, LabelBackup, PlacementView } from './CityReview'
 import { CatalogView, PlaceholderView } from './CatalogReview'
 import { SOLID_COVER, gamePiecesSuit, prepare, type Cand } from '../lib/gameObjects/wizardPieces'
 import { eyeCover } from '../lib/gameObjects/wizardBuild'
@@ -42,7 +41,6 @@ async function measure(e: GameObjectEntry): Promise<number> {
 export default function GamePiecesCheck() {
   const { entries, status, progress, connected } = useGameObjects()
   const { labels, version } = useGameLabels()
-  const city = useCityLabels()
   const [tab, setTab] = useState<Tab>(() => { const t = new URLSearchParams(location.search).get('tab'); return TABS.some(([k]) => k === t) ? (t as Tab) : 'pieces' })
   const [setting, setSetting] = useState<WizardSetting>('downtown')
   const [group, setGroup] = useState<Group>('building')
@@ -68,7 +66,6 @@ export default function GamePiecesCheck() {
   }, [lib, group, show, labels, touched, byId])
 
   const checked = Object.values(labels).filter(isChecked).length
-  const anyLabels = Object.keys(labels).length + Object.keys(city.groups).length + Object.keys(city.modules).length
   const label = (id: string, l: GameLabel | null) => {
     setTouched((t) => (t.includes(id) ? t : [id, ...t]))
     void setLabels({ [id]: l })
@@ -86,7 +83,7 @@ export default function GamePiecesCheck() {
     await mapLimit(todo, 3, async (e) => {
       try {
         const cover = await measure(e)
-        found[e.id] = { ...labels[e.id], cover }
+        found[e.id] = { cover } // (Only this: the label may have been changed since.)
         if (cover < SOLID_COVER) open++
       } catch { /* left unmeasured */ }
       setMeasuring({ done: ++done, total: todo.length })
@@ -97,17 +94,6 @@ export default function GamePiecesCheck() {
     setMeasuring(null)
     toast(`Measured ${Object.keys(found).length} buildings: ${open} can be seen through at eye height and won't be picked.`, 'info')
   }
-  const download = () => {
-    // Models (with the rules' answers next to the corrections), then the corrected groups and modules.
-    const out: object[] = Object.entries(labels).map(([id, l]) => { const e = byId.get(id); return { type: 'model', id, name: e?.name, raw: e?.raw?.[0], cat: e?.cat, size: e?.size, rules: e ? identify(e).role : undefined, ...(e && l.place ? { placement: placementOf(e, byId) } : {}), ...l } })
-    for (const [which, list] of [['group', city.groups], ['module', city.modules]] as const) for (const [id, l] of Object.entries(list)) out.push({ type: which, id, ...l })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }))
-    a.download = 'game-piece-labels.json'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  }
-
   return (
     <div className="page">
       <div className="col" style={{ gap: 6 }}>
@@ -123,6 +109,7 @@ export default function GamePiecesCheck() {
           <span>{status === 'indexing' ? `Reading your game (${progress ? `${progress.done}/${progress.total || '…'}` : '…'})…` : 'Your game library isn\'t loaded in this browser yet.'}</span>
           {status !== 'indexing' && <button className="primary" style={{ alignSelf: 'flex-start' }} onClick={() => buildIndex(true).catch(toastError)}>Load my game library</button>}
           <span className="faint small">It's read from your Saints Reborn folder on this device and never uploaded.</span>
+          <LabelBackup entries={null} />
         </div>
       ) : (
         <>
@@ -130,7 +117,7 @@ export default function GamePiecesCheck() {
             {TABS.map(([k, name]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); history.replaceState(null, '', k === 'pieces' ? location.pathname : `?tab=${k}`) }}>{name}</button>)}
             <span className="grow" />
             {!connected && <button className="sm" onClick={() => void openFiles()} title="The pictures are drawn from your game files">Show pictures</button>}
-            <button className="sm quiet" disabled={!anyLabels} onClick={download} title="Your labels and corrections as a file (model names and sizes from your game, kept on your device)">Download my labels</button>
+            <LabelBackup entries={entries} />
           </div>
           {tab === 'catalogue' && <div className="col" style={{ gap: 10 }} key={'cat' + (connected ? 'pictures' : 'none')}><CatalogView entries={entries} /></div>}
           {tab === 'placeholders' && <div className="col" style={{ gap: 10 }} key={'ph' + (connected ? 'pictures' : 'none')}><PlaceholderView entries={entries} /></div>}

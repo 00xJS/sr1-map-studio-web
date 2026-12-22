@@ -4,15 +4,20 @@
 // correctable. Groups and modules: the city's recurring arrangements and real pieces of Stilwater (cityModules.ts)
 // drawn assembled, to mark right, leave out, rename or re-sort. Corrections stay in this browser (labels.ts) and
 // override the rules. Until the Stilwater study fills groups() and cityModules() in, development builds show
-// made-up samples (citySamples.ts).
+// made-up samples (citySamples.ts). Also the backup buttons both labelling pages show (LabelBackup).
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { confirmDialog, FileButton, toast, toastError } from '../ui'
 import { SETTINGS, type WizardSetting } from '../lib/mapWizard'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
 import { CATEGORIES, identify } from '../lib/gameObjects/identity'
 import { cityModules, groups, type CityGroup, type CityModule, type GroupKind, type ModuleKind, type PlacementRule, type Side } from '../lib/gameObjects/cityModules'
 import { placementRule, type Library } from '../lib/gameObjects/placement'
 import { SIDES, OPEN_MAX } from '../lib/gameObjects/sits'
-import { fixRule, setCityLabels, setLabels, useCityLabels, useGameLabels, type CityLabel, type GameLabel, type PlacementFix } from '../lib/gameObjects/labels'
+import {
+  fixRule, freeKey, labelSet, loadSavedBackup, markOf, matchCity, refreshLabels, rememberBackup, replaceLabels, setCityLabels, setLabels, useCityLabels, useGameLabels, useLabelStorage, useSavedBackup,
+  type CityLabel, type GameLabel, type LabelPatch, type LabelSet, type PlacementFix,
+} from '../lib/gameObjects/labels'
+import { backupCodes, countLabels, lostLabels, MAX_BYTES, notBackedUp, planImport, readBackup, undoImport, writeBackup, type ImportPlan } from '../lib/gameObjects/labelBackup'
 import { sampleGroups, sampleModules } from '../lib/gameObjects/citySamples'
 import { assemble, snapshot, type PlacedPart } from '../lib/gameObjects/compose'
 import { PrefabThumb } from '../editor/PrefabThumb'
@@ -273,8 +278,11 @@ export function CityView({ which, entries }: { which: 'groups' | 'modules'; entr
   const items: (CityGroup | CityModule)[] = useMemo(() => (found.length ? found : samples ? (which === 'groups' ? sampleGroups(entries) : sampleModules(entries)) : []), [found, samples, which, entries])
   const [show, setShow] = useState<'all' | 'todo' | 'done'>('all')
   const [shown, setShown] = useState(12)
-  const list = items.filter((x) => show === 'all' || (show === 'done') === !!labels[x.id])
-  const label = (id: string, l: CityLabel | null) => void setCityLabels(which, { [id]: l })
+  // (A correction goes by what it was made for, not by the id: ids can move when the library is rebuilt.)
+  const { keys } = useMemo(() => matchCity(items, labels), [items, labels])
+  const labelOf = (id: string): CityLabel | undefined => labels[keys.get(id) ?? '']
+  const list = items.filter((x) => show === 'all' || (show === 'done') === !!labelOf(x.id))
+  const label = (x: CityGroup | CityModule, l: CityLabel | null) => void setCityLabels(which, { [keys.get(x.id) ?? freeKey(labels, x.id)]: l && { ...l, mark: markOf(x) } })
   return (
     <>
       <p className="muted" style={{ margin: 0, maxWidth: 860 }}>
@@ -290,7 +298,7 @@ export function CityView({ which, entries }: { which: 'groups' | 'modules'; entr
             <span className="grow small muted">{list.length} {which} · {Object.keys(labels).length} checked by you</span>
           </div>
           <div className="label-grid wide">
-            {list.slice(0, shown).map((x) => <CityCard key={x.id} which={which} x={x} l={labels[x.id]} lib={lib} onLabel={(l) => label(x.id, l)} />)}
+            {list.slice(0, shown).map((x) => <CityCard key={x.id} which={which} x={x} l={labelOf(x.id)} lib={lib} onLabel={(l) => label(x, l)} />)}
           </div>
           {list.length > shown && <button style={{ alignSelf: 'center' }} onClick={() => setShown((n) => n + 12)}>Show {Math.min(12, list.length - shown)} more</button>}
         </>
@@ -322,7 +330,7 @@ function CityCard({ which, x, l, lib, onLabel }: { which: 'groups' | 'modules'; 
         {m && <span className="faint small">Edges: {m.edges.map((ed) => `${ed.side} ${ed.kind}${ed.openings.length ? ` (${ed.openings.length} way${ed.openings.length > 1 ? 's' : ''} through)` : ''}`).join(', ')} · {m.entrances.length} entrance{m.entrances.length === 1 ? '' : 's'}{m.levels.length ? ` · levels ${m.levels.map((v) => `${Math.round(v.height)} m by ${v.reach}`).join(', ')}` : ''}</span>}
         {g && g.examples.length > 0 && <span className="faint small">Seen at {g.examples.slice(0, 3).map((ex) => `${ex.chunk} (${ex.at.map((v) => Math.round(v)).join(', ')})`).join('; ')}</span>}
         <div className="row wrap" style={{ gap: 4 }}>
-          <button className={'sm' + (l?.ok ? ' on' : '')} title="Right as it is" onClick={() => onLabel(l?.ok ? null : { ok: true })}>✓ Right</button>
+          <button className={'sm' + (l?.ok ? ' on' : '')} title="Right as it is" onClick={() => onLabel(l?.ok ? null : { ok: true, drop: undefined })}>✓ Right</button>
           <button className={'sm' + (l?.drop ? ' on' : '')} title="Wrong: never build with it" onClick={() => set({ drop: l?.drop ? undefined : true })}>✗ Don't use</button>
           <select className="sm" value={l?.kind ?? ''} title="What kind it is" onChange={(ev) => set({ kind: ev.target.value || undefined })}>
             <option value="">Kind: {x.kind}</option>
@@ -335,6 +343,77 @@ function CityCard({ which, x, l, lib, onLabel }: { which: 'groups' | 'modules'; 
         </div>
         <input className="sm" placeholder="A note (what's wrong with it)" defaultValue={l?.note ?? ''} onBlur={(ev) => { const v = ev.target.value.trim(); if (v !== (l?.note ?? '')) set({ note: v || undefined }) }} />
       </div>
+    </div>
+  )
+}
+
+// ---------------- keeping a copy ----------------
+
+const many = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
+
+/**
+ * Export and import of everything set by hand (labels for models, corrections to groups and modules) as one file, with
+ * what isn't in the last export and what no longer matches the library. `entries`: the library, once it's loaded.
+ * `onImport` is given what an import changed as it was before, for the page's own undo.
+ */
+export function LabelBackup({ entries, onImport }: { entries: GameObjectEntry[] | null; onImport?: (before: LabelPatch) => void }) {
+  const { labels } = useGameLabels()
+  const groupLabels = useCityLabels((s) => s.groups), moduleLabels = useCityLabels((s) => s.modules)
+  const { saved } = useSavedBackup()
+  const { failed } = useLabelStorage()
+  const [last, setLast] = useState<ImportPlan | null>(null)
+  const set = useMemo<LabelSet>(() => ({ labels, groups: groupLabels, modules: moduleLabels }), [labels, groupLabels, moduleLabels])
+  const total = countLabels(set)
+  const unsaved = useMemo(() => notBackedUp(set, saved), [set, saved])
+  const lost = useMemo(() => (entries ? lostLabels(set, entries) : null), [set, entries])
+  const lostCount = lost ? lost.labels.length + lost.groups.length + lost.modules.length : 0
+  const undo = useMemo(() => (last ? undoImport(set, last) : {}), [last, set])
+  useEffect(() => {
+    void loadSavedBackup()
+    // (Another tab may have changed the labels, or saved a backup.)
+    const again = () => { void refreshLabels(); void loadSavedBackup() }
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  }, [])
+
+  const exportAll = async () => {
+    await refreshLabels()
+    const now = new Date(), all = labelSet()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([writeBackup(all, entries, now)], { type: 'application/json' }))
+    a.download = `game-labels-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    await rememberBackup(backupCodes(all, now))
+  }
+  const importFrom = async (f: File) => {
+    try {
+      if (f.size > MAX_BYTES) throw new Error('That file is too big to be a labels file.')
+      const { set: file, bad } = readBackup(await f.text())
+      const left = bad ? ` ${many(bad, 'label')} in the file had something wrong and ${bad === 1 ? 'was' : 'were'} left out or only partly read.` : ''
+      await refreshLabels()
+      let plan = planImport(labelSet(), file)
+      if (!plan.fresh && !plan.changed) { toast('Nothing to import: you already have these labels.' + left, 'info'); return }
+      if (plan.changed) {
+        const ok = await confirmDialog('Import labels?', `${many(plan.changed, 'label')} you have here will change. ${plan.fresh.toLocaleString()} will be added.${left}`, { confirm: 'Import' })
+        if (!ok) return
+        // (As the labels are now: they may have changed while the question was open.)
+        plan = planImport(labelSet(), file)
+      }
+      onImport?.(plan.before)
+      setLast(plan)
+      await replaceLabels(plan.after)
+      toast(`Imported: ${plan.fresh.toLocaleString()} added, ${plan.changed.toLocaleString()} changed.${left}`, bad ? 'info' : 'ok')
+    } catch (e) { toastError(e) }
+  }
+  return (
+    <div className="row wrap">
+      {failed && <span className="small warn">This browser couldn't save your last change. Export your labels before you close this tab.</span>}
+      {total > 0 && <span className={'small ' + (unsaved ? 'warn' : 'muted')} title={saved ? `Last export: ${new Date(saved.at).toLocaleString()}` : 'No export yet'}>{unsaved ? `${many(unsaved, 'label')} not exported` : 'All labels exported'}</span>}
+      {lost && lostCount > 0 && <span className="small warn" title={`Models: ${lost.labels.length}. Groups: ${lost.groups.length}. Modules: ${lost.modules.length}. They are kept and exported, but not used.`}>{many(lostCount, 'label')} not in your library</span>}
+      <button className="sm quiet" disabled={!total} onClick={() => void exportAll().catch(toastError)} title="Saves all your labels, groups and modules to a file on your device">Export labels</button>
+      <FileButton className="sm quiet" accept="application/json,.json" onFiles={(f) => { if (f[0]) void importFrom(f[0]) }}>Import labels</FileButton>
+      {Object.keys(undo).length > 0 && <button className="sm quiet" onClick={() => { void replaceLabels(undo); setLast(null); toast('Import undone.', 'info', 1500) }}>Undo import</button>}
     </div>
   )
 }
