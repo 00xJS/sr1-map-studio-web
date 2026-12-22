@@ -27,4 +27,14 @@ describe('texture budget', () => {
     const big = await textureBudget(p, async () => [1024, 1024])
     expect(big.over).toBe(true)
   })
+
+  it('counts a picture once more for each other surface type it is used on (the exporter stores it again)', async () => {
+    const p: Project = newProject('t')
+    p.files['/a.png'] = { hash: 'h', name: 'a.png', size: 1 } as never
+    const on = (surface: number) => ({ ...item({ m: '/a.png' }), surface_ids: { m: surface } }) as SceneItem
+    p.scene_items = [on(0), on(0)]
+    expect((await textureBudget(p, async () => [512, 512])).pictures).toBe(1)
+    p.scene_items = [on(0), on(3)]
+    expect((await textureBudget(p, async () => [512, 512])).pictures).toBe(2)
+  })
 })

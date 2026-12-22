@@ -5,7 +5,10 @@
 import { ALL_PREFABS } from './prefabRegistry'
 import { fileVPath, newLight, newMarker, newProject, uid, type FileRef, type Light, type Marker, type Project, type SceneItem, type Vec3 } from './project'
 import { compoundObj, shapeName, shapeObj, type Shape } from './shapes'
-import { KINDS, defaultParams } from './procedural'
+import { KINDS } from './procedural'
+import { fitTextures, fullSize, paramsOf } from './textureFit'
+import { itemPictures } from './textureBudget'
+import { pictureSize } from './pictureSize'
 import { generatedPng } from './texgen'
 import { storeFile } from './files'
 import { db } from './db'
@@ -191,9 +194,6 @@ export const THEME_INFO: Record<Theme, string> = {
 }
 
 export const COMPACT_TARGETS = { shared: 8, perTeam: 6, weapons: 12, drops: 4, lights: 10 }
-/** Generated texture size: full detail where it shows (windows, shop fronts, doors), half elsewhere to keep maps light. */
-const DETAILED = new Set(['facade', 'storefront', 'garage_door', 'lettering'])
-const texSize = (kind: string) => (DETAILED.has(kind) ? 1024 : 512)
 
 /** The map as it will be built: full multiplayer size (compact designs spread ×2) with spawns, weapons and lights filled in, or compact for small groups. */
 export function sampleFor(id: string, compact = false): Sample {
@@ -231,8 +231,9 @@ export const hasCompact = (s: Sample) => (s.size ?? 'compact') === 'compact'
 /** Turns parts into scene objects: shapes and prefabs as OBJ files, textures generated or loaded, all stored in this browser. */
 // Textures are content-addressed files, so one generated or loaded texture serves every build in this session.
 const texCache = new Map<string, Promise<{ vpath: string; surface: number; ref: FileRef }>>()
-function storedTexture(t: Tex) {
-  const key = JSON.stringify(t)
+/** `size`: what a generated texture is painted at (its usual size when left out). */
+function storedTexture(t: Tex, size = 'gen' in t ? fullSize(t.gen) : 0) {
+  const key = JSON.stringify(t) + (size ? '@' + size : '')
   let p = texCache.get(key)
   if (!p) {
     p = (async () => {
@@ -251,8 +252,7 @@ function storedTexture(t: Tex) {
         const s = await storeFile(tagRecipe(await r.blob(), { kind: 'library', id: t.lib }), `${t.lib}.jpg`)
         return { vpath: s.vpath, surface: t.surface, ref: s.ref }
       }
-      const size = texSize(t.gen)
-      const params = { ...defaultParams(t.gen, size), ...t.tweak, size }
+      const params = paramsOf(t, size)
       const name = `${t.gen}_${params.seed}.png`
       const surface = t.surface ?? KINDS[t.gen].surface
       // Painted before (on an earlier build in this browser) and still stored: no need to paint it again.
@@ -278,10 +278,11 @@ export async function skyFile(t: Tex = DEFAULT_SKY): Promise<{ vpath: string; re
   return { vpath: x.vpath, ref: x.ref }
 }
 
-export async function materialize(parts: Part[], onProgress?: (t: string) => void): Promise<{ items: SceneItem[]; files: Record<string, FileRef> }> {
+/** `sizeOf`: what each generated texture is painted at (fitTextures), for a whole map; else each at its usual size. */
+export async function materialize(parts: Part[], onProgress?: (t: string) => void, sizeOf?: (t: Tex) => number): Promise<{ items: SceneItem[]; files: Record<string, FileRef> }> {
   const files: Record<string, FileRef> = {}
   const texture = async (t: Tex) => {
-    const x = await storedTexture(t)
+    const x = await storedTexture(t, 'gen' in t ? sizeOf?.(t) : undefined)
     files[x.vpath] = x.ref
     return x
   }
@@ -378,7 +379,9 @@ export async function buildFrom(sample: Sample, onProgress?: (t: string) => void
   const game = sample.parts.filter((p) => p.game)
   const placed = game.length ? await (await import('./gameObjects/wizardBuild')).placeGameParts(game, project.settings.world_scale || 0.5, onProgress) : null
   const plain = [...sample.parts.filter((p) => !p.game), ...(placed?.failed ?? []).map(({ game: _, ...p }) => p)]
-  const { items, files } = await materialize(plain, onProgress)
+  // Its pictures are kept to what the game can load, counting what the game's models bring.
+  const used = placed ? (await itemPictures(placed.items, placed.files, pictureSize)).bytes : 0
+  const { items, files } = await materialize(plain, onProgress, fitTextures(plain, used).sizeOf)
   if (placed) { items.push(...placed.items); Object.assign(files, placed.files) }
   project.scene_items = items
   // A little above the surface, as the editor's "snap to surface" does.

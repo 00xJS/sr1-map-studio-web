@@ -1,10 +1,11 @@
 // How big a map's texture file (its PEG) will come out, before it is exported. The game reads a level's textures into
 // its chunk's fixed memory pool; a map whose textures don't fit loads none of them, and players spawn into a black,
 // empty map they can still stand on (a 136 MB cut of the city did). The biggest map known to load has about 25 MB.
-// Each picture counts once however many materials use it (the exporter shares it: py/shared_textures.py), sized as
+// Each picture counts once however many materials use it, and once more for each other surface type it is used on (its
+// name carries the surface, so the exporter stores it again: py/shared_textures.py), sized as
 // the exporter sizes it: each side to a power of two (at most 1024), DXT1 (half a byte a pixel) or DXT5 with alpha
 // (a byte), its mip chain, 4 KB aligned.
-import type { Project } from './project'
+import type { Project, SceneItem } from './project'
 
 /** The template's own textures every exported map starts with (sky, clouds, minimap), bytes. */
 export const TEMPLATE_PEG_BYTES = 10_358_784
@@ -21,32 +22,40 @@ export function pictureBytes(width: number, height: number, alpha: boolean): num
 }
 
 export interface TextureBudget {
-  /** Different pictures (each stored once), and the materials using them. */
+  /** Pictures stored (each once per surface type), and the materials using them. */
   pictures: number
   materials: number
   mb: number
   over: boolean
 }
 
+type SizeOf = (hash: string) => Promise<[number, number] | null>
+
+/** Bytes the objects' pictures take in the PEG, each stored once (textureBudget without the template's own). */
+export async function itemPictures(items: readonly SceneItem[], files: Project['files'], size: SizeOf): Promise<{ bytes: number; pictures: number; materials: number }> {
+  const pictures = new Map<string, { hash: string; alpha: boolean }>()
+  let materials = 0
+  for (const it of items) for (const [mat, path] of Object.entries(it.textures ?? {})) {
+    const ref = files[path]
+    if (!ref) continue
+    materials++
+    const alpha = !!it.alpha?.[mat]
+    pictures.set([ref.hash, alpha, it.surface_ids?.[mat] ?? 0].join(':'), { hash: ref.hash, alpha })
+  }
+  let bytes = 0
+  await Promise.all([...pictures.values()].map(async ({ hash, alpha }) => {
+    const wh = await size(hash).catch(() => null)
+    bytes += pictureBytes(wh?.[0] ?? 512, wh?.[1] ?? 512, alpha)
+  }))
+  return { bytes, pictures: pictures.size, materials }
+}
+
 /**
  * The map's textures as the exporter will store them. `size` gives a stored picture's width and height (by file
  * hash); pictures it can't read count as 512 × 512.
  */
-export async function textureBudget(project: Project, size: (hash: string) => Promise<[number, number] | null>): Promise<TextureBudget> {
-  const pictures = new Map<string, boolean>()
-  let materials = 0
-  for (const it of project.scene_items) for (const [mat, path] of Object.entries(it.textures ?? {})) {
-    const ref = project.files[path]
-    if (!ref) continue
-    materials++
-    const key = ref.hash + (it.alpha?.[mat] ? ':a' : '')
-    pictures.set(key, !!it.alpha?.[mat])
-  }
-  let bytes = TEMPLATE_PEG_BYTES
-  await Promise.all([...pictures].map(async ([key, alpha]) => {
-    const wh = await size(key.replace(/:a$/, '')).catch(() => null)
-    bytes += pictureBytes(wh?.[0] ?? 512, wh?.[1] ?? 512, alpha)
-  }))
-  const mb = bytes / 1e6
-  return { pictures: pictures.size, materials, mb: +mb.toFixed(1), over: mb > SAFE_PEG_MB }
+export async function textureBudget(project: Project, size: SizeOf): Promise<TextureBudget> {
+  const { bytes, pictures, materials } = await itemPictures(project.scene_items, project.files, size)
+  const mb = (TEMPLATE_PEG_BYTES + bytes) / 1e6
+  return { pictures, materials, mb: +mb.toFixed(1), over: mb > SAFE_PEG_MB }
 }

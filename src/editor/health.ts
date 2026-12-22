@@ -10,9 +10,9 @@ import type { HealthReport } from '../lib/analysis/types'
 import type { Project } from '../lib/project'
 import { buildOverlay, type Overlay, type OverlayKind } from './healthOverlay'
 import { textureBudget } from '../lib/textureBudget'
+import { pictureSize } from '../lib/pictureSize'
 import { findStairs, scaleRuns } from '../lib/stairRamps'
 import { isRamps, solidTriangles } from './stairActions'
-import { db } from '../lib/db'
 import { findSlivers, type SliverReport } from '../lib/invisibleWalls'
 
 export type { OverlayKind }
@@ -127,24 +127,6 @@ function tallSteps(project: Parameters<typeof solidTriangles>[0], input: Awaited
   const runs = scaleRuns(findStairs(k === 1 ? input.tris : input.tris.map((v) => v * k), input.flags), 1 / k)
   // With the map's ramps in place, the steps under them are covered.
   return project.scene_items.some(isRamps) ? 0 : runs.length
-}
-
-const sizes = new Map<string, Promise<[number, number] | null>>()
-/** A stored picture's width and height (read once per tab). */
-function pictureSize(hash: string): Promise<[number, number] | null> {
-  let p = sizes.get(hash)
-  if (!p) {
-    p = (async () => {
-      const blob = await db.getBlob(hash)
-      if (!blob) return null
-      const bmp = await createImageBitmap(blob)
-      const wh: [number, number] = [bmp.width, bmp.height]
-      bmp.close()
-      return wh
-    })().catch(() => null)
-    sizes.set(hash, p)
-  }
-  return p
 }
 
 export function stopHealthCheck() {
