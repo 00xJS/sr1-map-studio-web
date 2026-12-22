@@ -88,6 +88,8 @@ export interface GameIdentity {
 export const BUILDINGS = 'Buildings'
 export const HIDDEN = 'Hidden and decals'
 export const OTHER = 'Other'
+/** The name of a model that is nothing but the paint on another model's walls. */
+export const PAINT_LAYER = 'Graffiti layer'
 const LIGHTS = 'Lights and signals', SIGNS = 'Signs and billboards', FENCES = 'Fences and barriers', STREET = 'Street furniture'
 const CONTAINERS = 'Containers and crates', FURNITURE = 'Furniture', SMALL = 'Bottles, glass and small things', MACHINES = 'Machines'
 const NATURE = 'Nature', OPENINGS = 'Doors and windows', VEHICLES = 'Wrecks and vehicles', SKY = 'Water and sky'
@@ -118,6 +120,10 @@ interface Facts {
   part: boolean
   /** The game's own names mark it a decal ("DEC_..."). */
   decal?: boolean
+  /** Its names as the game writes them, copy numbers and capitals and all (for a plain name when no rule knows it). */
+  raw: string[]
+  /** Its texture names as the game writes them. */
+  pics: string[]
   /** Its texture names, lower case, no file type. */
   tex: string[]
   /** Long side, short side, height (metres). */
@@ -158,6 +164,56 @@ const vehicleShape = (f: Facts) => f.size[0] >= 1.5 && f.size[0] >= 1.8 * f.size
 
 /** First match wins. Word starts matter: "street" is no tree. */
 const RULES: Rule[] = [
+  // Names that say outright what a thing is, where a word inside them would trip a wider rule below ("fire_sprinkler"
+  // is no wall, "socket" no light switch, "coolerswine" no fridge) or the picture says something else.
+  R(/sprinkler/, 'Fire sprinkler', SMALL, { on: 'name', role: 'piece' }),
+  R(/(^|_)re_?bar(_|$|[a-d]$|s)/, 'Rebar', PIECES, { on: 'name' }),
+  R(/(^|_)outlet|electric_?outlet|(^|_)(elec_?|wall_?|power_?)?socket|power_?strip/, 'Power socket', SMALL, { role: 'piece' }),
+  R(/store_?front|shop_?front/, 'Shop front', PIECES, { on: 'name' }),
+  R(/tree_?(base|grate)/, 'Tree grate', STREET, { on: 'name', role: 'piece', when: (f) => f.size[2] < 0.5 && f.tex.some((t) => /grate/.test(t)) }),
+  R(/sign_?(hang|mount|holder|bracket)/, 'Sign bracket', PIECES, { on: 'name' }),
+  R(/(junk|mini|big|plasma|flat|wall)_?tv[a-d]?(_|$)|tv_?junk/, 'TV', MACHINES, { on: 'name', kind: 'clutter' }),
+  R(/cat_?wa?lk(?!_?(table|sup|base))|(^|_)cwlk/, 'Catwalk', PIECES, { on: 'name' }),
+  R(/cooler_?s?(wine|beer|liquor)/, 'Bottles', SMALL, { on: 'name', when: (f) => Math.max(...f.size) < 0.8 }),
+  R(/(^|_)cans?_?(soda|beer|food|soup)|(soda|beer|soup)_?cans?(_|$|[a-d]$)/, 'Cans', SMALL, { on: 'name' }),
+  R(/cigar|cig_?(pack|carton|box)/, 'Cigarettes', SMALL, { on: 'name', when: (f) => Math.max(...f.size) < 1 }),
+  R(/water_?poles?(_|$|[a-d]$)|dock_?rail_?pole/, 'Dock post', STREET, { on: 'name' }),
+  R(/rtn_?wall|rr_?tie_?wall/, 'Retaining wall', FENCES, { on: 'name', when: (f) => runLike(f) && f.size[2] <= 8 }),
+  R(/rtn_?wall|rr_?tie_?wall/, 'Retaining wall', FENCES, { on: 'name', role: 'piece' }),
+  R(/(^|_)rr_?(log|tie)/, 'Wooden beam', PIECES, { on: 'name' }),
+  R(/case_?guns?(_|$|[a-d]$)|guns?_?(case|holder|rack|cabinet)/, 'Gun case', FURNITURE, { on: 'name' }),
+  R(/gun_?(parts|scope|clip)/, 'Gun parts', SMALL, { on: 'name' }),
+  R(/(^|_)gun_?(ak|m\d|desert|deagle|sniper|shot|uzi|mac|glock|smg|mp\d|tec|colt|rifle|pistol|spas)|(^|_)p_sniper|(^|_)sniper(_|$)|b[ae]r?ret+a/, 'Gun', SMALL, { on: 'name' }),
+  R(/barrel_?(garbage|trash)?_?lid/, 'Barrel lid', CONTAINERS, { on: 'name', role: 'piece', when: (f) => f.size[2] < 0.3 }),
+  R(/storm_?(sewer|drain|drn)|drain_?sewer/, 'Storm drain', GROUND, { on: 'name' }),
+  R(/pipe_?(cap|valve|elbow|joint|end|bend)/, 'Pipe', PIECES, { on: 'name' }),
+  R(/air_?(port_?)?vent/, 'Vent', PIECES, { on: 'name' }),
+  R(/pow(er)?_?box/, 'Utility box', STREET, { on: 'name', kind: 'clutter' }),
+  R(/stairs?_?(pole|post)/, 'Railing post', FENCES, { on: 'name', role: 'piece', when: post }),
+  R(/brick_?plant(er)?(_|$|[a-d]$)/, 'Planter', STREET, { on: 'name' }),
+  R(/oil_?filter/, 'Oil filter', SMALL, { on: 'name' }),
+  R(/tack_?strip|base_?board|(^|_)timsbo/, 'Trim', PIECES, { on: 'name' }),
+  R(/floor_?ceiling/, 'Floor', PIECES, { on: 'name' }),
+  R(/(deer|boar|bore|moose|elk)_?head/, 'Trophy head', SMALL, { role: 'piece' }),
+  R(/key_?pad/, 'Keypad', SMALL, { role: 'piece' }),
+  R(/sec(urity)?_?cam/, 'Security camera', SMALL, { role: 'piece' }),
+  R(/distil_?l|centrifuge|dl_?burner|(^|_)burner/, 'Lab gear', SMALL, { on: 'name' }),
+  R(/coffee_?(maker|pot|mach)/, 'Coffee maker', SMALL, { on: 'name' }),
+  R(/drapery|(^|_)drapes?(_|$)/, 'Curtain', OPENINGS, { on: 'name' }),
+  R(/cabenet/, 'Cabinet', FURNITURE, { on: 'name' }),
+  R(/bar_?sink/, 'Sink', FURNITURE, { on: 'name' }),
+  R(/pillers?(?!_?trim)(_|$|[a-d]$)/, 'Post', PIECES, { on: 'name', generic: true }),
+  R(/cob_?web|spider_?web/, 'Cobweb', SMALL, { role: 'piece' }),
+  R(/(^|_)piano/, 'Piano', FURNITURE, { on: 'name' }),
+  R(/guitar/, 'Guitar', SMALL, { on: 'name' }),
+  R(/street_?gr(ou)?nd/, 'Ground', GROUND, { on: 'name', generic: true }),
+  // ("mid_tower": the area tag taken off leaves "tower".)
+  R(/^tower(_?[a-d])?$/, 'Computer', SMALL, { on: 'name', when: small }),
+  R(/(^|_)gcan(?!lid)|(^|_)gcan_?lid/, 'Trash can', STREET, { on: 'name' }),
+  R(/brok(en)?_?glass/, 'Broken glass', SMALL, { on: 'name' }),
+  R(/man_?rug/, 'Rug', FURNITURE, { on: 'name', kind: 'clutter' }),
+  R(/wtr_?pln|water_?plane/, 'Water', SKY, { on: 'name' }),
+  R(/hawker\d/, 'Aircraft part', VEHICLES, { role: 'piece' }),
   // Lights and signals.
   // A thing's own door ("boxcardr1a", "portapottydoora"): a piece of it.
   R(/(?<!out|in)[a-z]door[a-d]{0,2}$|(box_?car|husk|potty|truck|van)_?(door|dr)/, 'Door', OPENINGS),
@@ -191,6 +247,7 @@ const RULES: Rule[] = [
   R(/billboard|billb/, 'Billboard', SIGNS),
   R(/poster|flyer|(^|_)ad_|advert|motivation/, 'Poster', SIGNS),
   R(/trfcsgn|trafficsign|stopsign|streetsign|signpost|roadsign|(^|_)strsign|yieldsign|onewaysign/, 'Street sign', SIGNS, { kind: 'street' }),
+  R(/sgn(_|$|[a-d]$|_?bse)/, 'Sign', SIGNS, { on: 'name' }),
   R(/marquee|marq(ui)?e?(_|$)|marquie/, 'Marquee', SIGNS),
   R(/banner(?!pole)|(^|_)flags?(_|$)/, 'Banner', SIGNS),
   R(/(^|_)sign|sign(_|$|s$|[a-d]$)|logo|letters?(_|$)/, 'Sign', SIGNS),
@@ -300,13 +357,13 @@ const RULES: Rule[] = [
   R(/couch|sofa/, 'Couch', FURNITURE),
   R(/chair|stool|(^|_)seat/, 'Chair', FURNITURE),
   R(/bed_?side|night_?stand/, 'Cabinet', FURNITURE),
-  R(/(^|_)table|desk/, 'Table', FURNITURE),
+  R(/(^|_)(nc)?table|desk/, 'Table', FURNITURE),
   R(/(^|_)beds?(_|$|[a-d]$|jail)|bunk|jail_?bed/, 'Bed', FURNITURE),
   R(/shel(f|ves)|bookcase|pegboard|(^|_)rack|(?<!t)rack[a-d]?$|display_?case|showcase/, 'Shelves', FURNITURE),
   R(/cabinet|dresser|nightstand|wardrobe|(^|_)drawer|filing/, 'Cabinet', FURNITURE),
   R(/locker/, 'Locker', FURNITURE),
   R(/(^|_)safe\d*(_|$)/, 'Safe', FURNITURE),
-  R(/counter|(^|_)bar_?top|reception/, 'Counter', FURNITURE),
+  R(/counter|(^|_)bar_?top|(^|_)ncbar|reception/, 'Counter', FURNITURE),
   R(/cubicle|partition|divider|beltway|stanchion/, 'Divider', FURNITURE),
   R(/umbrella|parasol/, 'Umbrella', FURNITURE),
   R(/mannequin|manikin/, 'Mannequin', FURNITURE),
@@ -316,11 +373,11 @@ const RULES: Rule[] = [
   // Bottles, glass and small things.
   R(/(^|_)12_?pack|six_?pack|6_?pack/, 'Beer pack', SMALL),
   R(/beer|liquor|wine|whiskey|vodka|champ(agne)?|tequila/, 'Bottles', SMALL),
-  R(/bottle/, 'Bottle', SMALL),
+  R(/bottle/, 'Bottle', SMALL, { when: (f) => f.size[2] >= 0.04 }),
   R(/jean|pants|slack|shirt|dress|(^|_)cloth|hoodie|jacket|(^|_)coat|sweater|(^|_)hat(_|$)/, 'Clothes', SMALL),
   R(/shamp|hair_?care|haircare|lotion|cosmetic/, 'Hair products', SMALL),
   R(/ashtr/, 'Ashtray', SMALL),
-  R(/light_?switch|(^|_)outlet|(^|_)socket|elec_?socket/, 'Light switch', SMALL, { role: 'piece' }),
+  R(/light_?switch/, 'Light switch', SMALL, { role: 'piece' }),
   R(/(^|_)books?(_|$|[a-d]$)|magazine|newspaper|(^|_)papers?(_|$)|clipboard|folder/, 'Books and papers', SMALL),
   R(/(^|_)cups?(_|$|[a-d]$)|(^|_)mug|(^|_)plates?(_|$)|(^|_)dish|(^|_)bowl|(^|_)tray|(^|_)cans?(_|$|[a-d]$)|soda/, 'Dishes', SMALL),
   R(/necklace|ncklce|jewel|(^|_)ring(_|$)|(^|_)watch(_|$)/, 'Jewelry', SMALL),
@@ -363,7 +420,7 @@ const RULES: Rule[] = [
   R(/(^|_)sky|(^|_)sun(_|$)|(^|_)moon(_|$)|(^|_)stars?(_|$)|(^|_)clouds?(_|$)|atmosph/, 'Sky', SKY),
   R(/water(?!_?(meter|pipe|tank|tower|cool|jug|fountain|heater|bottle|pole|twr))|shore|ocean|(^|_)waves?(_|$)|(^|_)sea(_|$)|(^|_)river|watermesh|(^|_)pool(_|$)/, 'Water', SKY),
   // Ground and roads.
-  R(/(el|track|train).*(sup|sprt|supprt|foot)|supportfoot|(^|_)el_?s(u)?p(p)?(o)?rt|elsprt/, 'El track support', GROUND, { role: 'piece' }),
+  R(/(el|track|train).*(sup|sprt|supprt|foot)|supportfoot|(^|_)el_?s(u)?p(p)?(o)?rt|elsprt|(^|_)el_?small_?sup/, 'El track support', GROUND, { role: 'piece' }),
   R(/train_?tr(a)?ck|rail_?track|frt_?train|(^|_)rail_?road/, 'Rail track', GROUND),
   R(/(^|_)el_?track|eltrack|eltrain|(^|_)el_?(small)?_?s(u)?p(p)?(o)?rt|(^|_)elsprt|supportfoot|el_?support/, 'El track', GROUND, { role: 'piece' }),
   R(/(^|_)pier|dock_?(plank|floor|deck)|boardwalk|jetty|(^|_)wharf/, 'Pier', GROUND),
@@ -405,9 +462,9 @@ const PLAIN_PROFILE = /^(default|.*object.*|bounce|static|none)$/i
 /** Invisible pictures: blockers, collision and placeholders. */
 export const INVISIBLE_TEXTURE = /missing-alpha|(^|_)missing(_|$)|missing\.|norender|(^|_)proxy\d*(_|$)|invisible|(^|_)collision|nodraw|occlud/
 /** Names of copies that are never drawn as they are: shadows, blockers, occluders, lower-detail and far copies. */
-const SKIP_NAME = /sdw(?!lk|alk)|shdw|shadow|(^|_|hull|\d)shd|blocker|occluder|(^|_)lod|lod(\d*|_?[a-z])$|_lod|proxy|(^|_)al$|_al[a-d]?\d*$|(^|_)coll(ision)?(_|$)|(^|_)nav(mesh)?(_|$)|invisible/
+const SKIP_NAME = /sdw(?!lk|alk)|shdw|shado|_shad(_|$|[a-d]$)|prox$|(^|_|hull|\d)shd|blocker|occluder|(^|_)lod|lod(\d*|_?[a-z])$|_lod|proxy|(^|_)al$|_al[a-d]?\d*$|(^|_)coll(ision)?(_|$)|(^|_)nav(mesh)?(_|$)|invisible/
 /** Decals: pictures laid on a surface. */
-const DECAL = /decal|(^|_)dcl|dcl(_|$)|(^|_)dec(_|$|[a-d]$)|graffiti|(^|_)graf(_|$)|(^|_)tag_|stain|puddle|skid|splat|blood|(^|_)oil_?spill|(^|_)crack|floatingdecal|(^|_)floater/
+const DECAL = /decal|(^|_)dcl|dcl(_|$)|(^|_)dec(_|$|[a-d]$)|graffiti|(^|_)graf(_|$)|(^|_)tag_|stain|puddle|skid|splat|blood|(^|_)oil_?spill|(^|_)crack|floatingdecal|tagging|tag_?spot|tunnel_?tag|\dtag$|(?<!price|name|dog)_tag$|(^|_)floater/
 /** Pictures of paint on a wall: graffiti ("B46_Graf1", "A14_graffiti04_d", "B27_Graffo1") and decals. */
 const PAINT = /graf|decal|(^|_)dcl|dcl(_|$)|(^|_)dec(_|$|[a-d]$)/
 
@@ -431,7 +488,8 @@ function factsOf(e: GameObjectEntry): Facts {
   for (const n of e.names ?? []) if (!loose) names.add(clean(n))
   for (const r of e.raw ?? []) names.add(clean(r))
   // (Raw names as written keep the short tags clean() takes off: "DEC_floordirt" is a decal.)
-  const decal = (e.raw ?? []).some((r) => /^\d*dec_/i.test(r))
+  // ("DecPopcorn" too, on a sheet: "Deco..." is an ornament.)
+  const decal = (e.raw ?? []).some((r) => /^\d*dec_/i.test(r) || (/^\d*Dec[A-Z]/.test(r) && Math.min(...e.size) < 0.05))
   // A copy with no names of its own goes by the names of the model it copies.
   if (!names.size) for (const n of e.copyNames ?? []) names.add(clean(n))
   const profile = e.profile && !PLAIN_PROFILE.test(e.profile.trim()) ? [e.profile.toLowerCase().trim().replace(/[\s'"-]+/g, '_')] : []
@@ -442,7 +500,8 @@ function factsOf(e: GameObjectEntry): Facts {
   for (const n of [...names]) { const m = n.match(/^(.*[a-z]{3})\d+[a-z]{1,2}$/); if (m && !names.has(m[1])) names.add(m[1]) }
   const list = [...names].filter(Boolean)
   const part = list.length > 0 && PART_NAME.test(list[0])
-  return { names: list, profile, part, decal, tex: e.tex.map(texStem).filter(Boolean), size: [Math.max(a, b), Math.min(a, b), h], loose }
+  const raw = e.raw?.length ? e.raw : loose ? [] : [e.name, ...(e.names ?? [])]
+  return { names: list, raw, pics: e.tex, profile, part, decal, tex: e.tex.map(texStem).filter(Boolean), size: [Math.max(a, b), Math.min(a, b), h], loose }
 }
 
 const hit = (rule: Rule, f: Facts, words: string[]) => words.some((w) => rule.re.test(w)) && (f.sizeless ? !rule.variant : !rule.when || rule.when(f))
@@ -471,6 +530,8 @@ function matchRule(f: Facts): Rule | null {
   // A fence's own pictures (chain-link, hinges) anywhere in the list say more than its frame's metal.
   if (!byName && !f.part && (!byTex || byTex.generic)) { const fence = first(f.tex.slice(2).filter((t) => FENCE_TEXTURE.test(t)), 'tex'); if (fence) return fence }
   if (byName && byTex?.generic) return byName
+  // A thing named a post and shaped like one is one, whatever window frame or railing its picture was made for.
+  if (byName?.name === 'Post' && byTex && [OPENINGS, FENCES].includes(byTex.cat) && !f.sizeless && f.size[0] < 1.5 && f.size[2] > f.size[0] * 1.2) return byName
   // A big piece of ground or wall wearing a picture of something small (a sidewalk with a news-stand texture) is still ground.
   if (byName && byTex && !f.sizeless && f.size[0] > 6 && !LARGE_CATS.has(byTex.cat)) return byName
   return byTex ?? byName
@@ -496,7 +557,7 @@ const BUILDING_TEXTURE = /^[a-z]{1,2}\d{2}[a-z]?_/
 const MATERIAL_PIECE: Record<string, string> = { 'Post': 'Post', 'Wall': 'Concrete block', 'Metal panel': 'Metal piece', 'Wood panel': 'Wood piece', 'Roof': 'Roof piece' }
 
 /** Base pieces ("lampPostStBseA", "mailboxBaseA"): the foot something else stands on. */
-const BASE = /(^|_)bse|bse[a-d]?$|bse_|base(?!ball|ment)|(^|_)foot(ing)?(_|$|[a-d]$)/
+const BASE = /(^|_)bse|bse[a-d]?$|bse_|base(?!ball|ment|_?board)|(^|_)foot(ing)?(_|$|[a-d]$)|(box|post|pole|lamp|house)bs[a-d]$/
 /** Lids: the top of something else. */
 const LID = /lid(_|$|[a-d]$)/
 
@@ -510,7 +571,7 @@ function classify(f: Facts): { role: GameRole; category: string; name: string; k
   const mostly = f.tex.length > 0 && INVISIBLE_TEXTURE.test(f.tex[0]) && f.tex.length < 3
   if (allInvisible || (mostly && !(named && !named.generic && small(f) && ![HIDDEN, SKY, PIECES, GROUND, FENCES].includes(named.cat)))) return { role: 'skip', category: HIDDEN, name: 'Invisible blocker' }
   if (f.names.some((n) => SKIP_NAME.test(n)) || f.tex.some((t) => /_al\d*$/.test(t) && !/^[a-z]\d\d_/.test(t))) {
-    const shadow = texts.some((t) => /sdw|shd|shadow/.test(t))
+    const shadow = texts.some((t) => /sdw|shd|shado|_shad/.test(t))
     return { role: 'skip', category: HIDDEN, name: shadow ? 'Shadow copy' : texts.some((t) => INVISIBLE_TEXTURE.test(t) || /proxy|blocker|occluder|coll/.test(t)) ? 'Invisible blocker' : 'Low-detail copy' }
   }
   if (f.decal || f.names.some((n) => DECAL.test(n)) || (f.tex[0] && DECAL.test(f.tex[0]) && Math.min(...f.size) < 0.05 && !(named && !named.generic))) return { role: 'skip', category: HIDDEN, name: 'Decal' }
@@ -528,7 +589,7 @@ function classify(f: Facts): { role: GameRole; category: string; name: string; k
     }
     // A lone beam or pillar only named by its material.
     if (rule.generic && category === PIECES && !f.part && !small(f)) {
-      if (f.size[0] > 3 && f.size[1] < 0.6 && f.size[2] < 0.6) return { role: 'piece', category: PIECES, name: 'Girder' }
+      if (name !== 'Trim' && f.size[0] > 3 && f.size[1] < 0.6 && f.size[2] < 0.6) return { role: 'piece', category: PIECES, name: 'Girder' }
       if (f.size[0] <= 1.5 && f.size[2] >= 2 * f.size[0]) return { role: 'piece', category: PIECES, name: 'Post' }
     }
     // A building's part or a small lump only named by its material: what it is made of says too little.
@@ -538,9 +599,9 @@ function classify(f: Facts): { role: GameRole; category: string; name: string; k
     if (f.part) return { role: 'piece', category, name }
     // The foot a lamp, a sign or a fence stands on.
     if (f.names.some((n) => BASE.test(n)) && small(f) && !['Barrel', 'Crate', 'Box', 'Pallet', 'Bench'].includes(name) && category !== GROUND) {
-      return { role: 'piece', category, name: / base$/.test(name) ? name : (name === 'Fence post' ? 'Fence' : name.replace(/ post$/, '')) + ' base' }
+      return { role: 'piece', category, name: / (base|grate)$/.test(name) ? name : (name === 'Fence post' ? 'Fence' : name.replace(/ post$/, '')) + ' base' }
     }
-    if (f.names.some((n) => LID.test(n)) && Math.max(...f.size) < 3) return { role: 'piece', category, name: name + ' lid' }
+    if (f.names.some((n) => LID.test(n)) && Math.max(...f.size) < 3) return { role: 'piece', category, name: / lid$/.test(name) ? name : name + ' lid' }
     // Props too small to matter as cover are clutter; huge "props" are part of something.
     if (role === 'prop' && kind === 'cover' && (f.size[2] < 0.6 || f.size[0] < 0.5)) kind = 'clutter'
     if (role === 'fence' && !runLike(f) && name !== 'Barbed wire' && name !== 'Gate') {
@@ -559,17 +620,42 @@ function classify(f: Facts): { role: GameRole; category: string; name: string; k
   // Pictures from a building's own texture set ("B11_conc1_co", "D04_metal01_me") belong to a building.
   if (f.tex[0] && BUILDING_TEXTURE.test(f.tex[0])) return { role: 'piece', category: PIECES, name: 'Building detail' }
   if (l > 8 || h > 6) return { role: 'piece', category: PIECES, name: 'Structure' }
-  return { role: 'prop', category: OTHER, name: readable(f) || 'Object', kind: 'clutter' }
+  const name = readable(f) || 'Object'
+  // Its words come to a name the table has ("jpGrass01": Grass): filed with the others of that name.
+  const same = RULES.find((r) => r.name === name)
+  if (same) {
+    const role = same.role ?? ROLE_OF[same.cat] ?? 'prop'
+    return { role, category: same.cat, name, ...(role === 'prop' ? { kind: same.kind ?? KIND_OF[same.cat] ?? 'clutter' } : {}) }
+  }
+  return { role: 'prop', category: OTHER, name, kind: 'clutter' }
+}
+
+/** Pictures that are only a plain colour or a stand-in ("neutralCo", "OffWhite"): no help with what a thing is. */
+const PLAIN_TEXTURE = /^(neutral|nuetral|off_?white|misc|basecolou?r|lined_|(dark|pale|light|lt)?_?(white|black|gr[ae]y|green|brown|red|blue|yellow|orange|pink|purple|tan|beige)([a-z]?|dark|pale|light)(_|\d|\.|$))/i
+/** Words in picture names that say how the picture is used, not what it shows. */
+const TEXTURE_WORDS = /^(diff?|diffuse|rgb|spc?|spec|col|tex|map|opc|alpha|new|copy|old|test)$/
+
+/**
+ * The words in a name as the game writes it: "PSSafeBolt_A24" -> safe, bolt. Copy numbers, variant letters and area
+ * tags come off, but only where they are marked off (a capital, a digit or "_" next to them): in "baseboard" the last
+ * letter is part of the word, and a three-letter start with a vowel ("odd_thing") is a word, not a tag.
+ */
+function nameWords(raw: string): string[] {
+  let s = raw.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[^a-z0-9]+/gi, '_').replace(/^\d+_?/, '')
+  s = s.replace(/^[A-Z]{1,3}(?=[A-Z][a-z]{2})/, '').replace(/^(?:[a-zA-Z]{1,2}|[A-Z]{1,4}|[b-df-hj-np-tv-xzB-DF-HJ-NP-TV-XZ]{3})_(?=[A-Za-z]{4})/, '')
+  for (let i = 0; i < 3; i++) s = s.replace(/_?\d+[a-z]{0,2}$/i, '').replace(/_[a-z]$/i, '').replace(/([a-z])[A-Z]{1,2}$/, '$1').replace(/_+$/, '')
+  return s.replace(/([a-z])(?=[A-Z])/g, '$1_').replace(/([A-Z])(?=[A-Z][a-z])/g, '$1_').replace(/\d+/g, '_').toLowerCase().split('_')
 }
 
 /** Words from a name when it reads like words: "lumberstack_a" -> "Lumberstack"; codes ("bstvk_a_medsa") give ''. */
 function readable(f: Facts): string {
-  for (const raw of [...f.names, ...f.tex]) {
-    const words = raw.replace(/_[a-z]{2}$/, '').replace(/[_\-.]+/g, ' ').replace(/\d+/g, ' ').split(' ').filter((w) => w.length > 2)
-    const real = words.filter((w) => /[aeiou]/.test(w) && !/^[^aeiou]{3,}/.test(w) && !/[^aeiou]{4,}/.test(w))
+  const sources = [...f.raw.map(nameWords), ...f.pics.filter((t) => !PLAIN_TEXTURE.test(t) && !INVISIBLE_TEXTURE.test(texStem(t)))
+    .map((t) => nameWords(t.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/^[a-z]{1,2}\d{2}[a-z]?_/i, '').replace(/_[a-z]{2}$/, '')).map((w) => w.replace(/(?:rgb|diff?)$/, '')).filter((w) => !TEXTURE_WORDS.test(w)))]
+  for (const words of sources) {
+    const real = words.filter((w) => w.length > 2 && /[aeiouy]/.test(w) && !/^[^aeiouy]{3,}/.test(w) && !(w.length < 8 ? /[^aeiouy]{4,}/ : /[^aeiouy]{5,}/).test(w) && !/^(piece|obj(ect)?|group|prop|misc)$/.test(w))
     if (!real.length) continue
-    const s = real.join(' ').replace(/([a-z]{4,})[a-d]$/, '$1')
-    return s[0].toUpperCase() + s.slice(1)
+    const t = real.join(' ')
+    return t[0].toUpperCase() + t.slice(1)
   }
   return ''
 }
@@ -666,6 +752,14 @@ export function parseBuildingCode(code: string): { type: string; district: strin
   return { type: letters, district: null }
 }
 
+/**
+ * What a building shell of nothing but paint is the paint of: its building's name, from the model its walls are in (that
+ * building's own hull or biggest solid kit piece).
+ */
+export function nameFromWalls(shell: GameObjectEntry, walls: GameObjectEntry): string {
+  return buildingIdentity({ ...shell, tex: walls.tex, size: [shell.size[0], shell.size[1], Math.max(shell.size[2], walls.size[2])] }, []).name
+}
+
 function buildingIdentity(e: GameObjectEntry, tagsSettings: WizardSetting[]): GameIdentity {
   const [a, b, h] = e.size
   const footprint: [number, number] = [Math.max(a, b), Math.min(a, b)]
@@ -753,12 +847,12 @@ export function identify(e: GameObjectEntry): GameIdentity {
     && (e.tex.some((t) => /graf/i.test(t)) || Math.min(...e.size) < 0.3)
   // A whole building's graffiti stays its building (its kit's lamps and signs belong to it) but by that name, flat in
   // the catalogue, so nothing places it alone; anything else of nothing but paint is never placed at all.
-  if (paintOnly && kind !== 'whole') id = { role: 'skip', category: HIDDEN, name: 'Graffiti layer', settings: [] }
+  if (paintOnly && kind !== 'whole') id = { role: 'skip', category: HIDDEN, name: PAINT_LAYER, settings: [] }
   else if (kind === 'detail') id = { role: 'piece', category: PIECES, name: 'Building detail', settings: [] }
   else if (kind === 'far') id = { role: 'skip', category: HIDDEN, name: 'Low-detail copy', settings: [] }
   else if (kind === 'whole') {
     id = buildingIdentity(e, [...fromWords])
-    if (paintOnly) id = { ...id, name: 'Graffiti layer' }
+    if (paintOnly) id = { ...id, name: PAINT_LAYER }
   } else {
     const c = classify(f)
     const settings = new Set(c.role === 'skip' ? [] : fromWords)
@@ -791,7 +885,7 @@ export const RULE_CATEGORIES: ReadonlyMap<string, string> = new Map(RULES.map((r
 
 /** A plain name for a city piece from its record name and main texture ("" when the rules don't know it). */
 export function pieceName(record: string, texture = ''): string {
-  const f: Facts = { names: record ? [clean(record)] : [], profile: [], part: false, tex: texture ? [texStem(texture)] : [], size: [1, 1, 1], loose: !record, sizeless: true }
+  const f: Facts = { names: record ? [clean(record)] : [], raw: record ? [record] : [], pics: texture ? [texture] : [], profile: [], part: false, tex: texture ? [texStem(texture)] : [], size: [1, 1, 1], loose: !record, sizeless: true }
   if (texture && INVISIBLE_TEXTURE.test(texStem(texture))) return 'Invisible blocker'
-  return matchRule(f)?.name ?? readable({ ...f, names: record ? [record.toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '')] : [] })
+  return matchRule(f)?.name ?? readable(f)
 }

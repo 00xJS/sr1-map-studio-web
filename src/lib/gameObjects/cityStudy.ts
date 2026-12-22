@@ -14,7 +14,7 @@
 // The results ride on the library entries (GameObjectEntry.groups, .modules): never stored in the repository.
 // Game frame throughout (metres, the game's handedness); turns about +Y as the indexer measures them.
 import { meshTriangles, type Chunk } from './chunk'
-import { buildingKind, identify, parseBuildingCode, type GameIdentity } from './identity'
+import { PAINT_LAYER, buildingKind, identify, nameFromWalls, parseBuildingCode, type GameIdentity } from './identity'
 import type { Candidate, GameObjectEntry, Placement, Vec3 } from './indexer'
 import type { CityGroup, CityModule, EdgeKind, GroupKind, ModuleEdge, ModuleKind, ModulePart, PartLayer, Side } from './cityModules'
 import type { WizardSetting } from '../mapWizard'
@@ -912,9 +912,16 @@ export function cutOne(city: City, b: Spot): { m: CityModule; score: number } | 
   const have = new Set(parts.filter((p) => layout.has(p.id)).map((p) => p.id)).size
   const score = (layout.size ? have / layout.size : 0) * 10 + Math.min(props, 30) / 10 + edges.reduce((s, e) => s + e.openings.length, 0) * 0.1 + (sides.some((s) => s.kind === 'street') ? 1 : 0)
   const c = city.chunks[b.chunk]
+  // A shell of nothing but paint goes by the building its walls are (its hull, the biggest solid piece on it).
+  let called = bid.name
+  if (called === PAINT_LAYER) {
+    const walls = parts.slice(1).filter((p) => p.layer === 'kit' || p.layer === 'detail').map((p) => city.byId.get(p.id)!)
+      .filter((e) => (e.eye ?? 0) >= 0.7).sort((p, q) => q.size[0] * q.size[1] - p.size[0] * p.size[1])[0]
+    if (walls) called = nameFromWalls(be, walls)
+  }
   return {
     m: {
-      id: '', name: moduleName(bid.name, kind, sides.map((s) => s.kind), roofReach), kind, district: district || 'Stilwater', settings: [...settings],
+      id: '', name: moduleName(called, kind, sides.map((s) => s.kind), roofReach), kind, district: district || 'Stilwater', settings: [...settings],
       source: { pack: c.pack, chunk: c.chunk, rect: rect.map(r2) as [number, number, number, number], y: r2(base) },
       size: [r2(W), r2(D)], floor, edges, entrances, parts, levels, tris,
     },

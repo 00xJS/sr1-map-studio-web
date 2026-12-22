@@ -1,7 +1,7 @@
 // The identity of a game model (src/lib/gameObjects/identity.ts): the contract the library and the new-map wizard
 // share, and the one rule table behind it. Made-up entries only; the real library is checked in gameObjects.test.ts.
 import { describe, expect, it } from 'vitest'
-import { CATEGORIES, GENERIC_NAMES, RULE_CATEGORIES, chunkDistricts, identify, parseBuildingCode, pieceName, storeysOf } from '../src/lib/gameObjects/identity'
+import { CATEGORIES, GENERIC_NAMES, PAINT_LAYER, RULE_CATEGORIES, chunkDistricts, identify, nameFromWalls, parseBuildingCode, pieceName, storeysOf } from '../src/lib/gameObjects/identity'
 import { categoryOf } from '../src/lib/gameObjects/classify'
 import { displayName } from '../src/lib/gameObjects/tags'
 import type { GameObjectEntry } from '../src/lib/gameObjects/indexer'
@@ -130,5 +130,63 @@ describe('game model identity', () => {
     expect(pieceName('sr_chunk13_streetlamp_02.tga')).toBe('Street lamp')
     expect(GENERIC_NAMES.has('Wall')).toBe(true)
     expect(GENERIC_NAMES.has('Bench')).toBe(false)
+  })
+})
+
+describe('names that say what a thing is', () => {
+  it('believes the name over a wider word inside it or a borrowed picture', () => {
+    const cases: [Partial<GameObjectEntry>, string, string][] = [
+      [{ name: 'fire_sprinkler_a', tex: ['X01_wall_co.tga'], size: [0.16, 0.16, 0.17] }, 'piece', 'Fire sprinkler'],
+      [{ name: 're-bar', tex: ['somerail_me.tga'], size: [1.13, 0.08, 0.07] }, 'piece', 'Rebar'],
+      [{ name: 'socket', tex: ['a_lightswitch_pl.tga'], size: [0.11, 0.02, 0.21] }, 'piece', 'Power socket'],
+      [{ name: 'lightswitch_a', tex: ['a_lightswitch_pl.tga'], size: [0.11, 0.02, 0.21] }, 'piece', 'Light switch'],
+      [{ name: 'store_front_prop_a', tex: ['X06_wall4_co.tga'], size: [1.45, 0.13, 2.89] }, 'piece', 'Shop front'],
+      [{ name: 'treebaseb', tex: ['treegrate_me.tga'], size: [2.8, 2.8, 0.07] }, 'piece', 'Tree grate'],
+      [{ name: 'coolerswinea', tex: ['bottles_gl.tga'], size: [0.3, 0.26, 0.39] }, 'prop', 'Bottles'],
+      [{ name: 'coolerbeera', tex: ['cooler_me.tga'], size: [1.5, 1.2, 2.4] }, 'prop', 'Fridge'],
+      [{ name: 'cansodaa', tex: ['cans_tm.tga'], size: [0.09, 0.09, 0.17] }, 'prop', 'Cans'],
+      [{ name: 'tvjunka', tex: ['tv_glass_gl.tga'], size: [1.2, 0.8, 1.15] }, 'prop', 'TV'],
+      [{ name: 'barrellidb', tex: ['barrel_tm.tga'], size: [0.82, 0.79, 0.04] }, 'piece', 'Barrel lid'],
+      [{ name: 'tower_a', raw: ['mid_tower_a06'], tex: ['OffWhite.tga'], size: [0.56, 0.24, 0.65] }, 'prop', 'Computer'],
+      [{ name: 'baseboard', raw: ['baseboard_31'], tex: ['OffWhite.tga'], size: [6.9, 0.05, 0.15] }, 'piece', 'Trim'],
+      // A post is a post whatever window frame its picture was made for.
+      [{ name: 'posta', tex: ['X35_windowframe_wo.tga'], size: [0.3, 0.3, 3] }, 'piece', 'Post'],
+    ]
+    for (const [p, role, name] of cases) { const got = id(p); expect([p.name, got.role, got.name]).toEqual([p.name, role, name]) }
+  })
+
+  it('leaves a retaining wall a fence run only while it is low enough to be one', () => {
+    expect(id({ name: 'rtnwall', tex: ['conc_co.tga'], size: [4.5, 0.3, 1.2] })).toMatchObject({ role: 'fence', name: 'Retaining wall' })
+    expect(id({ name: 'rtnwall', tex: ['conc_co.tga'], size: [5.8, 1, 12.4] })).toMatchObject({ role: 'piece', name: 'Retaining wall' })
+  })
+
+  it('never offers gang-tag pictures, shadow shells or bare water planes', () => {
+    expect(id({ name: 'tagging_spot', tex: ['tag_abcA01.tga'], size: [9, 6, 3] })).toMatchObject({ role: 'skip', name: 'Decal' })
+    expect(id({ name: 'decpaper', raw: ['DecPaper01'], tex: ['popcorn.tga'], size: [0.7, 0.7, 0] })).toMatchObject({ role: 'skip', name: 'Decal' })
+    expect(id({ name: 'shelf_shad', raw: ['shelf_shad01'], size: [13, 1.5, 2.9] })).toMatchObject({ role: 'skip', name: 'Shadow copy' })
+    expect(id({ name: 'wtrpln', size: [20, 20, 0.1] }).role).toBe('skip')
+  })
+
+  it('reads a plain name off the record: whole words, no area tag, no variant letter, never a plain-colour picture', () => {
+    const named = (raw: string, tex = 'neutralCo.tga') => id({ name: raw.toLowerCase().replace(/_?\d+$/, ''), raw: [raw], tex: [tex], size: [0.5, 0.4, 0.3] }).name
+    expect(named('PSSafeBolt_A24')).toBe('Safe bolt')
+    expect(named('PSBentBar_B01')).toBe('Bent bar')
+    expect(named('DiscTicket_B01')).toBe('Disc ticket')
+    // Letters that belong to the word stay.
+    expect(named('soccerthing_03')).toBe('Soccerthing')
+    expect(named('agendad')).toBe('Agendad')
+    expect(named('odd_thing_07')).toBe('Odd thing')
+    // A name the table has is filed with the others of that name.
+    expect(id({ name: 'smbrwn', raw: ['SmBrwn_02'], tex: ['jpGrass01_gs.tga'], size: [0.5, 0.1, 0.3] })).toMatchObject({ category: 'Nature', name: 'Grass' })
+    // Nothing in the name: the picture's words, but not a plain colour's.
+    expect(id({ name: 'x1', raw: ['x1'], tex: ['candelabra_pl.tga'], size: [0.5, 0.4, 0.3] }).name).toBe('Candelabra')
+    expect(id({ name: 'x1', raw: ['x1'], tex: ['OffWhite.tga'], size: [0.5, 0.4, 0.3] }).name).toBe('Object')
+  })
+
+  it('names a paint-only shell after the building its walls are', () => {
+    const paint = entry({ name: 'rhab1a', cat: 'Buildings', parts: [1, 2, 3], tex: ['A01_graffiti04_d.tga'], size: [12, 9, 7] })
+    expect(identify(paint)).toMatchObject({ role: 'building', name: PAINT_LAYER })
+    const walls = entry({ name: 'p1rhab1a_hull', tex: ['X01_brickred_co.tga'], size: [12, 9, 10] })
+    expect(nameFromWalls(paint, walls)).toBe('2-storey brick row houses')
   })
 })

@@ -112,3 +112,19 @@ describe('what the wizard places', () => {
     expect(ok(entry('window', [1, 0.2, 1.5], { kitOf: 'bsad2a' }))).toBe(false)
   })
 })
+
+describe('how sure the cover and structure are', () => {
+  it('is sure a low thing gives no cover, measured solid or not, and unsure of a tall unmeasured one', () => {
+    const low = catalogEntry(entry('kerbthing', [1, 0.5, 0.3])).measures.cover
+    expect(low).toMatchObject({ value: 'none', sure: 0.8 })
+    expect(low.why).toMatch(/Only 0.30 m tall/)
+    expect(catalogEntry(entry('tallthing', [1, 0.5, 1.8])).measures.cover).toMatchObject({ value: 'stand', sure: 0.6 })
+  })
+
+  it('trusts a piece the game keeps fixing to walls more than one known by its name alone', () => {
+    const sits = (wall: number, ground: number) => ({ n: wall + ground, ground, wall, roof: 0, hang: 0, inside: 0, back: [0, 0, 0, 0], ceiling: 0, lift: 1, open: [3, 3, 3, 3] }) as GameObjectEntry['sits']
+    expect(catalogEntry(entry('trim', [2, 0.1, 0.2])).structure).toMatchObject({ value: 'part', sure: 0.55 })
+    expect(catalogEntry(entry('trim', [2, 0.1, 0.2], { sits: sits(9, 1) })).structure).toMatchObject({ value: 'part', sure: 0.7 })
+    expect(catalogEntry(entry('trim', [2, 0.1, 0.2], { sits: sits(4, 6) })).structure.sure).toBe(0.55)
+  })
+})

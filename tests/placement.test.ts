@@ -203,3 +203,12 @@ describe('sample groups and modules', () => {
     expect(m[0].edges.find((ed) => ed.side === '+z')).toMatchObject({ kind: 'street' })
   })
 })
+
+describe('small fittings by name', () => {
+  const at = (p: Partial<GameObjectEntry>) => placementOf({ id: 'x', name: 'thing', cat: 'Other', profile: '', pack: 'sr_city_stream', chunk: 'c1', record: 0, size: [0.15, 0.1, 0.15], tris: 12, tex: [], seen: 1, ...p }).attach
+  it('hangs sprinklers from the ceiling and puts power sockets and keypads on walls', () => {
+    expect(at({ name: 'fire_sprinkler_a' })).toBe('hang')
+    expect(at({ name: 'socket' })).toBe('wall')
+    expect(at({ name: 'keypadalarma' })).toBe('wall')
+  })
+})

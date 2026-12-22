@@ -17,6 +17,7 @@ import { KEEP_OUT, busyness, busyOf, rng, type Half, type Rng, type WizardOption
 import { UNITS_PER_M } from '../player'
 import { cityModules, groups as cityGroups, type CityGroup, type CityModule, type EdgeKind, type ModuleEdge, type ModulePart, type PartLayer, type PlacementRule, type Side } from './cityModules'
 import type { GameObjectEntry } from './indexer'
+import { PAINT_LAYER, identify } from './identity'
 import { placementRules } from './placement'
 import { withCityLabels, withPlacementLabels, type CityLabels } from './labels'
 import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, exactStandIn, type CityHooks, type PiecesOptions } from './wizardPieces'
@@ -265,6 +266,8 @@ export interface CityStats {
   kinds: number
   groups: number
   wallProps: number
+  /** Modules left out because their walls are missing (hollow()). */
+  hollow: number
   /** Areas left open (a park, how busy, nothing fitting, or the budget spent). */
   open: number
   triangles: number
@@ -291,6 +294,49 @@ function libraryRule(entries: GameObjectEntry[], o: CityOptions): (e: GameObject
   return o.labels ? withPlacementLabels(o.labels, base) : base
 }
 
+/** How solid (GameObjectEntry.eye) a shell or a hull has to be to count as walls. */
+const SOLID_WALLS = 0.7
+/** Share of the shell's plan its hull pieces have to cover to be its walls. */
+const HULL_SHARE = 0.4
+/** Pictures that are only windows and glass: what shows on a wall, not a wall. */
+const WINDOW_PICTURE = /(^|_)(lrg|sm|up|big)?win(dow)?\d*[a-z]{0,3}[_.]|_g[hlm]\.\w+$/i
+/** Pictures only walls and roofs wear. */
+const WALL_PICTURE = /plaster|brick|stucco|siding|concrete|roof|shingle|wall\d*_/i
+/** Shells open at street level by design, though nothing measured says so: a shed raised on legs, a radio mast. */
+const OPEN_BY_DESIGN = /^(shack|rdrap\d+[a-z])$/
+/** Shells whose measures look sound but which the game completes from pieces in other chunks: bare balcony rings, upper floors with nothing below. */
+const leftInPieces = (e: GameObjectEntry) => (/^cdvk6a$/.test(e.name) && e.size[2] < 55) || /^(mallher1d|intolddwnt7a_hull)$/.test(e.name)
+
+/**
+ * Whether a city module has walls: something to build with, not a building's window frames, awnings or graffiti
+ * left hanging where the game keeps its walls in another chunk. Null when it does, else why it doesn't.
+ *
+ * Its walls are its own shell when that is solid at eye height, or the solid hull pieces standing on it (the game
+ * often keeps the walls as a kit piece). A shell open at street level still counts when it has floors of its own (an
+ * arcade, a parking garage, a tower on columns).
+ */
+export function hollow(m: CityModule, lib: Map<string, GameObjectEntry>): string | null {
+  const shell = m.parts.find((p) => p.layer === 'shell'), e = shell && lib.get(shell.id)
+  if (!shell || !e) return null
+  const foot = shell.at[1] + (e.sink ?? 0) + 1
+  let hull = 0
+  for (const p of m.parts) {
+    if (p.layer !== 'kit' && p.layer !== 'detail') continue
+    const q = lib.get(p.id)
+    if (q && (q.eye ?? 0) >= SOLID_WALLS && q.size[2] >= 2 && p.at[1] <= foot) hull += Math.min(1, (q.size[0] * q.size[1]) / (e.size[0] * e.size[1]))
+  }
+  if (hull >= HULL_SHARE) return null
+  if (identify(e).name === PAINT_LAYER) return 'Only the paint on walls that are not there'
+  if (leftInPieces(e)) return 'Its walls are not in this piece of the city'
+  const floors = m.levels.length
+  if (!floors && e.tex.length && e.tex.every((t) => WINDOW_PICTURE.test(t))) return 'Only windows, without their walls'
+  if (e.eye === undefined || e.eye >= SOLID_WALLS || OPEN_BY_DESIGN.test(e.name)) return null
+  if (identify(e).building?.type === 'gas station') return null
+  // Half open: any floor or flat roof of its own makes it a building; one under a pitched roof shows its walls' or roof's pictures.
+  if (e.eye >= 0.5) return floors || e.tex.some((t) => WALL_PICTURE.test(t)) ? null : 'Pieces of a front, with no floor or roof'
+  return floors >= 4 ? null : 'Open at street level, with no walls or floors of its own'
+}
+
 /** A group standing on red's half. */
 export interface PlacedGroup extends Rect { g: CityGroup; rot: number; x: number; z: number; wall?: Dir }
 
@@ -301,7 +347,7 @@ export interface PlacedGroup extends Rect { g: CityGroup; rot: number; x: number
  */
 export class GameCity implements CityHooks {
   readonly pieces: GamePieces
-  readonly stats: CityStats = { modules: 0, kinds: 0, groups: 0, wallProps: 0, open: 0, triangles: 0, textures: 0, names: [] }
+  readonly stats: CityStats = { modules: 0, kinds: 0, groups: 0, wallProps: 0, open: 0, triangles: 0, textures: 0, names: [], hollow: 0 }
   /** What the build found wrong, in plain words (shown in the wizard's summary). */
   readonly problems: string[] = []
   /** Red's half, as placed (the tests look at it). */
@@ -340,9 +386,12 @@ export class GameCity implements CityHooks {
     this.modules = []
     const cl = o.cityLabels
     for (const m of o.modules ?? (cl ? withCityLabels(cityModules(entries), cl.modules) : cityModules(entries))) {
-      const c = cost(m.parts), weight = suits(m.settings)
+      // (The docks have few whole buildings of their own: the industrial yards' sheds and warehouses fill in, half as often.)
+      const c = cost(m.parts), weight = suits(m.settings) || (o.setting === 'docks' && m.settings.includes('industrial') ? 1 : 0)
       // Every part must be in this player's library, or the module isn't whole.
       if (!c || !weight || !m.parts.length) continue
+      // Bits of a building whose walls are elsewhere stay out, unless the player has checked it and says it is right.
+      if (!cl?.modules[m.id]?.ok && hollow(m, this.lib)) { this.stats.hollow++; continue }
       this.modules.push({ m, tris: Math.max(m.tris, c.tris), tex: c.tex, weight })
     }
     this.groupList = []
