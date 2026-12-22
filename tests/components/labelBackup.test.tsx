@@ -87,4 +87,28 @@ describe('Ctrl+Z on the labelling desk', () => {
     fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(labelSet().labels).toEqual({ bench1: { role: 'prop' } }))
   })
+
+  const z = () => fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+  it('keeps a placement rule corrected on its own tab after the label was changed', async () => {
+    page(AdminLabels)
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    const id = await waitFor(() => { const k = Object.keys(labelSet().labels); expect(k).toHaveLength(1); return k[0] })
+    fireEvent.click(screen.getByText('Placement rules'))
+    await setLabels({ [id]: { place: { attach: 'wall' } } })
+    fireEvent.click(screen.getByText('Labels'))
+    z()
+    await waitFor(() => expect(labelSet().labels).toEqual({ [id]: { place: { attach: 'wall' } } }))
+  })
+
+  it('keeps a module checked after the import that brought it in', async () => {
+    page(AdminLabels)
+    pick({ modules: { mb1: { name: 'Shop' } }, labels: { can1: { ok: true } } })
+    await waitFor(() => expect(labelSet().modules).toEqual({ mb1: { name: 'Shop' } }))
+    fireEvent.click(screen.getByText('Modules'))
+    await setCityLabels('modules', { mb1: { ok: true } })
+    fireEvent.click(screen.getByText('Labels'))
+    z()
+    await waitFor(() => expect(labelSet().labels).toEqual({}))
+    expect(labelSet().modules).toEqual({ mb1: { name: 'Shop', ok: true } })
+  })
 })

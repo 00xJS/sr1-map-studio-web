@@ -176,10 +176,16 @@ const canon = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => (isOb
 
 /** What the file says on top of what is here: fields the file doesn't mention stay, and a new verdict drops the old one. */
 function mergeModel(here: GameLabel, file: GameLabel): GameLabel {
-  const fixes = file.role || file.kind || file.form || file.structure
-  return { ...here, ...(fixes ? { ok: undefined } : {}), ...file }
+  return { ...unlessNew(here, file, ['role', 'kind', 'form', 'structure']), ...file, ...(here.place && file.place ? { place: mergePlace(here.place, file.place) } : {}) }
 }
-const mergeCity = (here: CityLabel, file: CityLabel): CityLabel => ({ ...here, ok: undefined, ...(file.ok ? { drop: undefined } : {}), ...file })
+/** (A rule is right as it is, or corrected: never both.) */
+const mergePlace = (here: PlacementFix, file: PlacementFix): PlacementFix => file.ok ? file :
+  tidy({ ...unlessNew(here, file, (Object.keys(PLACE) as (keyof PlacementFix)[]).filter((k) => k !== 'ok')), ...file })
+const mergeCity = (here: CityLabel, file: CityLabel): CityLabel =>
+  ({ ...unlessNew(here, file, ['drop', 'name', 'kind', 'settings']), ...(file.ok ? { drop: undefined } : {}), ...file })
+/** What is here, no longer "right as it is" when the file says something else about one of `fixes`. */
+const unlessNew = <T extends { ok?: boolean }>(here: T, file: T, fixes: (keyof T)[]): T =>
+  (fixes.some((k) => file[k] !== undefined && canon(file[k]) !== canon(here[k])) ? { ...here, ok: undefined } : here)
 const tidy = <T extends object>(l: T): T => Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined)) as T
 
 /** Which correction here one from a file goes with: the one made for the same group or module, else by id. */
@@ -222,13 +228,28 @@ export function planImport(here: LabelSet, file: LabelSet): ImportPlan {
   return plan
 }
 
-/** Takes an import back: the labels it set that are still as it left them go back to what they were; later changes stay. */
-export function undoImport(now: LabelSet, plan: Pick<ImportPlan, 'after' | 'before'>): LabelPatch {
+/** A change that can be taken back: the labels it touched as they were and as it left them (null: none). */
+export type LabelStep = Pick<ImportPlan, 'after' | 'before'>
+
+/**
+ * Takes a change or an import back: what is still as it left it goes back to what it was, and later changes stay. A
+ * model's placement rule is corrected on a page of its own, so it is taken back on its own too.
+ */
+export function undoImport(now: LabelSet, step: LabelStep): LabelPatch {
   const out: LabelPatch = {}
   for (const which of WHICH) {
-    const list = now[which] as Record<string, AnyLabel>, before = plan.before[which] as Record<string, AnyLabel | null> | undefined
-    const back = Object.entries(plan.after[which] ?? {}).filter(([id, l]) => Object.hasOwn(list, id) && canon(list[id]) === canon(l)).map(([id]) => [id, before![id]] as const)
-    if (back.length) Object.assign(out, { [which]: Object.fromEntries(back) })
+    const of = (list: object | undefined, id: string) => (list && Object.hasOwn(list, id) ? (list as Record<string, AnyLabel | null>)[id] : null)
+    const back: Record<string, AnyLabel | null> = {}
+    for (const id of Object.keys(step.after[which] ?? {})) {
+      const is = of(now[which], id), was = of(step.before[which], id), left = of(step.after[which], id)
+      if (which !== 'labels') { if (canon(is) === canon(left)) back[id] = was; continue }
+      const [a, b, c] = [is, was, left].map((l) => { const { place, ...rest } = (l ?? {}) as GameLabel; return { place, rest: tidy(rest) } })
+      const undone = (k: 'place' | 'rest') => canon(b[k]) !== canon(c[k]) && canon(a[k]) === canon(c[k])
+      if (!undone('place') && !undone('rest')) continue
+      const next = tidy<GameLabel>({ ...(undone('rest') ? b : a).rest, place: (undone('place') ? b : a).place })
+      back[id] = Object.keys(next).length ? next : null
+    }
+    if (Object.keys(back).length) Object.assign(out, { [which]: back })
   }
   return out
 }
