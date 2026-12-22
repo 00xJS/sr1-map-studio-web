@@ -18,13 +18,13 @@ const OPPOSITE: Record<Side, Side> = { '+x': '-x', '-x': '+x', '+z': '-z', '-z':
 const NEEDS_SHARE = 0.75
 
 /** Names of things that go on walls, hang from above or sit on roofs, for a model the game's placements don't tell about. */
-const WALL_NAMES = /^(Poster|Picture|Clock|Light switch|Fire alarm|Wall lamp|Neon sign|Marquee|Elevator panel|Awning|Fire escape|Balcony|Security grille|Window|Window frame|Shutter|Radiator|Pipe|Vent|Ladder)$/
-const HANG_NAMES = /^(Ceiling light|Power lines|Chain|Banner)$/
+const WALL_NAMES = /^(Poster|Power socket|Keypad|Security camera|Trophy head|Curtain|Sign bracket|Picture|Clock|Light switch|Fire alarm|Wall lamp|Neon sign|Marquee|Elevator panel|Awning|Fire escape|Balcony|Security grille|Window|Window frame|Shutter|Radiator|Pipe|Vent|Ladder)$/
+const HANG_NAMES = /^(Fire sprinkler|Ceiling light|Power lines|Chain|Banner)$/
 /** Names that only ever go on walls, whatever is under them. */
-const WALL_ONLY = /^(Wall lamp|Light switch|Fire alarm|Poster)$/
+const WALL_ONLY = /^(Power socket|Keypad|Trophy head|Wall lamp|Light switch|Fire alarm|Poster)$/
 const ROOF_NAMES = /^(Chimney|Water tower support)$/
 /** Small things that sit on shelves, never on the wall behind them. */
-const SHELF_NAMES = /^(Bottles?|Books and papers|Dishes|Food|Glassware|Drugs|CDs|Jewelry|Hair products|Container|Beer pack|Candle|Ashtray|Lab glass|Shoe box)$/
+const SHELF_NAMES = /^(Cans|Cigarettes|Gun parts|Coffee maker|Lab gear|Oil filter|Bottles?|Books and papers|Dishes|Food|Glassware|Drugs|CDs|Jewelry|Hair products|Container|Beer pack|Candle|Ashtray|Lab glass|Shoe box)$/
 const DOOR_NAMES = /^(Door|Shutter)$/
 const WINDOW_NAMES = /^(Window|Window frame|Security grille)$/
 /** Clear floor these need in front of them (metres) unless the game's placements say otherwise. */
@@ -34,7 +34,7 @@ const CLEAR: Record<string, number> = {
   'Washing machine': 0.8, 'Water cooler': 0.6, Mailbox: 0.6, 'Newspaper box': 0.6, 'Parking meter': 0.5,
 }
 /** Things players see and shoot through whatever their outline: wire, bars, glass, open frames. */
-const SEE_THROUGH = /Chain-link|Iron fence|Railing|Barbed|Security grille|Grate|Scaffolding|Window|Gate|Guardrail|Girder|Fire escape|Ladder|Bike rack|Tree guard|Power lines/
+const SEE_THROUGH = /Chain-link|Iron fence|Railing|Barbed|Security grille|Grate|Scaffolding|Window|Gate|Guardrail|Girder|Catwalk|Rebar|Fire escape|Ladder|Bike rack|Tree guard|Power lines/
 /** Things whose look has writing or a hand to it: never mirrored. */
 const NO_MIRROR = /Sign|Poster|Billboard|Marquee|Neon|Banner|Picture|Clock|Vehicle|Wrecked car|Boxcar|Rail car|Semi trailer|Forklift|Boat|Aircraft|Arcade|Vending|Pump|Payphone|Computer|TV|Books|Newspaper|Mailbox|Cash register|Door|Shutter|Stairs/
 
@@ -81,7 +81,7 @@ function attachFrom(s: Sits | undefined, id: GameIdentity, e: GameObjectEntry): 
 
 /** Wires, cables, chains and ropes: strung or hanging, whatever their size. */
 const WIRE_WORDS = /(?<!barb_?|razor_?|brb_?)wire(?!frame|_?fe?nc)|cable(?!_?(reel|spool))|(^|_)rope|(^|_)chains?(_|\d|$)|powerline/
-const isWire = (e: GameObjectEntry, id: GameIdentity) => (HANG_NAMES.test(id.name) && id.name !== 'Ceiling light') || [e.name, ...(e.raw ?? [])].some((n) => WIRE_WORDS.test(n.toLowerCase()))
+const isWire = (e: GameObjectEntry, id: GameIdentity) => (HANG_NAMES.test(id.name) && !/^(Ceiling light|Fire sprinkler)$/.test(id.name)) || [e.name, ...(e.raw ?? [])].some((n) => WIRE_WORDS.test(n.toLowerCase()))
 /** A column: tall and narrow, standing on its foot (not a pipe or duct, which run along walls). */
 const column = (e: GameObjectEntry) => e.size[2] >= 3 && e.size[2] >= 2.5 * e.size[0] && !/pipe|duct|vent|drain/i.test(e.name)
 /** Kinds of prop that stand on something, never hang. */
