@@ -263,6 +263,8 @@ interface Rect { x: number; z: number; w: number; d: number }
 const DECK = [3, 6] as const
 /** How much wider and deeper than its plot a game building may spread. */
 const GROW = 1.6
+/** Units kept clear between where a player starts and the middle of a piece of cover (at most 10 long). */
+const START_CLEAR = 8
 
 /** Red's half while it is laid out: what is placed, and the ground taken. */
 export class Half {
@@ -271,6 +273,8 @@ export class Half {
   taken: Rect[] = []
   /** Ground taken only to keep it open (the middle, the crossroads' streets): no solid there, and cover may go in. */
   kept: Rect[] = []
+  /** Where players start on red's strip (x, z): cover stays off these. */
+  starts: [number, number][] = []
   constructor(readonly W: number, readonly D: number, readonly strip: number, readonly look: Look, readonly r: Rng, readonly pieces?: GamePieces) {}
 
   /** Inside red's half, clear of the spawn strip and the middle, and `gap` away from everything placed. */
@@ -328,6 +332,7 @@ export class Half {
     const blocked = (x: number, z: number) => Math.abs(x) > W / 2 - 2 || z < -D / 2 + 1 || z > D / 2 - 1 || solids.some((t) => inside(t, x, z))
     // Room for it: clear of everything solid by a few metres, off the spawn strip's own spots, out of the very middle (its centrepiece).
     const free = (x: number, z: number) => Math.abs(x) <= W / 2 - 8 && z <= -6 && Math.hypot(x, z) > MIDDLE && !solids.some((t) => inside(t, x, z, 6))
+      && !this.starts.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < START_CLEAR)
     // How far it is clear from a spot along a heading (units, up to RUN); the map's other half is the same turned round.
     const run = (x: number, z: number, a: number) => {
       const dx = Math.sin(a), dz = Math.cos(a)
@@ -585,12 +590,13 @@ export function wizardLayout(o: WizardOptions, pieces?: GamePieces): Sample {
   // A neighbourhood from modules is laid out like city blocks (its streets plain ground: modules bring their own sidewalks).
   if (o.layout === 'neighbourhood' && !pieces?.city?.ready) return neighbourhoodSample(o, look, r, W, D, strip, pieces)
   const h = new Half(quay, D, strip, look, r, pieces)
+  // Red's spawn strip: four spots across the end of the map, and the pimp's between them.
+  const sz = -D / 2 + strip / 2
+  const red: Vec3[] = [-0.3, -0.1, 0.1, 0.3].map((f) => [Math.round(f * W), 1, sz])
+  h.starts = [...red.map(([x, , z]): [number, number] => [x, z]), [0, sz]]
   if (!lay(h, o) && o.layout === 'neighbourhood') return neighbourhoodSample(o, look, rng(o.seed), W, D, strip, pieces)
   const mid = centre(o, look, r)
   const gTex = r.pick(look.ground)
-  // Red's spawn strip: four spots across the end of the map.
-  const sz = -D / 2 + strip / 2
-  const red: Vec3[] = [-0.3, -0.1, 0.1, 0.3].map((f) => [Math.round(f * W), 1, sz])
   const weapons = [...h.weapons, ...(mid.weapon ? [mid.weapon] : [])]
   const name = o.name?.trim() || `${SETTINGS[o.setting].label} ${LAYOUTS[o.layout].label}`
   return {

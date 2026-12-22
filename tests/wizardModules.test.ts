@@ -516,4 +516,22 @@ describe('city modules: only ones with walls', () => {
     expect(city(opts({ setting: 'docks' }), { modules: [M_('shedyard')] }).ready).toBe(true)
     expect(city(opts({ setting: 'suburbs' }), { modules: [M_('shedyard')] }).ready).toBe(false)
   })
+
+  it('never stands cover on a spot players start at', () => {
+    let covers = 0
+    const on: string[] = []
+    for (const setting of ['docks', 'downtown'] as const) for (const layout of ['blocks', 'crossroads'] as const) for (const seed of [1, 2, 3, 4]) {
+      const o = opts({ setting, layout, seed, players: 12 })
+      const s = wizardSample(o, city(o, { modules: [M_(setting === 'docks' ? 'shedyard' : 'corner')] }).pieces)
+      const cover = s.parts.filter((p) => p.label === 'Game cover')
+      covers += cover.length
+      for (const [type, [x, , z]] of s.markers) if (/spawn/i.test(type)) for (const c of cover) {
+        const a = ((c.rot ?? 0) * Math.PI) / 180, dx = x - c.at[0], dz = z - c.at[2]
+        const u = Math.abs(dx * Math.cos(a) - dz * Math.sin(a)), v = Math.abs(dx * Math.sin(a) + dz * Math.cos(a))
+        if (u < c.size[0] / 2 + 0.9 && v < c.size[2] / 2 + 0.9) on.push(`${setting} ${layout} ${seed}: ${type} at ${x},${z}`)
+      }
+    }
+    expect(covers).toBeGreaterThan(20)
+    expect(on).toEqual([])
+  })
 })
