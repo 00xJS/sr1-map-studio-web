@@ -9,6 +9,7 @@ import Connect from './pages/Connect'
 import { OpenOrImport } from './pages/OpenOrImport'
 import About from './pages/About'
 import { ThemeToggle } from './ThemeToggle'
+import { PORTABLE, SITE_URL } from './lib/portable'
 
 const Editor = lazy(() => import('./editor/EditorPage'))
 const Hub = lazy(() => import('./pages/Hub'))
@@ -56,6 +57,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {children}
       <footer className="site-footer">
         <span>Free and open source. Original SR1 Map Studio by <Kewizzle /> · Rebuilt and expanded for the web by <ZeroXJS /></span>
+        {PORTABLE && <span>Portable version · <Link to="/about#portable">How it works</Link> · <a href={SITE_URL} target="_blank" rel="noreferrer">Online version</a></span>}
         <a href="https://github.com/00xJS/sr1-map-studio-web" target="_blank" rel="noreferrer">Source on GitHub</a>
       </footer>
     </div>

@@ -26,6 +26,7 @@ simulated server in IndexedDB. `npm run build` type-checks and builds.
 Component tests are `tests/**/*.test.tsx` (jsdom, Testing Library). `tests/prefabGeometry.test.ts` hashes every prefab's parts: update its snapshot (`-u`) only when a prefab changed on purpose. The mode is vitest's `--mode` (`game` or `full`), read in `tests/testMode.ts`. Showcase rules are tested in `tests/showcase.test.ts`. The Python checks in `tests/*_check.py` run separately (see the table below).
 
 Deploying with Supabase and Netlify: see [docs/DEPLOY.md](docs/DEPLOY.md).
+The download that runs on a PC without the site: see [PORTABLE.md](PORTABLE.md).
 
 ## After an in-game test
 

@@ -27,6 +27,7 @@ import { db } from '../lib/db'
 import { normalizeProject, type Project } from '../lib/project'
 import { py } from '../lib/py'
 import { accountsEnabled, hubEnabled } from '../lib/backend'
+import { AI_AVAILABLE } from '../lib/portable'
 import { modalOpen, toast, toastError } from '../ui'
 import { useNarrow } from '../lib/touch'
 import { openMapFiles } from '../lib/mapFolder/store'
@@ -382,7 +383,7 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
       null,
     ] : []),
     { label: '🔗 Share…', run: actions.share, title: 'A link anyone can open to play this map in their browser, no game or account needed' },
-    { label: '✨ Ask AI', run: actions.ai, title: 'Describe a change in your own words' },
+    ...(AI_AVAILABLE ? [{ label: '✨ Ask AI', run: actions.ai, title: 'Describe a change in your own words' }] : []),
     ...(cloud ? [{ label: <><span className={'status-dot' + (cloud.tone ? ' ' + cloud.tone : '')} />{cloud.label.replace(/^☁ /, '')}</>, run: cloud.run, title: cloud.title, disabled: cloud.busy }] : []),
     ...(actions.publish ? [{ label: 'Publish to the hub…', run: actions.publish }] : []),
     null,

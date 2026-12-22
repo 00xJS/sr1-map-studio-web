@@ -13,6 +13,7 @@ import { UNLOCKS, refreshSetup, useSetup, type SetupItem } from '../lib/setup'
 import { folderPickerSupported, forgetGameFolder, pickGameFolder } from '../lib/sr1char/folder'
 import { forgetMapsFolder, installSupported, mapsFolder } from '../lib/install'
 import { buildIndex, useGameObjects } from '../lib/gameObjects/client'
+import { AI_AVAILABLE, KEPT_IN, PORTABLE, SITE_URL } from '../lib/portable'
 
 // The key form needs the AI's whole vocabulary (every prefab): loaded when opened.
 const KeySetup = lazy(() => import('../editor/AiKey').then((m) => ({ default: m.KeySetup })))
@@ -69,7 +70,7 @@ export default function Connect() {
     <div className="page page-narrow">
       <div className="col">
         <h1>Connect your game</h1>
-        <p className="muted">Map Studio works in your browser and hosts no game files. Connect what you have on this device to put maps in your game and to build with real game pieces. Everything stays in this browser; nothing is uploaded.</p>
+        <p className="muted">Map Studio {PORTABLE ? 'runs on your PC and comes with' : 'works in your browser and hosts'} no game files. Connect what you have on this device to put maps in your game and to build with real game pieces. Everything stays {KEPT_IN}; nothing is uploaded.</p>
       </div>
 
       <Row id="datapack" ok={s.loaded ? !!status?.ready : null} status={!s.loaded ? 'Checking…' : status?.ready ? 'Loaded' : 'Not loaded'}>
@@ -104,9 +105,9 @@ export default function Connect() {
             <div className="row wrap" style={{ marginTop: 6 }}>
               <button className="sm" disabled={busy || !status.ready} onClick={selfTest}>Run exporter self-test</button>
               <button className="sm quiet" disabled={busy} onClick={async () => {
-                if (!(await confirmDialog('Remove data pack?', 'This deletes the loaded reference files from this browser. Your maps are not affected.', { confirm: 'Remove', danger: true }))) return
+                if (!(await confirmDialog('Remove data pack?', 'This deletes the loaded reference files from Map Studio. Your maps are not affected.', { confirm: 'Remove', danger: true }))) return
                 await db.clearDataPack(); await refreshSetup(); void reloadPropLibrary()
-              }}>Remove from this browser</button>
+              }}>Remove{PORTABLE ? '' : ' from this browser'}</button>
             </div>
           </details>
         )}
@@ -123,7 +124,7 @@ export default function Connect() {
       </Row>
 
       <Row id="library" ok={lib.status === 'ready' && !!lib.entries?.length} status={lib.entries ? `${lib.entries.length.toLocaleString()} models` : lib.status === 'indexing' ? 'Reading…' : 'Not read'}>
-        <p className="small muted">An index of the models in your game, read once from the game folder and kept in this browser. Only its index is stored; the models are read from your files when a map needs them.</p>
+        <p className="small muted">An index of the models in your game, read once from the game folder and kept {KEPT_IN}. Only its index is stored; the models are read from your files when a map needs them.</p>
         <div className="row wrap">
           {lib.status === 'indexing'
             ? <span className="small"><b>Reading your game ({lib.progress ? `${lib.progress.done}/${lib.progress.total || '…'}` : '…'})</b></span>
@@ -142,11 +143,11 @@ export default function Connect() {
         </div>
       </Row>
 
-      <Row id="aiKey" ok={s.loaded ? s.aiKey : null} status={s.aiKey ? 'Saved in this browser' : s.loaded ? 'None' : 'Checking…'}>
+      {!AI_AVAILABLE ? <div className="callout"><span className="small">The AI assistant (<b>Ask AI</b> and the smarter plan in <b>Describe it</b>) needs the <a href={SITE_URL} target="_blank" rel="noreferrer">online version</a>. Describe it still makes a map from your words here.</span></div> : <Row id="aiKey" ok={s.loaded ? s.aiKey : null} status={s.aiKey ? 'Saved in this browser' : s.loaded ? 'None' : 'Checking…'}>
         {keyOpen
           ? <Suspense fallback={<span className="small muted">Loading…</span>}><KeySetup onSaved={() => { setKeyOpen(false); void refreshSetup() }} onCancel={() => { setKeyOpen(false); void refreshSetup() }} /></Suspense>
           : <div className="row wrap"><button className="sm primary" onClick={() => setKeyOpen(true)}>{s.aiKey ? 'Change key or model' : 'Add your free NVIDIA key'}</button></div>}
-      </Row>
+      </Row>}
 
       <div className="callout">
         <div className="col small">

@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useUser } from '../lib/backend'
 import { MODE_NAMES } from '../play/share'
+import { PORTABLE, SITE_URL } from '../lib/portable'
 import { NotOpenYet, hostedShares, listGallery, rateShare, reportShare, type GalleryItem, type GallerySort } from '../play/shareApi'
 import { remixShare } from '../play/remixShare'
 import { toast, toastError, useBusy } from '../ui'
@@ -66,7 +67,7 @@ export default function Gallery() {
   if (!hostedShares) return (
     <div className="page page-narrow">
       <h1>Gallery</h1>
-      <p className="muted">The gallery needs a server, and this site has none. Share a map by sending its <code>.sr1play</code> file (<b>Share</b> in the editor).</p>
+      <p className="muted">{PORTABLE ? <>The gallery is on the <a href={SITE_URL + '/gallery'} target="_blank" rel="noreferrer">online version</a>.</> : 'The gallery needs a server, and this site has none.'} Share a map by sending its <code>.sr1play</code> file (<b>Share</b> in the editor).</p>
     </div>
   )
   if (closed) return (

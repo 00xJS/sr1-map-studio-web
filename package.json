@@ -15,7 +15,8 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test:e2e": "playwright test",
-    "thumbs": "node scripts/render-thumbs.mjs"
+    "thumbs": "node scripts/render-thumbs.mjs",
+    "portable": "node scripts/build-portable.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

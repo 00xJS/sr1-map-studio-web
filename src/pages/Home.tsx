@@ -4,6 +4,7 @@ import { db, requestPersistence, type ProjectRecord } from '../lib/db'
 import { newProject, normalizeProject, uid, type Project } from '../lib/project'
 import { queueEdits, type PendingEdits } from '../lib/pendingEdits'
 import { downloadBlob } from '../lib/exporter'
+import { KEPT_IN, PORTABLE } from '../lib/portable'
 import { accountsEnabled, hubEnabled, useBackend, type HubMapMeta } from '../lib/backend'
 import { SAMPLE_CARDS as SAMPLES, type SampleCard as Sample } from '../lib/sampleCatalog'
 import { Modal, confirmDialog, timeAgo, toastError, useBusy } from '../ui'
@@ -106,7 +107,7 @@ export default function Home() {
   })
 
   const remove = async (m: Meta) => {
-    if (!(await confirmDialog('Delete map?', `“${m.name}” will be removed from this browser. ${m.cloud ? 'Your cloud copy is not affected.' : 'This cannot be undone. Download a backup first if you might need it.'}`, { confirm: 'Delete', danger: true }))) return
+    if (!(await confirmDialog('Delete map?', `“${m.name}” will be removed ${PORTABLE ? 'from this PC' : 'from this browser'}. ${m.cloud ? 'Your cloud copy is not affected.' : 'This cannot be undone. Download a backup first if you might need it.'}`, { confirm: 'Delete', danger: true }))) return
     await db.deleteProject(m.id)
     await refresh()
   }
@@ -132,7 +133,7 @@ export default function Home() {
         </div>
         {!returning && <p className="small faint">Made a map a while ago? <b>Open or import…</b> opens its folder in <code>SaintsReborn/dist/maps</code> (or drop the folder or its zip here) to edit it, or to add the game's own sky without rebuilding it.</p>}
         {!projects?.length ? (
-          <div className="card"><p className="muted">No maps yet. Make one above, or import a desktop SR1 Map Studio project. Maps are saved in this browser; to pass one to someone, use <b>Backup</b> and they open it with <b>Open or import…</b>.</p></div>
+          <div className="card"><p className="muted">No maps yet. Make one above, or import a desktop SR1 Map Studio project. Maps are saved {KEPT_IN}; to pass one to someone{PORTABLE ? ' or move it to the online version' : ''}, use <b>Backup</b> and they open it with <b>Open or import…</b>.</p></div>
         ) : (
           <div className={'grid-cards' + (returning ? ' big' : '')}>
             {projects.map((m) => (
@@ -158,13 +159,13 @@ export default function Home() {
       <section className="home-hero">
         <div className="home-hero-text">
           <span className="section-title">Saints Row 1 multiplayer map editor</span>
-          <h1>Build <b>Saints Row 1</b> maps in your browser</h1>
+          <h1>Build <b>Saints Row 1</b> maps {PORTABLE ? 'on your PC' : 'in your browser'}</h1>
           <p>Generate a map in seconds, walk it at player height, then press Play to drop it into your game. Free and open source, and there's nothing to install.</p>
           <div className="row wrap">
             <button className="primary big" onClick={() => setPicking('first')}>Make your first map</button>
             <Link to="/maps" className="btn big">Browse {SAMPLES.length} sample maps</Link>
           </div>
-          <span className="small faint">Your maps save in this browser{accountsEnabled ? ', and you can sync them to your account' : ''}.</span>
+          <span className="small faint">Your maps save {KEPT_IN}{accountsEnabled ? ', and you can sync them to your account' : ''}.{PORTABLE && <> No internet needed. <Link to="/about#portable">How the portable version works</Link></>}</span>
         </div>
         <div className={'home-reel' + (live ? ' live' : '')}>
           <img src={`/samples/${reel.id}.webp`} alt={`${reel.name}, a sample map`} />

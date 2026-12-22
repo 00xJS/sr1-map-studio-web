@@ -6,7 +6,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['dist', 'public', 'studio-py', 'py', 'node_modules', '.cache', '.claude', 'companion-mod', 'tests/__snapshots__'] },
+  { ignores: ['dist', 'public', 'studio-py', 'py', 'node_modules', '.cache', '.claude', 'companion-mod', 'release', 'tests/__snapshots__'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx,js,mjs}'],
