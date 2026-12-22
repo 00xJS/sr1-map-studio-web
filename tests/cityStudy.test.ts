@@ -215,6 +215,36 @@ describe('modules: buildings cut out of the city', () => {
     expect(cityModules(all.filter((e) => e.id !== 'bench')).some((m) => m.parts.some((p) => p.id === 'shop'))).toBe(false)
     expect(Array.isArray(groups(all))).toBe(true)
   })
+
+  it('cuts out what the streets lack from each multiplayer map and highway, never mixing two maps', () => {
+    const { all, data } = street()
+    const hall = entry('hall', { name: 'hall3c', cat: 'Buildings', pack: 'mp_city_stream', chunk: 'mp_one', parts: [0, 1, 2], size: [14, 10, 8], tris: 300 })
+    const toll = entry('toll', { name: 'toll1a', cat: 'Buildings', chunk: 'sr_hwy01', parts: [0, 1, 2], size: [8, 6, 5], tris: 200 })
+    const at = (chunk: number, h: [number, number]) => ({ chunk, ext: h, site: { climbs: [], decks: [] } })
+    data.chunks.push({ pack: 'mp_city_stream', chunk: 'mp_one', districts: [] }, { pack: 'mp_city_stream', chunk: 'mp_two', districts: [] }, { pack: 'sr_city_stream', chunk: 'sr_hwy01', districts: [] }, { pack: 'mp_city_stream', chunk: 'mp_one_mm', districts: [] })
+    data.spots.push(
+      spot('hall', hall, 0, 0, 0, 0, at(1, [14, 10])), spot('crate', props.crate, 0, -5.4, 0, 0, { chunk: 1 }),
+      // Another map over the same spot: its things are not round the hall. The street's shop is there too, and has a module.
+      spot('barrel', props.barrel, 2, -5.4, 0, 0, { chunk: 2 }), spot('shop', all[0], 0, 0, 0, 0, at(2, [20, 10])),
+      spot('hall', hall, 0, 0, 0, 0, at(4, [14, 10])),
+      // The highway stands on the streets' ground: the road is what the toll house meets.
+      spot('toll', toll, 0, -24.2, 0, 0, at(3, [8, 6])),
+    )
+    const lib = [...all, hall, toll]
+    const alone = [...all].map((e) => ({ ...e }))
+    studyCity(alone, { ...data, spots: data.spots.filter((s) => s.chunk === 0) })
+    studyCity(lib, data)
+    expect(hall.modules).toHaveLength(1)
+    const ids = hall.modules![0].parts.map((p) => p.id)
+    expect(ids).toContain('crate')
+    expect(ids).not.toContain('barrel')
+    expect(ids).not.toContain('bench')
+    expect(hall.modules![0]).toMatchObject({ source: { pack: 'mp_city_stream', chunk: 'mp_one' }, district: 'Multiplayer maps' })
+    expect(toll.modules).toHaveLength(1)
+    expect(toll.modules![0].edges.find((e) => e.side === '+z')!.kind).toBe('street')
+    // The streets' own modules are what they were.
+    expect(lib.find((e) => e.id === 'shop')!.modules).toEqual(alone.find((e) => e.id === 'shop')!.modules)
+  })
 })
 
 describe('reading a city chunk for the study', () => {
@@ -307,6 +337,11 @@ describe.skipIf(!GAME_TESTS || !haveGame)('Stilwater from a local game install',
     const name = (id: string) => identify(byId.get(id)!).name
     const gs = groups(lib), mods = cityModules(lib)
     console.log(`study: ${gs.length} groups (${gs.filter((g) => g.arrangement === 'varies').length} varying), ${mods.length} modules; merge with the study ${(ms / 1000).toFixed(1)} s`)
+
+    // The multiplayer maps' own buildings are cut out too, each from its own map.
+    const mp = mods.filter((m) => m.source.pack === 'mp_city_stream')
+    console.log(`multiplayer maps: ${mp.length} modules from ${new Set(mp.map((m) => m.source.chunk)).size} maps`)
+    expect(mp.length).toBeGreaterThan(150)
 
     // Groups: never anything that isn't placed, every part a real entry, and the known street sets among them.
     expect(gs.length).toBeGreaterThan(60)

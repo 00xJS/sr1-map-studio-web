@@ -51,8 +51,12 @@ export const SIDES: Side[] = ['+x', '-x', '+z', '-z']
 /** Lines across each side of a building, and samples along each line (one a metre, from half a metre out). */
 export const LINES = 5, STEPS = 14
 
-/** The chunks the study reads: Stilwater's own (not the multiplayer maps, not the far stand-ins). */
-export const isStudyChunk = (pack: string, chunk: string) => pack === 'sr_city_stream' && /^sr_chunk/i.test(chunk) && !/_al$/i.test(chunk)
+/** The highways' chunks, laid over the streets' own ground. */
+const isHighwayChunk = (chunk: string) => /^sr_hwy\d+$/i.test(chunk)
+/** A place of its own, with its own middle: a multiplayer map (not its far stand-in or its minimap's copy), or a cutscene's set. */
+const isOwnPlace = (pack: string, chunk: string) => (pack === 'mp_city_stream' ? !/_(al|mm|minimap)$/i.test(chunk) : /^sr_finalcutscene_\d+$/i.test(chunk))
+/** The chunks the study reads: Stilwater's own, and the multiplayer maps' (not the far stand-ins). */
+export const isStudyChunk = (pack: string, chunk: string) => (pack === 'sr_city_stream' && /^sr_chunk/i.test(chunk) && !/_al$/i.test(chunk)) || isHighwayChunk(chunk) || isOwnPlace(pack, chunk)
 /** The chunks groups and modules come from: the city's streets (not the shop interiors and hideouts streamed in separately). */
 export const isStreetChunk = (chunk: string) => /^sr_chunk\d+b?$/i.test(chunk)
 
@@ -302,7 +306,20 @@ export function studyCity(entries: GameObjectEntry[], data: CityData) {
     if (list.length) g.group.id += '-' + (list.length + 1)
     list.push(g.group)
   }
-  for (const m of cutModules(city)) { const b = byId.get(m.parts.find((p) => p.layer === 'shell')!.id)!; (b.modules ??= []).push(m) }
+  const keep = (list: CityModule[]) => { for (const m of list) { const b = byId.get(m.parts.find((p) => p.layer === 'shell')!.id)!; (b.modules ??= []).push(m) } }
+  keep(cutModules(city))
+  // Buildings the streets don't have: along the highways (which stand on the streets' ground), then on each
+  // multiplayer map and cutscene set, every one of them a place by itself (they all lie over the same spot).
+  const missing = (at: (c: ChunkSpots) => boolean) => {
+    const wanted = new Set(data.spots.filter((s) => s.site && at(data.chunks[s.chunk])).map((s) => s.id).filter((id) => !byId.get(id)?.modules))
+    return (b: Spot) => wanted.has(b.id) && at(data.chunks[b.chunk])
+  }
+  const highway = (c: ChunkSpots) => isHighwayChunk(c.chunk)
+  if (data.chunks.some(highway)) keep(cutModules(new City(entries, data, (c) => highway(c) || isStreetChunk(c.chunk)), missing(highway)))
+  for (const c of data.chunks.filter((x) => isOwnPlace(x.pack, x.chunk)).sort((a, b) => (a.chunk < b.chunk ? -1 : 1))) {
+    const here = (x: ChunkSpots) => x === c, want = missing(here)
+    if (data.spots.some(want)) keep(cutModules(new City(entries, data, here), want))
+  }
 }
 
 const wrap = (t: number) => { t %= 2 * Math.PI; if (t > Math.PI) t -= 2 * Math.PI; if (t <= -Math.PI) t += 2 * Math.PI; return t }
@@ -348,14 +365,15 @@ export class City {
   private ground: Grid
   private groundSpots: Spot[]
   private covers: Map<string, Cover>
-  constructor(entries: GameObjectEntry[], data: CityData) {
+  /** `reads`: the chunks it is made of (the streets, unless said). */
+  constructor(entries: GameObjectEntry[], data: CityData, reads: (c: ChunkSpots) => boolean = (c) => isStreetChunk(c.chunk)) {
     this.byId = new Map(entries.map((e) => [e.id, e]))
     this.chunks = data.chunks
     this.covers = data.covers
     const seen = new Set<string>()
     this.spots = data.spots.filter((s) => {
       const e = this.byId.get(s.id)
-      if (!e || e.copyOf || !isStreetChunk(data.chunks[s.chunk].chunk)) return false
+      if (!e || e.copyOf || !reads(data.chunks[s.chunk])) return false
       // Neighbouring chunks share some of their edges: one placement each.
       const k = `${s.id}|${Math.round(s.at[0] * 5)},${Math.round(s.at[1] * 5)},${Math.round(s.at[2] * 5)}`
       if (seen.has(k)) return false
@@ -745,10 +763,12 @@ export function groundAround(city: City, b: Spot): string[] {
  * details), and what stands around it out to the kerb, the middle of the alley or the next building. Its edges
  * say what each side meets, its openings where players can pass, its levels how the roof is reached. Each
  * building keeps its best PER_BUILDING cut-outs (the most of its own layout there, then the most around it).
+ * `want`: only these buildings.
  */
-export function cutModules(city: City): CityModule[] {
+export function cutModules(city: City, want: (b: Spot) => boolean = () => true): CityModule[] {
   const by = new Map<string, { m: CityModule; score: number }[]>()
   for (const b of city.buildings) {
+    if (!want(b)) continue
     const x = cutOne(city, b)
     if (x) (by.get(b.id) ?? by.set(b.id, []).get(b.id)!).push(x)
   }
@@ -884,7 +904,7 @@ export function cutOne(city: City, b: Spot): { m: CityModule; score: number } | 
   if (b.h > LANDMARK_HEIGHT || area > LANDMARK_AREA || LANDMARK_TYPES.test(facts.type ?? '')) kind = 'landmark'
   else if (/gas station|parking garage/.test(facts.type ?? '') || area < W * D * 0.3) kind = 'lot'
   else if (sides.filter((s) => s.kind === 'yard').length >= 2) kind = 'yard'
-  const district = parseBuildingCode(familyOf(be)).district ?? city.district(b) ?? facts.districts?.[0] ?? ''
+  const district = parseBuildingCode(familyOf(be)).district ?? (city.district(b) || facts.districts?.[0] || (city.chunks[b.chunk].pack === 'mp_city_stream' ? 'Multiplayer maps' : ''))
   const settings = new Set<WizardSetting>(bid.settings)
   for (const s of DISTRICT_SETTINGS[district] ?? []) settings.add(s)
   // How complete this copy is: its own layout's pieces there, then what stands around it.

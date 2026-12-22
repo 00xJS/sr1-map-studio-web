@@ -452,11 +452,12 @@ export function indexChunk(ch: Chunk, pack: string, chunk: string, onPlaces?: (p
     v[0]++; v[1] += at[0]; v[2] += at[1]; v[3] += at[2]; v[4] += t
   }
   standing(ch, places, out, structure, hosts, boundsOf)
+  if (isStudyChunk(pack, chunk)) studyChunk(ch, places, out)
+  // (After the study: both keep a model's size across, and the study's is its first placement's.)
   linkChunk(ch, places, out, (p) => hosted.has(p), (n) => {
     const inst = ch.instances[n], b = inst && boundsOf(inst.mesh)
     return b ? worldBox(b, inst.position, inst.rotation) : null
   })
-  if (isStudyChunk(pack, chunk)) studyChunk(ch, places, out)
   onPlaces?.(places, out)
   // How solid each building is at eye height, as the map wizard will see it (editor units: twice the metres).
   for (const c of out.values()) {
