@@ -2,6 +2,7 @@
 // with made-up modules, groups, placement rules and library: no game data. Modules join only where their edges
 // suit each other, their openings reach the streets, fenced-off roofs stay out of reach, single props keep to
 // their rules, the budget holds, and with nothing to build from the wizard falls back to single game models.
+import { markOf } from '../src/lib/gameObjects/labels'
 import { describe, expect, it } from 'vitest'
 import type { GameObjectEntry } from '../src/lib/gameObjects/indexer'
 import type { GameIdentity } from '../src/lib/gameObjects/identity'
@@ -506,6 +507,9 @@ describe('city modules: only ones with walls', () => {
     expect([without.stats.hollow, without.ready]).toEqual([1, false])
     const checked = new GameCity([bad], { ...o, cityLabels: { groups: {}, modules: { bad: { ok: true } } } })
     expect([checked.stats.hollow, checked.ready]).toEqual([0, true])
+    // The mark follows the module it was made for when a rebuild has given it another id.
+    const moved = new GameCity([bad], { ...o, cityLabels: { groups: {}, modules: { elsewhere: { ok: true, mark: markOf(bad.modules![0]) } } } })
+    expect([moved.stats.hollow, moved.ready]).toEqual([0, true])
   })
 
   it('fills a docks map out with industrial buildings, and no other setting with them', () => {

@@ -19,7 +19,7 @@ import { cityModules, groups as cityGroups, type CityGroup, type CityModule, typ
 import type { GameObjectEntry } from './indexer'
 import { PAINT_LAYER, identify } from './identity'
 import { placementRules } from './placement'
-import { withCityLabels, withPlacementLabels, type CityLabels } from './labels'
+import { matchCity, withCityLabels, withPlacementLabels, type CityLabels } from './labels'
 import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, exactStandIn, type CityHooks, type PiecesOptions } from './wizardPieces'
 
 const M = UNITS_PER_M
@@ -385,13 +385,16 @@ export class GameCity implements CityHooks {
     }
     this.modules = []
     const cl = o.cityLabels
-    for (const m of o.modules ?? (cl ? withCityLabels(cityModules(entries), cl.modules) : cityModules(entries))) {
+    const cut = o.modules ?? cityModules(entries)
+    // (By what a correction was made for: a module's id can go to another one when the library is rebuilt.)
+    const mine = cl ? matchCity(cut, cl.modules).keys : null
+    for (const m of o.modules ?? (cl ? withCityLabels(cut, cl.modules) : cut)) {
       // (The docks have few whole buildings of their own: the industrial yards' sheds and warehouses fill in, half as often.)
       const c = cost(m.parts), weight = suits(m.settings) || (o.setting === 'docks' && m.settings.includes('industrial') ? 1 : 0)
       // Every part must be in this player's library, or the module isn't whole.
       if (!c || !weight || !m.parts.length) continue
       // Bits of a building whose walls are elsewhere stay out, unless the player has checked it and says it is right.
-      if (!cl?.modules[m.id]?.ok && hollow(m, this.lib)) { this.stats.hollow++; continue }
+      if (!cl?.modules[mine?.get(m.id) ?? '']?.ok && hollow(m, this.lib)) { this.stats.hollow++; continue }
       this.modules.push({ m, tris: Math.max(m.tris, c.tris), tex: c.tex, weight })
     }
     this.groupList = []
