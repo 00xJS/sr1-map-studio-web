@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CityMap } from '../lib/gameObjects/worker'
 import { connectCity, NeedGameFolder, useGameObjects } from '../lib/gameObjects/client'
 import { loadIcon } from '../lib/mission/look'
+import { GROUND_TEXT, type Ground } from '../lib/mission/floors'
 import { sameTarget, type Pin, type Target } from '../lib/mission/pins'
 import { toastError } from '../ui'
 import { MissionScene, type Place } from './mission3d/scene'
@@ -12,12 +13,16 @@ export function MissionView3D(props: {
   map: CityMap; pins: Pin[]; path: Place[]; selected: Target | null; placing: string
   /** What the player reads at each step. */
   texts: string[]
-  onPlace: (x: number, z: number, y: number | null) => void
+  /** What the next click puts down, to show under the mouse; null when nothing is being placed. */
+  ghost: Pin | null
+  /** How many people there are, in words. */
+  tally: string
+  onPlace: (x: number, z: number, y: number | null, yaw?: number) => void
   onSelect: (t: Target | null) => void
   onMove: (t: Target, x: number, z: number, y: number | null, done: boolean) => void
   onTurn: (t: Target, yaw: number, done: boolean) => void
 }) {
-  const { map, pins, path, selected, placing, texts } = props
+  const { map, pins, path, selected, placing, texts, ghost, tally } = props
   const ref = useRef<HTMLCanvasElement>(null), scene = useRef<MissionScene | null>(null)
   const on = useRef(props)
   on.current = props
@@ -25,12 +30,14 @@ export function MissionView3D(props: {
   const [failed, setFailed] = useState('')
   const [play, setPlay] = useState<number | null>(null)
   const [auto, setAuto] = useState(false)
+  const [ground, setGround] = useState<Ground>('ok')
+  const [names, setNames] = useState(true)
 
   useEffect(() => {
     let s: MissionScene
     try {
       s = new MissionScene(ref.current!, map, {
-        onPlace: (...a) => on.current.onPlace(...a), onSelect: (t) => on.current.onSelect(t), onMove: (...a) => on.current.onMove(...a), onTurn: (...a) => on.current.onTurn(...a), onCity: setCity,
+        onPlace: (...a) => on.current.onPlace(...a), onSelect: (t) => on.current.onSelect(t), onMove: (...a) => on.current.onMove(...a), onTurn: (...a) => on.current.onTurn(...a), onCity: setCity, onAim: setGround,
       })
     } catch { setFailed("This browser can't show 3D. Use the map from above."); return }
     scene.current = s
@@ -39,7 +46,8 @@ export function MissionView3D(props: {
     return () => { scene.current = null; s.dispose() }
   }, [map])
   useEffect(() => { scene.current?.set(pins, selected, path) }, [map, pins, selected, path])
-  useEffect(() => { if (scene.current) scene.current.placing = !!placing }, [map, placing])
+  useEffect(() => { scene.current?.place(ghost); setGround('ok') }, [map, ghost])
+  useEffect(() => { if (scene.current) scene.current.names = names }, [map, names])
 
   // The game files opened, here or by another button: the real things can come in.
   const connected = useGameObjects((s) => s.connected)
@@ -59,6 +67,7 @@ export function MissionView3D(props: {
     return () => clearTimeout(t)
   }, [auto, play])
 
+  const from = selected?.at === 'step' ? selected.step : -1
   const pin = pins.find((p) => sameTarget(p.target, selected))
   const shown = play === null ? undefined : pins.find((p) => (play < 0 ? p.target.at === 'start' : p.target.at === 'step' && p.target.step === play))
   return (
@@ -67,10 +76,11 @@ export function MissionView3D(props: {
       <div className="mission-map-tools">
         <button className="sm" onClick={() => scene.current?.fit(pins.map((p) => p.spot))} title="Show the whole mission">Mission</button>
         <button className="sm" onClick={() => scene.current?.fit([])} title="Show all of Stilwater">City</button>
+        <button className={'sm' + (names ? ' on' : '')} aria-pressed={names} onClick={() => setNames(!names)} title="Show who and what everything is">Names</button>
         {pin && <button className="sm" onClick={() => scene.current?.lookAt(pin.spot.x, pin.spot.z, 14, pin.spot.y ?? undefined)} title="Close up on what's selected">Close up</button>}
         {pin && pin.spot.y !== null && <button className="sm" onClick={() => scene.current?.stand(pin.spot.x, pin.spot.y!, pin.spot.z, pin.spot.yaw)} title="Look from where it stands">Its view</button>}
       </div>
-      {failed ? <div className="mission-map-hint">{failed}</div> : placing ? <div className="mission-map-hint" role="status">{placing}</div> : play !== null ? (
+      {failed ? <div className="mission-map-hint">{failed}</div> : placing ? <div className="mission-map-hint" role="status">{placing}{ghost?.turns && ' R turns it.'}{GROUND_TEXT[ground] && <b className="stop"> {GROUND_TEXT[ground]}</b>}</div> : play !== null ? (
         <div className="mission-hud" role="status">
           {shown?.icon && <HudIcon name={shown.icon} />}
           <span>{play < 0 ? 'The mission starts here.' : texts[play] || '…'}</span>
@@ -78,13 +88,14 @@ export function MissionView3D(props: {
       ) : null}
       <div className="mission-play">
         {play === null
-          ? <button className="sm" disabled={!texts.length} onClick={() => { show(-1); setAuto(true) }} title="Go through the mission as the player sees it">▶ Play through</button>
+          ? <button className="sm" disabled={!texts.length} onClick={() => { show(from); setAuto(true) }} title="Go through the mission as the player sees it">▶ {from > 0 ? `Play from step ${from + 1}` : 'Play through'}</button>
           : <>
             <button className="sm" disabled={play < 0} onClick={() => { setAuto(false); step(-1) }} aria-label="Step before">◀</button>
             <span className="small">{play < 0 ? 'Start' : `Step ${play + 1} of ${texts.length}`}</span>
             <button className="sm" disabled={play >= texts.length - 1} onClick={() => { setAuto(false); step(1) }} aria-label="Next step">▶</button>
             <button className="sm" onClick={() => { setAuto(false); setPlay(null) }}>Stop</button>
           </>}
+        {tally && <span className="small">{tally}</span>}
         {city === 'loading' && <span className="small">Loading the streets…</span>}
         {city === 'closed' && <button className="sm" title="Your browser asks for your Saints Reborn folder. It's read here and nothing is uploaded." onClick={async () => { try { await connectCity(true, map); } catch (e) { if (!(e instanceof NeedGameFolder)) toastError(e) } }}>Show the real streets and people</button>}
       </div>

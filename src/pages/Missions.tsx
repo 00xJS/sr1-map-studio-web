@@ -20,7 +20,7 @@ export default function Missions() {
   return (
     <div className="page page-narrow">
       <h1>Missions <Status id="missions" /></h1>
-      <p className="muted">Make a story mission for the game's own Stilwater: place the start, put the steps in order, write the text, and get a mod to play. No code. Missions happen in the single player city, not on multiplayer maps.</p>
+      <p className="muted">Make a story mission for the game's own Stilwater: build it in the 3D city with the game's own people, cars and objects, put the steps in order, write the text, and get a mod to play. No code. Missions happen in the single player city, not on multiplayer maps.</p>
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
         <button className="primary" disabled={!all} onClick={() => void open(newMission('New mission', used))}>New mission</button>
         <button disabled={!all} onClick={() => void open(fresh({ ...proofMission(), name: 'Example mission' }))}>Open the example</button>

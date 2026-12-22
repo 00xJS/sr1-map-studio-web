@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CityMap } from '../lib/gameObjects/worker'
 import { MAP } from '../lib/city/city'
 import { extent, picture, toGame, toMap } from '../lib/city/picture'
-import { sameTarget, type Pin, type Target } from '../lib/mission/pins'
+import { PIN_COLOR, sameTarget, type Pin, type Target } from '../lib/mission/pins'
 
-const COLOR: Record<Pin['kind'], string> = { start: '#ffd84d', place: '#5ac8ff', enemy: '#ff5a5a', item: '#6ee787', vehicle: '#c69bff', extra: '#c9c9c9' }
+const COLOR = PIN_COLOR
 const R = 10
 
 type Drag = { kind: 'pan' | 'pin' | 'turn'; x: number; y: number; ox: number; oy: number; moved: boolean; pin?: Pin }

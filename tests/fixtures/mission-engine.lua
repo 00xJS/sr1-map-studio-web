@@ -49,7 +49,29 @@ function fade_get_percent() return W.fade end
 function fade_in() W.fade = 0 end
 function teleport(who, nav) local p = W.city.navs[nav] or known("navs", nav, "place") W.player.x, W.player.z = p.x, p.z end
 function notoriety_set_max(t, n) W.police_max = n end
-function notoriety_reset() W.police_max = nil end
+function notoriety_reset() W.police_max = nil W.police = 0 end
+W.police = 0
+function notoriety_set(t, n) W.police = math.min(n, W.police_max or 5) end
+function notoriety_get(t) return math.floor(W.police) end
+
+-- People who follow the player: three at most, like the game, and calls when one is sent away.
+W.party, W.dismissed, W.attacks, W.idle, W.recruits, W.bar = {}, {}, {}, {}, true, nil
+function party_add(n)
+  known("people", n, "person")
+  if W.up[n] ~= "alive" then error(n .. " can't follow: not there") end
+  if #W.party >= 3 then error("no room for " .. n) end
+  W.party[#W.party + 1] = n
+end
+function party_dismiss(n)
+  for i = #W.party, 1, -1 do if W.party[i] == n then table.remove(W.party, i) W.put(n) local f = W.dismissed[n] if f then thread(f, n) end end end
+end
+function party_dismiss_all() for i = #W.party, 1, -1 do party_dismiss(W.party[i]) end end
+function party_set_recruitable(v) W.recruits = v end
+function on_dismiss(f, n) known("people", n, "person") W.dismissed[n] = f ~= "" and f or nil end
+function set_ignore_ai_flag(n, v) known("people", n, "person") W.idle[n] = v end
+function attack_safe(n, target) known("people", n, "person") if not is_dead(n) then W.attacks[n] = target end end
+function damage_indicator_on(n, min, tag) known("people", n, "person") if not W.help[tag] then error("no text for " .. tag) end W.bar = n end
+function damage_indicator_off() W.bar = nil end
 
 W.up, W.deaths, W.wrecks, W.pickups = {}, {}, {}, {}
 function group_create(g, block)
@@ -76,7 +98,16 @@ function on_death(f, n) known("people", n, "person") W.deaths[n] = f ~= "" and f
 function on_vehicle_destroyed(f, n) known("vehicles", n, "vehicle") W.wrecks[n] = f ~= "" and f or nil end
 function on_pickup(f, n) known("items", n, "item") W.pickups[n] = f ~= "" and f or nil end
 function get_char_in_vehicle(n, seat) known("vehicles", n, "vehicle") return W.driving == n and "#PLAYER#" or nil end
-function get_dist_char_to_nav(who, n) local p = known("navs", n, "place") return math.sqrt((p.x - W.player.x) ^ 2 + (p.z - W.player.z) ^ 2) end
+-- Where someone is: the player, whoever follows them, and everyone else where they were put.
+W.at = {}
+function W.put(n) W.at[n] = { x = W.player.x, z = W.player.z } end
+function W.pos(who)
+  if who == "#PLAYER#" then return W.player end
+  for _, n in ipairs(W.party) do if n == who then return W.at[who] or W.player end end
+  known("people", who, "person")
+  return W.at[who] or W.places.navs[who]
+end
+function get_dist_char_to_nav(who, n) local p, q = known("navs", n, "place"), W.pos(who) return math.sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2) end
 
 MINIMAP_ICON_KILL, MINIMAP_ICON_LOCATION, MINIMAP_ICON_PROTECT_ACQUIRE = "kill", "place", "get"
 INGAME_EFFECT_KILL, INGAME_EFFECT_LOCATION, INGAME_EFFECT_PROTECT_ACQUIRE = "e1", "e2", "e3"
@@ -98,7 +129,7 @@ function mission_waypoint_remove() W.route = nil end
 W.triggers = {}
 local function trig(n) if not (W.places.triggers[n] or W.city.triggers[n]) then error("no trigger " .. n, 3) end W.triggers[n] = W.triggers[n] or {} return W.triggers[n] end
 function on_trigger(f, n) trig(n).call = f ~= "" and f or nil end
-function trigger_enable(n) trig(n).on = true end
+function trigger_enable(n) trig(n).on = true trig(n).inside = false end
 function trigger_disable(n) trig(n).on = false end
 function hud_timer_set(ms, f) assert(rawget(_G, f), "no function " .. f) W.clock = { left = ms / 1000, call = f } end
 function hud_timer_stop() W.clock = nil end
@@ -106,6 +137,7 @@ function hud_timer_stop() W.clock = nil end
 function W.begin(n)
   W.active, W.result, W.reason = n, nil, nil
   W.up, W.deaths, W.wrecks, W.pickups, W.groups = {}, {}, {}, {}, {}
+  W.party, W.dismissed, W.attacks, W.idle, W.at = {}, {}, {}, {}, {}
   thread(W.missions[n].start)
 end
 function W.kill(n) W.up[n] = "dead" local f = W.deaths[n] if f then thread(f, n) end end
@@ -119,7 +151,10 @@ function W.tick()
     local p = W.places.triggers[n] or W.city.triggers[n]
     local nav = W.places.navs[p.nav] or W.city.navs[p.nav]
     local inside = math.sqrt((nav.x - W.player.x) ^ 2 + (nav.z - W.player.z) ^ 2) <= p.radius
-    if t.on and t.call and inside and (not p.press or W.pressing) and W.time >= (t.next or 0) then t.next = W.time + 1 thread(t.call, "#PLAYER#", n) end
+    -- One call on walking in, and none for staying: whether the game repeats it isn't known, so a mission mustn't count on it.
+    local fresh = p.press or not t.inside
+    if t.on then t.inside = inside end
+    if t.on and t.call and inside and fresh and (not p.press or W.pressing) and W.time >= (t.next or 0) then t.next = W.time + 1 thread(t.call, "#PLAYER#", n) end
   end
   if W.clock then W.clock.left = W.clock.left - dt if W.clock.left <= 0 then local f = W.clock.call W.clock = nil thread(f) end end
   for _, m in pairs(W.missions) do if not m.unlocked and not W.active then thread(m.unlock) end end

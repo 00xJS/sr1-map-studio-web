@@ -125,12 +125,19 @@ export const loadMarker = once<Marker>(async (name) => {
   return { parts: effectParts(u8).map((p) => ({ mesh: staticMesh(p.mesh, find), motion: p.motion })) }
 })
 
+/** The model file of an item, from the game's own table (items_3d.xtbl): some have other fields before it. */
+export function itemFile(table: string, item: string): string | null {
+  const from = table.toLowerCase().indexOf(`<name>${item.toLowerCase()}</name>`)
+  if (from < 0) return null
+  const end = table.indexOf('</Item>', from)
+  return /<Mesh>\s*<Filename>\s*([^<.]+)/i.exec(table.slice(from, end < 0 ? undefined : end))?.[1].trim() ?? null
+}
+
 /** An item's model by the game's item name ("ak47", "keys"). */
 export const loadItem = once<THREE.Mesh>(async (item) => {
   const table = await read(await pack(MISC), 'items_3d.xtbl')
   if (!table) return null
-  const esc = item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const file = new RegExp(`<Name>${esc}</Name>\\s*<Mesh>\\s*<Filename>\\s*([^<.]+)`, 'i').exec(new TextDecoder().decode(table))?.[1].trim()
+  const file = itemFile(new TextDecoder().decode(table), item)
   if (!file) return null
   for (const p of [LOWER, SMESH]) {
     const v = await pack(p), u8 = await read(v, file + '.smesh_xbox2')

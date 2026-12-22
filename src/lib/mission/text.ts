@@ -22,6 +22,9 @@ export function missionText(m: Mission): TextLine[] {
     { tag: '', key: k + '_AGAIN', text: cleanText(`play ${name} again`) },
     { tag: p + '_late', key: k + '_LATE', text: cleanText(m.failTime) || 'You ran out of time.' },
     { tag: p + '_lost', key: k + '_LOST', text: cleanText(m.failVehicle) || 'The vehicle was destroyed.' },
+    { tag: p + '_died', key: k + '_DIED', text: cleanText(m.failFriend) || 'Someone you needed alive has died.' },
+    { tag: p + '_behind', key: k + '_BEHIND', text: cleanText(m.failBehind) || 'You left them behind.' },
+    { tag: p + '_health', key: k + '_HEALTH', text: 'Health' },
     { tag: p + '_left', key: k + '_LEFT', text: 'Enemies left: %s' },
   ]
   m.steps.forEach((s, i) => out.push({ tag: `${p}_step${i + 1}`, key: `${k}_STEP${i + 1}`, text: cleanText(s.text) || '...' }))

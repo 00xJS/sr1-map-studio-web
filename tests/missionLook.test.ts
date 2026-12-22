@@ -6,8 +6,8 @@ import * as THREE from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { catalogs } from '../src/lib/catalogs'
 import { bakeDummy } from '../src/lib/dummies/bake'
-import { effectParts, pose, sheetRects, staticMesh } from '../src/lib/mission/look'
-import { ENEMY_WEAPONS, gangOf, PICKUPS, SLOTS, startEffect, startIcon } from '../src/lib/mission/model'
+import { effectParts, pose, sheetRects, staticMesh, itemFile } from '../src/lib/mission/look'
+import { ENEMY_WEAPONS, gangOf, PICKUPS, SLOTS, startEffect, startIcon, BYSTANDERS, FRIENDS, OBJECTS, WEAPONS } from '../src/lib/mission/model'
 import { pinsOf } from '../src/lib/mission/pins'
 import { proofMission } from '../src/lib/mission/proof'
 import { PACKFILES } from '../src/lib/sr1char/folder'
@@ -83,20 +83,20 @@ describe.skipIf(!GAME_TESTS || !need.every((n) => existsSync(join(GAME, n))))('e
     }
   })
 
-  it('has a model for every weapon and item but the pile of money', async () => {
+  it('has a model for every weapon and object that can be placed', async () => {
     const table = new TextDecoder().decode((await read('misc.vpp_xbox2', 'items_3d.xtbl'))!), none: string[] = []
-    for (const item of [...ENEMY_WEAPONS, ...PICKUPS.map(([, id]) => id)]) {
-      const file = new RegExp(`<Name>${item}</Name>\\s*<Mesh>\\s*<Filename>\\s*([^<.]+)`, 'i').exec(table)?.[1].trim()
+    for (const item of [...new Set([...ENEMY_WEAPONS, ...PICKUPS.map(([, id]) => id), ...OBJECTS.map(([id]) => id), ...WEAPONS.map(([, w]) => w)])]) {
+      const file = itemFile(table, item)
       const u8 = file && ((await read('preload_lower.vpp_xbox2', file + '.smesh_xbox2')) ?? (await read('smesh.vpp_xbox2', file + '.smesh_xbox2')))
       if (!u8) { none.push(item); continue }
       expect(staticMesh(parseCmesh(u8), () => null).geometry.index!.count, item).toBeGreaterThan(30)
     }
-    expect(none).toEqual(['big_money'])
+    expect(none).toEqual([])
   })
 
   it('dresses every gang member from the game’s table, heads included', async () => {
     const packs = PACKFILES.map((n) => v[n])
-    for (const char of catalogs.human_char_types.filter(gangOf)) {
+    for (const char of [...catalogs.human_char_types.filter(gangOf), ...[...FRIENDS, ...BYSTANDERS].map(([c]) => c)]) {
       const t = await read('misc.vpp_xbox2', char + '.xtbl'), w = t && defaultVariant(parseCarVariants(new TextDecoder().decode(t)))
       const b = await bakeDummy(packs, { model: char.toLowerCase(), pose: 'aim', look: {}, ...(w ? { wears: w } : {}) })
       expect(b.height, char).toBeGreaterThan(1.5)

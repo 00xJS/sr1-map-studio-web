@@ -253,13 +253,13 @@ export class City3D {
   }
 
   /** What a ray meets: the place in game coordinates, and its height when it's a real floor (null to look it up). */
-  hit(ray: THREE.Raycaster): { point: THREE.Vector3; x: number; z: number; y: number | null } | null {
+  hit(ray: THREE.Raycaster): { point: THREE.Vector3; x: number; z: number; y: number | null; steep: boolean } | null {
     const list: THREE.Object3D[] = []
     for (const t of this.tiles) { if (t.near) list.push(...t.near.children.filter((o) => o.visible)); else if (t.far?.visible) list.push(t.far) }
     const h = ray.intersectObjects(list, false)[0]
     if (!h) return null
-    const up = h.object.userData.city === 'solid' && Math.abs(h.face?.normal.y ?? 0) > 0.6
-    return { point: h.point, x: viewX(h.point.x), z: h.point.z, y: up ? h.point.y : null }
+    const real = h.object.userData.city === 'solid', up = Math.abs(h.face?.normal.y ?? 0) > 0.6
+    return { point: h.point, x: viewX(h.point.x), z: h.point.z, y: real && up ? h.point.y : null, steep: real && !up }
   }
 
   /** Roughly how high the top surface is at a place (game x, z), from the city map. */

@@ -20,7 +20,11 @@ const xmlText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 /** First line of everything we put in place of a leftover file: how one mission mod sees another took the slot. */
 const MARK = 'Made with SR1 Map Studio.'
 
-export function patchLua(m: Mission): string {
+/** The mission as it's tried out from one step on: always on the map, always again, and paying nothing. */
+const asTest = (m: Mission, from: number): Mission => ({ ...m, name: `TEST from step ${from + 1}: ${m.name}`, cash: 0, respect: 0, opens: 'now', replay: true })
+
+/** `from`: the step a test begins at (0: the whole mission). */
+export function patchLua(m: Mission, from = 0): string {
   const text = missionText(m), start = startCts(m)
   const help = `\t<String>\n\t\t<Name>${m.slot.toUpperCase()}</Name>\n\t\t<Texts>\n${text.filter((t) => t.tag).map((t) => `\t\t\t<Text>\n\t\t\t\t<Name>${xmlText(t.tag)}</Name>\n\t\t\t\t<DisplayText>${xmlText(t.key)}</DisplayText>\n\t\t\t\t<Duration>7.0</Duration>\n\t\t\t\t</Text>\n`).join('')}\t\t\t</Texts>\n\t\t</String>\n`
   return `-- Puts the mission "${cleanText(m.name).replace(/[^\x20-\x7e]/g, '?')}" into the game. ${MARK}
@@ -30,9 +34,9 @@ local SLOT = "${m.slot}"
 local MARK = "${MARK}"
 local PACKS = { "misc.vpp_xbox2", "misc2.vpp_xbox2" }
 
-local SCRIPT = ${long(missionScript(m))}
+local SCRIPT = ${long(missionScript(m, from))}
 
-local PLACES = ${long('// ' + MARK + '\n' + missionCts(m))}
+local PLACES = ${long('// ' + MARK + '\n' + missionCts(m, from))}
 
 local CITY = ${long(cityScript(m))}
 
@@ -143,14 +147,15 @@ end
 export const modFolder = (m: Mission) => 'Mission - ' + (cleanText(m.name).replace(/[^A-Za-z0-9 _-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40).trim() || 'Untitled')
 
 /** The mod's files by path, under its own folder. */
-export function missionMod(m: Mission): Record<string, Uint8Array> {
-  const dir = modFolder(m), name = cleanText(m.name) || 'Mission'
+export function missionMod(whole: Mission, from = 0): Record<string, Uint8Array> {
+  // A test goes into the mission's own folder: unpacked over the last one, it takes its place.
+  const dir = modFolder(whole), m = from ? asTest(whole, from) : whole, name = cleanText(m.name) || 'Mission'
   const ini = `[mod]\nname = Mission: ${name.replace(/[^\x20-\x7e]/g, '')}\nauthor = ${cleanText(m.author).replace(/[^\x20-\x7e]/g, '') || 'SR1 Map Studio'}\nversion = 1.0\ndescription = A story mission in Stilwater, made with SR1 Map Studio. Look for its marker on the map. Private play only.\n`
-  const readme = `${name}\n${'='.repeat(name.length)}\nA mission for Saints Reborn, made with SR1 Map Studio.\n\nTo play it: put this folder in SaintsReborn/dist/mods, turn it on in the mod loader and load a game. ${m.opens === 'intro' ? 'Its marker shows on the map once the first story mission is done.' : 'Its marker shows on the map from the start.'}${m.replay ? ' After you have won it, the same spot plays it again.' : ''}\n\nGood to know\n- Keep a copy of your save before trying a mission someone made.\n- The game counts as modded while this is on: single player and private co-op only. In co-op everyone needs this mod.\n- Turn the mod off to take the mission away. Your saves should still load: the game skips missions it doesn't know.${statusSentence('missions')}\n- It uses the leftover file name "${m.slot}". Two missions that use the same one can't be on together.\n- If it doesn't show up, look for "Mission" in dist/mods/wml.log.\n`
-  return Object.fromEntries(Object.entries({ 'mod.ini': ini, 'patch.lua': patchLua(m), 'README.txt': readme, 'mission.sr1mission.json': JSON.stringify(m, null, 1) + '\n' })
+  const readme = `${name}\n${'='.repeat(name.length)}\nA mission for Saints Reborn, made with SR1 Map Studio.\n${from ? `This copy is for trying it out: it begins at step ${from + 1} and pays nothing. Don't pass it on.\n` : ''}\nTo play it: put this folder in SaintsReborn/dist/mods, turn it on in the mod loader and load a game. ${m.opens === 'intro' ? 'Its marker shows on the map once the first story mission is done.' : 'Its marker shows on the map from the start.'}${m.replay ? ' After you have won it, the same spot plays it again.' : ''}\n\nGood to know\n- Keep a copy of your save before trying a mission someone made.\n- The game counts as modded while this is on: single player and private co-op only. In co-op everyone needs this mod.\n- Turn the mod off to take the mission away. Your saves should still load: the game skips missions it doesn't know.${statusSentence('missions')}\n- It uses the leftover file name "${m.slot}". Two missions that use the same one can't be on together.\n- If it doesn't show up, look for "Mission" in dist/mods/wml.log.\n`
+  return Object.fromEntries(Object.entries({ 'mod.ini': ini, 'patch.lua': patchLua(m, from), 'README.txt': readme, 'mission.sr1mission.json': JSON.stringify(whole, null, 1) + '\n' })
     .map(([f, t]) => [`${dir}/${f}`, strToU8(t.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'))]))
 }
 
-export const missionZip = (m: Mission): Promise<Blob> => new Promise((resolve, reject) => {
-  zipAsync(missionMod(m), (err, data) => (err ? reject(err) : resolve(new Blob([data], { type: 'application/zip' }))))
+export const missionZip = (m: Mission, from = 0): Promise<Blob> => new Promise((resolve, reject) => {
+  zipAsync(missionMod(m, from), (err, data) => (err ? reject(err) : resolve(new Blob([data], { type: 'application/zip' }))))
 })

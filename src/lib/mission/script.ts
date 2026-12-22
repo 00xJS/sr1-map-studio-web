@@ -7,39 +7,48 @@
 //    the script waits for a group to appear, counts deaths from the game's own calls, and only trusts the question
 //    itself when it has said yes for five seconds with the player close by (someone who fell out of the world).
 //  - Reading or setting a global nobody declared stops the script, so every one is given a value at the top.
-import { names } from './cts'
-import { startIcon, type Mission, type Step } from './model'
+import { carriedOver, names, sinceStep } from './cts'
+import { batches, hasCrew, lastBring, startIcon, type CrewStep, type Mission } from './model'
 
 const s = (v: string) => JSON.stringify(v)
 const PLAYER = '"#PLAYER#"'
 /** Metres: how close the player must be before a missing person counts as dead, and before the route is taken off. */
 const NEAR = 60, ARRIVED = 40
+/** Metres: how close the player comes to someone before they join, and before the attack on someone they protect begins. */
+const MEET = 5, GUARD = 30
 /** How often the script looks at a fight, seconds, and how many looks in a row make someone gone. */
 const LOOK = 0.5, LOOKS = 10
 
 const comment = (t: string) => '-- ' + t.replace(/[^\x20-\x7e]/g, '?')
 
-export function missionScript(m: Mission): string {
+/** `from`: the step a test begins at (0: the whole mission). */
+export function missionScript(m: Mission, from = 0): string {
   const p = m.slot, n = names(p)
-  const out: string[] = [comment(`${m.name}. Made with SR1 Map Studio.`), '',
-    `${p}_done = 0`, `${p}_left = 0`, `${p}_alive = {}`, `${p}_gone = 0`, '']
+  const out: string[] = [comment(`${m.name}. Made with SR1 Map Studio.`), '']
   const fn = (name: string, args: string, body: (string | false)[]) => { out.push(`function ${p}_${name}(${args})`, ...body.filter((b): b is string => b !== false).map((b) => '\t' + b), 'end', '') }
-  const people = (i: number, st: Extract<Step, { kind: 'fight' | 'hold' }>) => `{ ${st.enemies.map((_, j) => s(n.enemy(i, j))).join(', ')} }`
+  const list = (names: string[]) => `{ ${names.map(s).join(', ')} }`
+  // done: the last step finished. left: how many still have to be beaten. here: how many enemies are standing.
+  // alive: who they are, each with the looks they've seemed dead for. spare: who needn't be beaten. came: which
+  // batches have appeared. led: the batch the route leads to. target: whom the enemies are after ("": the player).
+  const reset = [`${p}_done = ${from}`, `${p}_left = 0`, `${p}_here = 0`, `${p}_alive = {}`, `${p}_spare = {}`, `${p}_came = {}`, `${p}_led = 0`, `${p}_target = ""`, `${p}_gone = 0`]
+  out.push(...reset, '')
 
-  // ---- people: bringing a group in, and noticing when they're dead
+  // ---- enemies: bringing some in, and noticing when they're dead
   fn('fell', 'who', [
     `if (${p}_alive[who] == nil) then`, '\treturn', 'end',
-    `${p}_alive[who] = nil`, `${p}_left = ${p}_left - 1`,
+    `${p}_alive[who] = nil`, `${p}_here = ${p}_here - 1`,
+    `if (${p}_spare[who] == nil) then`, `\t${p}_left = ${p}_left - 1`, 'end',
     'on_death("", who)', 'remove_marker_npc(who)',
   ])
   fn('gather', 'group, people, count', [
-    'mission_waypoint_add(people[1])',
+    `if (${p}_here < 1) then`, '\tmission_waypoint_add(people[1])', `\t${p}_led = 0`, 'end',
     'group_create(group, true)',
-    `${p}_alive = {}`, `${p}_left = count`,
     'for i = 1, count, 1 do',
-    `\t${p}_alive[people[i]] = 0`,
-    `\ton_death("${p}_fell", people[i])`,
-    '\tadd_marker_npc(people[i], MINIMAP_ICON_KILL, INGAME_EFFECT_KILL)',
+    '\tlocal who = people[i]',
+    `\t${p}_alive[who] = 0`, `\t${p}_here = ${p}_here + 1`,
+    `\ton_death("${p}_fell", who)`,
+    `\tif (${p}_spare[who] == nil) then`, '\t\tadd_marker_npc(who, MINIMAP_ICON_KILL, INGAME_EFFECT_KILL)', '\tend',
+    `\tif (${p}_target ~= "") then`, `\t\tattack_safe(who, ${p}_target)`, '\tend',
     'end',
   ])
   fn('look', 'people, count', [
@@ -54,47 +63,133 @@ export function missionScript(m: Mission): string {
     '\t\telse', `\t\t\t${p}_alive[who] = 0`, '\t\tend',
     '\tend', 'end',
   ])
+  fn('empty', 'people, count', ['for i = 1, count, 1 do', '\ton_death("", people[i])', '\tremove_marker_npc(people[i])', 'end', `${p}_target = ""`])
+  /**
+   * A step's enemies: crew<i>(t) brings in the next batch whose time has come, `t` seconds into the step. One batch a
+   * call, so a wave never comes in the same moment as the one before it.
+   */
+  const crew = (st: CrewStep, i: number) => {
+    const all = batches(st), who = (b: { who: number[] }) => b.who.map((j) => n.enemy(i, j)), later = st.kind === 'protect' ? 1 : 0
+    const before = (x: number) => all.flatMap((o, y) => (y < x && (o.comes === 'start' || o.comes === 'wave') ? [`${p}_came[${y + 1}] ~= nil`] : []))
+    const when = (x: number) => {
+      const b = all[x]
+      if (b.comes === 'start') return ''
+      if (b.comes === 'time') return `t >= ${b.at}`
+      if (b.comes === 'near') return `(${who(b).map((w) => `get_dist_char_to_nav(${PLAYER}, ${s(w)}) < ${b.at}`).join(' or ')})`
+      return [`${p}_here < 1`, ...before(x)].join(' and ')
+    }
+    if (all.length) fn(`crew${i}`, 't', all.flatMap((b, x) => {
+      const cond = [`${p}_came[${x + 1}] == nil`, when(x)].filter(Boolean).join(' and ')
+      return [
+        `if (${cond}) then`, `\t${p}_came[${x + 1}] = 1`, `\t${p}_gather(${s(n.group(i, x + later))}, ${list(who(b))}, ${b.who.length})`, '\treturn', 'end',
+        // Nobody left standing and these only come when the player does: the route leads there.
+        ...(b.comes === 'near' ? [`if (${p}_came[${x + 1}] == nil and ${p}_here < 1 and ${p}_led ~= ${x + 1}) then`, `\t${p}_led = ${x + 1}`, `\tmission_waypoint_add(${s(who(b)[0])})`, 'end'] : []),
+      ]
+    }))
+    const everyone = list(st.enemies.map((_, j) => n.enemy(i, j))), count = st.enemies.length
+    return {
+      count,
+      clear: count > 0 && `${p}_empty(${everyone}, ${count})`,
+      begin: [
+        `local people = ${everyone}`, 'local t = 0',
+        `${p}_alive = {}`, `${p}_here = 0`, `${p}_came = {}`, `${p}_led = 0`, `${p}_left = ${st.enemies.filter((e) => !e.spare).length}`,
+        `${p}_spare = { ${st.enemies.flatMap((e, j) => (e.spare ? [`[${s(n.enemy(i, j))}] = 1`] : [])).join(', ')} }`, `${p}_crew${i}(t)`,
+      ],
+      turn: [`delay(${LOOK})`, `t = t + ${LOOK}`, `${p}_look(people, ${count})`, `${p}_crew${i}(t)`],
+    }
+  }
+  const untilBeaten = (turn: string[]) => [
+    'local shown = -1', `while (${p}_left > 0) do`,
+    `\tif (shown ~= ${p}_left) then`, `\t\tshown = ${p}_left`, `\t\tobjective_text("${p}_left", shown)`, '\tend',
+    ...turn.map((x) => '\t' + x), 'end',
+  ]
 
   // ---- failing
   fn('late', '', [`mission_end_failure(${s(p)}, "${p}_late")`])
   fn('lost', '', ['delay(2)', `mission_end_failure(${s(p)}, "${p}_lost")`])
+  fn('died', '', ['delay(2)', `mission_end_failure(${s(p)}, "${p}_died")`])
+  fn('behind', '', [`mission_end_failure(${s(p)}, "${p}_behind")`])
+
+  // ---- what stands around, from the start (0) or from a step on
+  const around = (k: number) => m.extras.flatMap((e, i) => (sinceStep(m, e) === k ? [{ e, name: n.extra(i) }] : []))
+  const vital = (k: number) => around(k).filter(({ e }) => e.kind === 'person' && e.vital)
+  const appear = (k: number) => (!around(k).length ? [] : vital(k).length ? [`thread_new("${p}_around${k}")`] : [`group_create(${s(n.extras(k))})`])
+  for (let k = 0; k <= m.steps.length; k++) if (vital(k).length) fn(`around${k}`, '', [
+    `group_create(${s(n.extras(k))}, true)`,
+    ...vital(k).flatMap(({ name }) => [`on_death("${p}_died", ${s(name)})`, `add_marker_npc(${s(name)}, MINIMAP_ICON_PROTECT_ACQUIRE, INGAME_EFFECT_PROTECT_ACQUIRE)`]),
+  ])
 
   // ---- the steps: step<i> plays it, clear<i> takes its markers and calls away again (also when the mission is given up)
+  const firstMeet = m.steps.findIndex((x) => x.kind === 'meet')
   m.steps.forEach((st, k) => {
     const i = k + 1, thing = s(n.thing(i)), group = s(n.group(i)), done = `${p}_done = ${i}`
     const wait = (inner: string[] = ['thread_yield()']) => [`while (${p}_done < ${i}) do`, ...inner.map((x) => '\t' + x), 'end']
-    const say = [`mission_help_table("${p}_step${i}")`, st.timeLimit > 0 && st.kind !== 'hold' && `hud_timer_set(${Math.round(st.timeLimit * 1000)}, "${p}_late")`]
-    const stopClock = (st.timeLimit > 0 || st.kind === 'hold') && 'hud_timer_stop()'
+    const ownClock = st.kind === 'hold' || (st.kind === 'protect' && st.seconds > 0)
+    const say = [...appear(i), `mission_help_table("${p}_step${i}")`, st.timeLimit > 0 && !ownClock && `hud_timer_set(${Math.round(st.timeLimit * 1000)}, "${p}_late")`]
+    const stopClock = (st.timeLimit > 0 || ownClock) && 'hud_timer_stop()'
     if (st.kind === 'go') {
-      const car = st.bring && m.steps.findIndex((x) => x.id === st.bring && x.kind === 'take')
+      const with_ = st.bring ? m.steps.findIndex((x) => x.id === st.bring && (x.kind === 'take' || x.kind === 'meet')) : -1, who = s(n.thing(with_ + 1)), person = with_ >= 0 && m.steps[with_].kind === 'meet'
       fn(`reached${i}`, '', [
-        ...(typeof car === 'number' && car >= 0 ? [`if (get_char_in_vehicle(${s(n.thing(car + 1))}, 0) ~= ${PLAYER}) then`, '\treturn', 'end'] : []),
+        ...(with_ < 0 ? [] : person ? [`if (get_dist_char_to_nav(${who}, ${thing}) > ${st.radius + 10}) then`, '\treturn', 'end'] : [`if (get_char_in_vehicle(${who}, 0) ~= ${PLAYER}) then`, '\treturn', 'end']),
         done,
       ])
       fn(`clear${i}`, '', [`on_trigger("", ${thing})`, `trigger_disable(${thing})`, `remove_marker_trigger(${thing})`, 'mission_waypoint_remove()', stopClock])
       fn(`step${i}`, '', [
         ...say, `on_trigger("${p}_reached${i}", ${thing})`, `trigger_enable(${thing})`,
         `add_marker_trigger(${thing}, MINIMAP_ICON_LOCATION, ${st.radius >= 4 ? 'INGAME_EFFECT_VEHICLE_LOCATION' : 'INGAME_EFFECT_LOCATION'})`,
-        `mission_waypoint_add(${thing})`, ...wait(), `${p}_clear${i}()`,
+        `mission_waypoint_add(${thing})`,
+        // Someone brought may arrive after the player, and a trigger may only call once: keep looking.
+        ...wait(with_ < 0 ? undefined : [`delay(${LOOK})`, `if (get_dist_char_to_nav(${PLAYER}, ${thing}) < ${st.radius}) then`, `\t${p}_reached${i}()`, 'end']), `${p}_clear${i}()`,
+        // Brought where they were going: from here on they may stay, or die.
+        ...(person && lastBring(m, st.bring) === k ? [`${p}_part${with_ + 1}()`] : []),
       ])
     } else if (st.kind === 'fight') {
-      const c = st.enemies.length
-      fn(`clear${i}`, '', [`for i, who in pairs(${people(i, st)}) do`, '\ton_death("", who)', '\tremove_marker_npc(who)', 'end', 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
-      fn(`step${i}`, '', [
-        `local people = ${people(i, st)}`, 'local shown = -1', ...say, `${p}_gather(${group}, people, ${c})`,
-        `while (${p}_left > 0) do`,
-        `\tif (shown ~= ${p}_left) then`, `\t\tshown = ${p}_left`, `\t\tobjective_text("${p}_left", shown)`, '\tend',
-        `\tdelay(${LOOK})`, `\t${p}_look(people, ${c})`, 'end', done, `${p}_clear${i}()`,
-      ])
+      const c = crew(st, i)
+      fn(`clear${i}`, '', [c.clear, 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
+      fn(`step${i}`, '', [...say, ...(c.count ? [...c.begin, ...untilBeaten(c.turn)] : []), done, `${p}_clear${i}()`])
     } else if (st.kind === 'hold') {
-      const c = st.enemies.length
+      const c = crew(st, i)
       fn(`held${i}`, '', [done])
-      fn(`clear${i}`, '', [...(c ? [`for i, who in pairs(${people(i, st)}) do`, '\ton_death("", who)', '\tremove_marker_npc(who)', 'end'] : []), 'mission_waypoint_remove()', 'hud_timer_stop()'])
+      fn(`clear${i}`, '', [c.clear, 'mission_waypoint_remove()', 'hud_timer_stop()'])
       fn(`step${i}`, '', [
-        ...(c ? [`local people = ${people(i, st)}`] : []), ...say,
-        `hud_timer_set(${Math.round(st.seconds * 1000)}, "${p}_held${i}")`,
-        ...(c ? [`${p}_gather(${group}, people, ${c})`] : []),
-        ...wait(c ? [`delay(${LOOK})`, `${p}_look(people, ${c})`] : undefined), `${p}_clear${i}()`,
+        ...say, `hud_timer_set(${Math.round(st.seconds * 1000)}, "${p}_held${i}")`,
+        ...(c.count ? c.begin : []), ...wait(c.count ? c.turn : undefined), `${p}_clear${i}()`,
+      ])
+    } else if (st.kind === 'protect') {
+      const c = crew(st, i), timed = st.seconds > 0
+      if (timed) fn(`held${i}`, '', [done])
+      fn(`clear${i}`, '', [c.clear, `on_death("", ${thing})`, `remove_marker_npc(${thing})`, 'damage_indicator_off()', 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
+      fn(`step${i}`, '', [
+        ...say, `mission_waypoint_add(${thing})`, `group_create(${group}, true)`, `on_death("${p}_died", ${thing})`,
+        `add_marker_npc(${thing}, MINIMAP_ICON_PROTECT_ACQUIRE, INGAME_EFFECT_PROTECT_ACQUIRE)`,
+        // Nothing happens to them before the player can do something about it.
+        `while (get_dist_char_to_nav(${PLAYER}, ${thing}) > ${GUARD}) do`, '\tthread_yield()', 'end',
+        'mission_waypoint_remove()', `damage_indicator_on(${thing}, 0, "${p}_health")`,
+        timed && `hud_timer_set(${Math.round(st.seconds * 1000)}, "${p}_held${i}")`,
+        ...(c.count ? [`${p}_target = ${thing}`, ...c.begin] : []),
+        ...(timed ? wait(c.count ? c.turn : undefined) : c.count ? [...untilBeaten(c.turn), done] : [done]), `${p}_clear${i}()`,
+      ])
+    } else if (st.kind === 'meet') {
+      // join: they follow, and have to live. part: they're where they should be, or the mission is over.
+      fn(`join${i}`, '', [
+        `set_ignore_ai_flag(${thing}, false)`,
+        // Room for them, once: later friends must not push out the first.
+        ...(k === firstMeet ? ['party_dismiss_all()', 'party_set_recruitable(false)'] : []),
+        `party_add(${thing})`, `on_death("${p}_died", ${thing})`, `on_dismiss("${p}_behind", ${thing})`,
+      ])
+      fn(`part${i}`, '', [`on_death("", ${thing})`, `on_dismiss("", ${thing})`, `party_dismiss(${thing})`])
+      fn(`clear${i}`, '', [`remove_marker_npc(${thing})`, 'mission_waypoint_remove()', stopClock])
+      fn(`step${i}`, '', [
+        ...say, `mission_waypoint_add(${thing})`, `group_create(${group}, true)`, `set_ignore_ai_flag(${thing}, true)`, `on_death("${p}_died", ${thing})`,
+        `add_marker_npc(${thing}, MINIMAP_ICON_PROTECT_ACQUIRE, INGAME_EFFECT_PROTECT_ACQUIRE)`,
+        `while (get_dist_char_to_nav(${PLAYER}, ${thing}) > ${MEET}) do`, '\tthread_yield()', 'end',
+        `${p}_join${i}()`, done, `${p}_clear${i}()`,
+      ])
+    } else if (st.kind === 'lose') {
+      fn(`clear${i}`, '', [m.noPolice && 'notoriety_set_max("police", 0)', stopClock])
+      fn(`step${i}`, '', [
+        ...say, m.noPolice && 'notoriety_set_max("police", 5)', `notoriety_set("police", ${st.stars})`, 'delay(1)',
+        'while (notoriety_get("police") >= 1) do', `\tdelay(${LOOK})`, 'end', done, `${p}_clear${i}()`,
       ])
     } else if (st.kind === 'pickup') {
       fn(`got${i}`, '', [done])
@@ -130,23 +225,39 @@ export function missionScript(m: Mission): string {
   })
 
   // ---- start, success, and tidying up (the game calls cleanup after a win, a failure and a cancel)
-  const groups = m.steps.flatMap((st, k) => (st.kind === 'go' || ((st.kind === 'fight' || st.kind === 'hold') && !st.enemies.length) ? [] : [[st.kind, n.group(k + 1)] as const]))
+  const release = (g: string) => `release_to_world(${s(g)})`
+  const kinds = [...new Set([0, ...m.steps.map((_, k) => k + 1)])].filter((k) => around(k).length)
   fn('cleanup', '', [
     ...m.steps.map((_, k) => `${p}_clear${k + 1}()`),
-    ...m.steps.flatMap((st, k) => (st.kind === 'take' ? [`on_vehicle_destroyed("", ${s(n.thing(k + 1))})`] : [])),
-    ...groups.map(([kind, g]) => (kind === 'pickup' ? `group_destroy(${s(g)})` : `release_to_world(${s(g)})`)),
-    m.extras.length > 0 && `release_to_world(${s(n.extras)})`,
+    ...m.steps.flatMap((st, k) => (st.kind === 'take' ? [`on_vehicle_destroyed("", ${s(n.thing(k + 1))})`] : st.kind === 'meet' ? [`${p}_part${k + 1}()`] : [])),
+    firstMeet >= 0 && 'party_set_recruitable(true)',
+    ...kinds.flatMap((k) => vital(k).flatMap(({ name }) => [`on_death("", ${s(name)})`, `remove_marker_npc(${s(name)})`])),
+    ...m.steps.flatMap((st, k) => {
+      const i = k + 1
+      if (st.kind === 'go' || st.kind === 'lose') return []
+      if (st.kind === 'pickup') return [`group_destroy(${s(n.group(i))})`]
+      if (hasCrew(st)) return [...(st.kind === 'protect' ? [release(n.group(i))] : []), ...batches(st).map((_, x) => release(n.group(i, st.kind === 'protect' ? x + 1 : x)))]
+      return [release(n.group(i))]
+    }),
+    ...kinds.map((k) => release(n.extras(k))),
     m.noPolice && 'notoriety_reset("police")',
   ])
   fn('success', '', [])
   fn('start', '', [
-    `${p}_done = 0`, `${p}_left = 0`, `${p}_alive = {}`, `${p}_gone = 0`,
-    // After "try again" the screen is still black and the player is wherever they failed.
-    'if (fade_get_percent() >= 1) then', `\tteleport(${PLAYER}, ${s(n.start)})`, 'end',
+    ...reset,
+    ...(from
+      ? [`teleport(${PLAYER}, ${s(n.from)})`]
+      // After "try again" the screen is still black and the player is wherever they failed.
+      : ['if (fade_get_percent() >= 1) then', `\tteleport(${PLAYER}, ${s(n.start)})`, 'end']),
     'fade_in(0.5)',
     m.noPolice && 'notoriety_set_max("police", 0)',
-    m.extras.length > 0 && `group_create(${s(n.extras)})`,
-    ...m.steps.map((_, k) => `${p}_step${k + 1}()`),
+    ...Array.from({ length: from + 1 }, (_, k) => appear(k)).flat(),
+    // A test: what the skipped steps would have left the player with.
+    ...carriedOver(m, from).flatMap((k) => {
+      const t = s(n.thing(k + 1))
+      return [`group_create(${s(n.group(k + 1))}, true)`, m.steps[k].kind === 'take' ? `on_vehicle_destroyed("${p}_lost", ${t})` : `${p}_join${k + 1}()`]
+    }),
+    ...m.steps.slice(from).map((_, k) => `${p}_step${from + k + 1}()`),
     `mission_end_success(${s(p)})`,
   ])
   return out.join('\n').replace(/\n/g, '\r\n')

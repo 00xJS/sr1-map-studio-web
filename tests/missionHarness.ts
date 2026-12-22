@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { lauxlib, lua, lualib, to_jsstring, to_luastring } from 'fengari'
 import { strFromU8 } from 'fflate'
 import { missionMod, modFolder } from '../src/lib/mission/mod'
-import type { Mission } from '../src/lib/mission/model'
+import { newEnemy, newMission, newStep, spot, STEP_KINDS, type GoStep, type Mission } from '../src/lib/mission/model'
 
 /** Bytes as a string of char codes 0-255, the way Lua sees them. */
 export const latin = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return s }
@@ -27,7 +27,9 @@ export function run(L: any, code: string, name = 'chunk') {
 export function value(L: any, expr: string): string {
   run(L, `__v = tostring(${expr})`)
   lua.lua_getglobal(L, to_luastring('__v'))
-  return latin(lua.lua_tostring(L, -1))
+  const v = latin(lua.lua_tostring(L, -1))
+  lua.lua_pop(L, 1)
+  return v
 }
 
 /** Packfiles with just the files a mission touches, laid out as the game's are (none of it is the game's). */
@@ -45,7 +47,7 @@ export function fakePacks(slot: string, lines = 40): Packs {
 }
 
 /** Runs the mod's patch.lua: the files it writes per packfile, and what it logs. */
-export function applyMod(m: Mission, packs: Packs): { packs: Packs; log: string[]; written: string[] } {
+export function applyMod(m: Mission, packs: Packs, from = 0): { packs: Packs; log: string[]; written: string[] } {
   const L = newState()
   const out: Packs = Object.fromEntries(Object.entries(packs).map(([k, v]) => [k, { ...v }]))
   const log: string[] = [], written: string[] = []
@@ -59,7 +61,7 @@ export function applyMod(m: Mission, packs: Packs): { packs: Packs; log: string[
   lua.lua_newtable(L)
   for (const [k, fn] of Object.entries(fns)) { lua.lua_pushcfunction(L, fn); lua.lua_setfield(L, -2, to_luastring(k)) }
   lua.lua_setglobal(L, to_luastring('wml'))
-  run(L, latin(missionMod(m)[modFolder(m) + '/patch.lua']), 'patch.lua')
+  run(L, latin(missionMod(m, from)[modFolder(m) + '/patch.lua']), 'patch.lua')
   return { packs: out, log, written }
 }
 
@@ -86,11 +88,28 @@ export function helpText(xtbl: string, strings: string): Record<string, string> 
   return Object.fromEntries([...xtbl.matchAll(/<Text>\s*<Name>([^<]*)<\/Name>\s*<DisplayText>([^<]*)<\/DisplayText>/g)].filter((t) => words[t[2]] !== undefined).map((t) => [t[1], words[t[2]]]))
 }
 
+const at = (x: number, z: number) => spot(x, z, -4)
+/** One step of every kind, enemies who come in every way, and one of everything that stands around. */
+export function everything(): Mission {
+  const m = newMission('Everything')
+  m.start = at(0, 0)
+  m.steps = STEP_KINDS.map((k, i) => newStep(k.kind, at(100 * (i + 1), 0)))
+  for (const s of m.steps) if (s.kind === 'fight' || s.kind === 'hold' || s.kind === 'protect') s.enemies = [newEnemy(at(s.kind === 'fight' ? 200 : 600, 5)), { ...newEnemy(at(200, 9)), comes: 'time', at: 5 }, { ...newEnemy(at(260, 9)), comes: 'near', at: 20 }, { ...newEnemy(at(200, 12)), comes: 'wave', at: 2 }, { ...newEnemy(at(200, 15)), spare: true }]
+  m.steps.push({ ...newStep('go', at(900, 50)), bring: m.steps.find((s) => s.kind === 'meet')!.id } as GoStep)
+  m.extras = [
+    { kind: 'item', type: 'first_aid_box', spot: at(1, 1) }, { kind: 'vehicle', type: 'car_2dr_standard02', spot: at(2, 2), since: m.steps[1].id },
+    { kind: 'person', type: 'PD_X_M_HighIncome', role: 'bystander', weapon: '', tough: 'normal', vital: true, spot: at(3, 3) },
+    { kind: 'person', type: 'TS_A_M_JohnnyGat', role: 'friend', weapon: 'ak47', tough: 'boss', vital: false, spot: at(4, 4), since: m.steps[1].id },
+    { kind: 'person', type: 'VK_X_M_Thug1-02', role: 'guard', weapon: 'beretta', tough: 'normal', vital: false, spot: at(5, 5) },
+  ]
+  return m
+}
+
 /** The patched game, as far as a mission sees it: the city's script run, the mission not started yet. */
 export class Game {
   L = newState()
-  constructor(m: Mission, packs = fakePacks(m.slot)) {
-    const { packs: p, log } = applyMod(m, packs)
+  constructor(m: Mission, packs = fakePacks(m.slot), from = 0) {
+    const { packs: p, log } = applyMod(m, packs, from)
     if (!log.some((l) => l.startsWith('Mission added'))) throw new Error(log.join('; '))
     const misc = p['misc.vpp_xbox2'], misc2 = p['misc2.vpp_xbox2']
     const { L } = this

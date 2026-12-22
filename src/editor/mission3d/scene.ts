@@ -5,19 +5,24 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { carObject } from '../../lib/vehicles/render'
 import { loadCar } from '../../lib/vehicles/client'
 import { loadIcon, loadItem, loadMarker, loadPerson, pose, type Motion } from '../../lib/mission/look'
-import { sameTarget, type Pin, type Target } from '../../lib/mission/pins'
+import { canPut, groundOf, type Ground } from '../../lib/mission/floors'
+import { PIN_COLOR, sameTarget, type Pin, type Target } from '../../lib/mission/pins'
 import type { CityMap } from '../../lib/gameObjects/worker'
 import { City3D, viewX } from './city3d'
 
 export interface SceneEvents {
-  onPlace(x: number, z: number, y: number | null): void
+  onPlace(x: number, z: number, y: number | null, yaw: number): void
+  /** What the mouse is over while something is being placed. */
+  onAim(g: Ground): void
   onSelect(t: Target | null): void
   onMove(t: Target, x: number, z: number, y: number | null, done: boolean): void
   onTurn(t: Target, yaw: number, done: boolean): void
   onCity(state: 'loading' | 'done' | 'closed'): void
 }
 
-const COLOR: Record<Pin['kind'], string> = { start: '#ffd84d', place: '#5ac8ff', enemy: '#ff5a5a', item: '#6ee787', vehicle: '#c69bff', extra: '#c9c9c9' }
+const COLOR = PIN_COLOR
+/** Names show over things this close to the camera (m), and over what's selected. */
+const NAMED = 75
 /** How far over the ground each thing's floating marker sits (m): a person's head, a car's roof, an item. */
 const OVER: Record<string, number> = { person: 1.95, vehicle: 1.7, item: 0.5 }
 /** Length of the turning handle (m). */
@@ -26,13 +31,14 @@ const EYE = 1.7
 
 export interface Place { x: number; z: number; y?: number | null }
 
-interface Entity { pin: Pin; root: THREE.Group; body: THREE.Group; label: THREE.Sprite; key: string; spin: { o: THREE.Object3D; m: Motion }[]; handle: THREE.Object3D | null }
+interface Entity { pin: Pin; root: THREE.Group; body: THREE.Group; label: THREE.Sprite; name: THREE.Sprite | null; live: boolean; key: string; spin: { o: THREE.Object3D; m: Motion }[]; handle: THREE.Object3D | null }
 
 export class MissionScene {
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.3, 9000)
   readonly orbit: OrbitControls
   readonly city: City3D
-  placing = false
+  /** Whether the names of near things show. */
+  names = true
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
   private things = new Map<string, Entity>()
@@ -46,6 +52,11 @@ export class MissionScene {
   private focused = 0
   private skip = false
   private stirred = 0
+  /** What is being placed, following the mouse: how it will look, with a ring that says whether it can go there. */
+  private ghost: { e: Entity; ring: THREE.Mesh; key: string } | null = null
+  private ghostYaw = 0
+  private mouse: { clientX: number; clientY: number } | null = null
+  private ground: Ground = 'none'
 
   constructor(private canvas: HTMLCanvasElement, map: CityMap, private on: SceneEvents) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -74,6 +85,12 @@ export class MissionScene {
     listen(canvas, 'pointerup', (e) => this.up(e))
     listen(canvas, 'pointercancel', () => { this.drag = null; this.orbit.enabled = true })
     listen(canvas, 'keydown', (e) => { if (/^(Key[WASDQE]|Arrow\w+)$/.test(e.code)) { this.keys.add(e.code); e.preventDefault() } })
+    listen(window, 'keydown', (e) => {
+      if (!this.ghost || e.code !== 'KeyR' || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest?.('input, textarea, select')) return
+      this.ghostYaw += (e.shiftKey ? -1 : 1) * (Math.PI / 12)
+      this.stirred = performance.now()
+    })
+    listen(canvas, 'pointerleave', () => { this.mouse = null })
     listen(window, 'keyup', (e) => this.keys.delete(e.code))
     listen(canvas, 'blur', () => this.keys.clear())
     this.orbit.addEventListener('start', () => { this.fly = null })
@@ -87,7 +104,7 @@ export class MissionScene {
   set(pins: Pin[], selected: Target | null, path: Place[] | null) {
     const seen = new Set<string>()
     for (const pin of pins) {
-      const id = JSON.stringify(pin.target), look = JSON.stringify([pin.kind, pin.model, pin.marker, pin.icon, pin.label, pin.radius])
+      const id = JSON.stringify(pin.target), look = JSON.stringify([pin.kind, pin.model, pin.marker, pin.icon, pin.label, pin.radius, pin.name])
       seen.add(id)
       let e = this.things.get(id)
       if (e && e.key !== look) { this.remove(id); e = undefined }
@@ -115,8 +132,40 @@ export class MissionScene {
     }
   }
 
+  /** What the next click puts down (its spot doesn't matter), or null when nothing is being placed. */
+  place(pin: Pin | null) {
+    const key = pin ? JSON.stringify([pin.kind, pin.model, pin.marker, pin.radius]) : ''
+    if ((this.ghost?.key ?? '') === key) return
+    if (this.ghost) { this.drop3D(this.ghost.e); this.scene.remove(this.ghost.ring); this.ghost.ring.geometry.dispose(); (this.ghost.ring.material as THREE.Material).dispose(); this.ghost = null }
+    this.ground = 'none'
+    if (!pin) return
+    const e = this.make({ ...pin, icon: undefined, name: undefined, label: '' }, key)
+    e.label.visible = false
+    e.handle?.getObjectByName('knob')?.scale.setScalar(0.08)
+    const r = pin.radius ?? (pin.model?.kind === 'vehicle' ? 2.8 : 0.8)
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + Math.max(0.15, r * 0.12), 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5dd39e, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }))
+    ring.renderOrder = 10
+    e.root.visible = ring.visible = false
+    this.scene.add(ring)
+    this.ghost = { e, ring, key }
+  }
+  private get placing() { return !!this.ghost }
+  private aim() {
+    const g = this.ghost
+    if (!g) return
+    const h = this.mouse && !this.drag?.moved ? this.city.hit(this.ray(this.mouse)) : null, on = groundOf(h)
+    if (this.mouse && on !== this.ground) { this.ground = on; this.on.onAim(on) }
+    g.e.root.visible = g.ring.visible = !!h
+    if (!h) return
+    g.e.root.position.copy(h.point); g.ring.position.copy(h.point); g.ring.position.y += 0.06
+    g.e.body.visible = canPut(on)
+    g.e.body.rotation.y = Math.PI - this.ghostYaw;
+    (g.ring.material as THREE.MeshBasicMaterial).color.set(canPut(on) ? 0x5dd39e : 0xff4d4d)
+  }
+
   /** Builds everything again: the game files have just been opened. */
   refresh() {
+    if (this.ghost) { const pin = this.ghost.e.pin; this.place(null); this.place(pin) }
     const pins = [...this.things.values()].map((e) => e.pin), on = [...this.things.values()].find((e) => e.label.userData.on)?.pin.target ?? null
     for (const id of [...this.things.keys()]) this.remove(id)
     this.set(pins, on, null)
@@ -127,8 +176,10 @@ export class MissionScene {
     root.add(body)
     const label = this.label(pin.label, color, null)
     root.add(label)
-    const e: Entity = { pin, root, body, label, key, spin: [], handle: null }
-    const alive = () => this.things.get(JSON.stringify(e.pin.target)) === e
+    const name = pin.name ? this.tag(pin.name, color) : null
+    if (name) root.add(name)
+    const e: Entity = { pin, root, body, label, name, live: true, key, spin: [], handle: null }
+    const alive = () => e.live
     // A plain shape until the real one is read, or for good when it can't be.
     const stand = new THREE.Mesh(
       kind === 'person' ? new THREE.CapsuleGeometry(0.3, 1.2, 4, 10).translate(0, 0.9, 0) : kind === 'vehicle' ? new THREE.BoxGeometry(1.9, 1.3, 4.6).translate(0, 0.75, 0) : new THREE.SphereGeometry(0.2).translate(0, 0.25, 0),
@@ -206,14 +257,35 @@ export class MissionScene {
     return s
   }
 
+  /** A name on one line, drawn over everything like the number under it. */
+  private tag(text: string, color: string): THREE.Sprite {
+    const c = document.createElement('canvas'), g = c.getContext('2d'), font = '600 26px system-ui, sans-serif'
+    let w = 128
+    if (g) { g.font = font; w = Math.ceil(g.measureText(text).width) + 24 }
+    c.width = w; c.height = 40
+    if (g) { g.font = font; g.fillStyle = 'rgba(12,12,16,0.72)'; g.beginPath(); g.roundRect(0, 0, w, 40, 10); g.fill(); g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, 21) }
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, sizeAttenuation: false, transparent: true }))
+    s.userData.wide = w / 40
+    s.renderOrder = 11
+    s.visible = false
+    return s
+  }
+
   private free(o: THREE.Object3D) { if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose() } }
   private remove(id: string) {
     const e = this.things.get(id)
     if (!e) return
     this.things.delete(id)
+    this.drop3D(e)
+  }
+  private drop3D(e: Entity) {
+    e.live = false
     this.scene.remove(e.root)
-    // The models are shared between everyone who wears them: only the label is this one's own.
+    // The models are shared between everyone who wears them: only the labels are this one's own.
     this.free(e.label)
+    if (e.name) this.free(e.name)
   }
 
   // ---------------- the mouse ----------------
@@ -244,6 +316,8 @@ export class MissionScene {
   }
   private move(e: PointerEvent) {
     const d = this.drag
+    this.mouse = { clientX: e.clientX, clientY: e.clientY }
+    if (this.placing) this.stirred = performance.now()
     if (!d) { this.canvas.style.cursor = this.placing ? 'crosshair' : e.buttons ? 'grabbing' : ''; return }
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return
     d.moved = true
@@ -253,7 +327,7 @@ export class MissionScene {
     const d = this.drag
     if (d?.moved) this.drop(e, true)
     else if (d?.kind === 'click') {
-      if (this.placing) { const h = this.city.hit(this.ray(e)); if (h) this.on.onPlace(h.x, h.z, h.y) } else this.on.onSelect(null)
+      if (this.placing) { const h = this.city.hit(this.ray(e)), g = groundOf(h); if (h && canPut(g)) this.on.onPlace(h.x, h.z, h.y, this.ghostYaw); else { this.ground = g; this.on.onAim(g) } } else this.on.onSelect(null)
     }
     this.drag = null
     this.orbit.enabled = true
@@ -323,7 +397,9 @@ export class MissionScene {
       this.camera.position.add(by); this.orbit.target.add(by)
     }
     this.orbit.update()
+    this.aim()
     const t = now / 1000
+    if (this.ghost) for (const s of this.ghost.e.spin) pose(s.o, s.m, t)
     for (const e of this.things.values()) {
       for (const s of e.spin) pose(s.o, s.m, t)
       // The handle's knob keeps its size on screen, so it can be caught from any distance.
@@ -332,6 +408,14 @@ export class MissionScene {
       const k = (e.label.userData.on ? 0.05 : 0.036)
       e.label.scale.set(k * e.label.userData.wide, k, 1)
       e.label.position.y = (e.pin.model ? OVER[e.pin.model.kind] + (e.pin.model.kind === 'vehicle' ? 1.5 : 0.5) : 3)
+      if (e.name) {
+        const h = 0.021
+        e.name.visible = this.names && (e.label.userData.on || this.camera.position.distanceTo(e.root.position) < NAMED)
+        e.name.scale.set(h * e.name.userData.wide, h, 1)
+        e.name.position.y = e.label.position.y
+        // Just over the number, whose size on screen is k.
+        e.name.center.set(0.5, -(k / h) - 0.12)
+      }
     }
     if (now - this.focused > 250) { this.focused = now; this.city.focus(viewX(this.orbit.target.x), this.orbit.target.z, this.camera.position.distanceTo(this.orbit.target), this.camera.position) }
     this.renderer.render(this.scene, this.camera)
@@ -340,6 +424,7 @@ export class MissionScene {
   dispose() {
     cancelAnimationFrame(this.raf)
     for (const f of this.off) f()
+    this.place(null)
     for (const id of [...this.things.keys()]) this.remove(id)
     this.city.dispose()
     this.orbit.dispose()

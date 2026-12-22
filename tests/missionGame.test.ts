@@ -7,13 +7,14 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { checkMission } from '../src/lib/mission/check'
 import { floorsAt, pickFloor } from '../src/lib/mission/floors'
 import { missionMod } from '../src/lib/mission/mod'
-import { SLOTS, stepSpots } from '../src/lib/mission/model'
+import { catalogs } from '../src/lib/catalogs'
+import { BYSTANDERS, FRIENDS, OBJECTS, SLOTS, WEAPONS, stepSpots } from '../src/lib/mission/model'
 import { cityScript, missionScript } from '../src/lib/mission/script'
 import { proofMission } from '../src/lib/mission/proof'
 import { readChunk, type Chunk } from '../src/lib/gameObjects/chunk'
 import { openVpp, type Vpp } from '../src/lib/sr1char/vpp'
 import { GAME_TESTS } from './testMode'
-import { applyMod, fromUtf16, helpText, latin, type Packs } from './missionHarness'
+import { applyMod, everything, fromUtf16, helpText, latin, type Packs } from './missionHarness'
 
 const GAME = process.env.SR1_PACKFILES || 'C:/Games/SaintsReborn/dist/game/packfiles'
 const have = ['misc', 'misc2', 'sr_city_stream'].every((n) => existsSync(join(GAME, n + '.vpp_xbox2')))
@@ -60,16 +61,28 @@ describe.skipIf(!GAME_TESTS || !have)('a mission in the real game files', () => 
   }, 60000)
 
   it("only calls functions the game's own scripts call or define", async () => {
-    const m = proofMission(), code = (missionScript(m) + cityScript(m)).replace(/--.*/g, '').replace(/"[^"]*"/g, '""')
+    const m = everything(), code = (missionScript(m) + missionScript(m, 8) + cityScript(m)).replace(/--.*/g, '').replace(/"[^"]*"/g, '""')
     const mine = new Set([...code.matchAll(/function\s+(\w+)/g)].map((x) => x[1]))
     const used = new Set([...code.matchAll(/(\w+)\s*\(/g)].map((x) => x[1]).filter((n) => !mine.has(n) && !['if', 'while', 'function', 'and', 'not', 'pairs', 'or'].includes(n) && !n.endsWith('_city_init') && !n.endsWith('_city_main')))
     const misc = vpps['misc.vpp_xbox2']
-    const missions = misc.list().filter((n) => /^(lc|vk|wr|tss)\d+a?\.lua$/i.test(n) || /^(mission_global|ug_lib|barrio|docks)\.lua$/i.test(n))
+    const missions = misc.list().filter((n) => /^(lc|vk|wr|tss)\d+a?\.lua$/i.test(n) || /^(mission_global|ug_lib|barrio|docks|wrsuburb)\.lua$/i.test(n))
     let all = ''
     for (const n of missions) all += latin(await misc.read(n))
     const known = new Set([...all.matchAll(/(\w+)\s*\(/g)].map((x) => x[1]))
     expect([...used].filter((n) => !known.has(n))).toEqual([])
     expect(used.size).toBeGreaterThan(20)
+    // And every picture they put on the map or in the world.
+    const words = new Set([...all.matchAll(/\b(?:MINIMAP_ICON|INGAME_EFFECT)_\w+/g)].map((x) => x[0]))
+    expect([...code.matchAll(/\b(?:MINIMAP_ICON|INGAME_EFFECT)_\w+/g)].map((x) => x[0]).filter((w) => !words.has(w))).toEqual([])
+  }, 60000)
+
+  it('offers only people, vehicles and things the game has', async () => {
+    const misc = vpps['misc.vpp_xbox2'], table = async (n: string) => latin(await misc.read(n)).toLowerCase()
+    const items = await table('items_3d.xtbl'), people = await table('character.xtbl'), cars = await table('vehicles.xtbl')
+    const lacks = (t: string, ids: string[]) => ids.filter((id) => !t.includes(`<name>${id.toLowerCase()}</name>`))
+    expect(lacks(items, [...OBJECTS.map(([id]) => id), ...WEAPONS.map(([, w]) => w)])).toEqual([])
+    expect(lacks(people, [...FRIENDS, ...BYSTANDERS].map(([id]) => id))).toEqual([])
+    expect(lacks(cars, catalogs.vehicles.map(([, v]) => v))).toEqual([])
   }, 60000)
 
   it("stands on the street at every place of the test mission", async () => {

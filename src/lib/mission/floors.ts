@@ -38,3 +38,11 @@ export function floorsAt(chunks: Chunk[], x: number, z: number): Floor[] {
 
 /** The floor to stand on: the lowest above the sea bed, which is the street wherever there is one. */
 export const pickFloor = (floors: Floor[]): Floor | null => floors.find((f) => f.y > -5.6) ?? floors[0] ?? null
+
+/** The sea's surface (m): places lower than this are under water. */
+export const SEA = -5.6
+/** Whether something can be put down where the mouse is. 'far': only the block picture is there, so the height is looked up after the click. */
+export type Ground = 'ok' | 'far' | 'steep' | 'water' | 'none'
+export const groundOf = (hit: { y: number | null; steep: boolean } | null): Ground => (!hit ? 'none' : hit.steep ? 'steep' : hit.y === null ? 'far' : hit.y < SEA ? 'water' : 'ok')
+export const canPut = (g: Ground) => g === 'ok' || g === 'far'
+export const GROUND_TEXT: Record<Ground, string> = { ok: '', far: '', steep: "Too steep: it can't stand there.", water: "Under water: it can't stand there.", none: 'There is nothing to stand on there.' }

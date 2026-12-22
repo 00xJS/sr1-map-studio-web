@@ -274,8 +274,8 @@ function freeze(parts: Part[], rig: Rig | null, pose: PoseId, notes: string[]): 
   }
 }
 
-/** The gangs' people, whom the mission creator's 3D view shows too (dummies in maps keep to the short list). */
-const GANG_MEMBER = /^(lc|vk|wr|ts)_x_[fm]_[a-z0-9_-]{1,24}$/
+/** The gangs' people and the city's, whom the mission creator's 3D view shows too (dummies in maps keep to the short list). */
+const CITY_PERSON = /^(lc|vk|wr|ts|pd)_[a-z]_[fm]_[a-z0-9_-]{1,24}$/
 
 /** Bakes a dummy from the packfiles (misc2, morph_stream, preload and cmesh_stream; sr1char/folder.ts PACKFILES). */
 export async function bakeDummy(packs: Vpp[], spec: DummySpec): Promise<BakedDummy> {
@@ -286,7 +286,7 @@ export async function bakeDummy(packs: Vpp[], spec: DummySpec): Promise<BakedDum
     const rigBytes = await lib.maybe('pc.rig_xbox2')
     return freeze(await playerParts(lib, spec, notes), rigBytes ? parseRig(rigBytes) : null, spec.pose, notes)
   }
-  if (!isNpc(spec.model) && !GANG_MEMBER.test(spec.model)) throw new Error('Unknown dummy model: ' + spec.model)
+  if (!isNpc(spec.model) && !CITY_PERSON.test(spec.model)) throw new Error('Unknown dummy model: ' + spec.model)
   const parts = await npcParts(lib, spec)
   return freeze(parts, await npcRig(lib, spec.model), spec.pose, notes)
 }

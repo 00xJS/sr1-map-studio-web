@@ -21,7 +21,7 @@ vi.mock('../../src/editor/MissionMap', () => ({
 // The 3D view needs a graphics card: here it's the same stand-in, which knows the height it was clicked at.
 vi.mock('../../src/editor/MissionView3D', () => ({
   HudIcon: () => null,
-  MissionView3D: (p: any) => <div><button onClick={() => { s.at += 10; p.onPlace(s.at, 100, s.y) }}>map</button><button onClick={() => p.onMove({ at: 'start' }, 500, 500, s.y, true)}>drag start</button><i data-testid="hint">{p.placing}</i><i data-testid="pins">{p.pins.length}</i><i data-testid="view">3D</i></div>,
+  MissionView3D: (p: any) => <div><button onClick={() => { s.at += 10; p.onPlace(s.at, 100, s.y) }}>map</button><button onClick={() => p.onMove({ at: 'start' }, 500, 500, s.y, true)}>drag start</button><i data-testid="hint">{p.placing}</i><i data-testid="pins">{p.pins.length}</i><i data-testid="view">3D</i><i data-testid="ghost">{p.ghost?.name ?? p.ghost?.kind}</i><i data-testid="tally">{p.tally}</i></div>,
 }))
 const MissionEditor = (await import('../../src/pages/MissionEditor')).default
 
@@ -59,7 +59,7 @@ describe('the mission creator', () => {
     // Three quick clicks: the heights arrive after the last of them.
     click('Hold out'); click('map'); click('map'); click('map'); click('Done')
     click('Undo')
-    expect(screen.getByText(/Enemies \(2 of/)).toBeTruthy()
+    expect(screen.getByText(/Enemies \(2 placed/)).toBeTruthy()
     await waitFor(() => expect(download().disabled).toBe(false))
     await waitFor(() => { const h = saved().steps[3]; expect(h.kind === 'hold' && h.enemies.map((e) => e.spot.y)).toEqual([-4, -4]) })
     click('drag start')
@@ -102,5 +102,41 @@ describe('the mission creator', () => {
     expect(s.floors.mock.calls.length).toBeLessThanOrEqual(3)
     expect(screen.getAllByText(/height of the start isn't known/).length).toBeGreaterThan(0)
     expect(within(document.body).getByText('Read the heights')).toBeTruthy()
+  })
+
+  it('puts things from the library into the world, as many as wanted, and says how each behaves', async () => {
+    await open(proofMission())
+    click('Rich man')
+    expect(screen.getByTestId('ghost').textContent).toBe('Rich man')
+    click('map'); click('map'); click('Done')
+    click('Vehicles')
+    fireEvent.change(screen.getByLabelText('Search what to add'), { target: { value: 'zzz' } })
+    expect(document.querySelectorAll('.mission-shelf button')).toHaveLength(0)
+    fireEvent.change(screen.getByLabelText('Search what to add'), { target: { value: '' } })
+    fireEvent.click(document.querySelector('.mission-shelf button')!); click('map'); click('Done')
+    await waitFor(() => expect(saved().extras.map((e) => e.kind)).toEqual(['person', 'person', 'vehicle']))
+    fireEvent.click(screen.getAllByRole('button', { name: /Rich man just stands there/ })[0])
+    fireEvent.click(screen.getByLabelText('The mission fails if they die'))
+    fireEvent.change(screen.getByLabelText('Appears', { selector: 'select' }), { target: { value: saved().steps[1].id } })
+    await waitFor(() => expect(saved().extras[0]).toMatchObject({ vital: true, since: saved().steps[1].id }))
+    // Without its step it's there from the start again.
+    click('Delete step 2')
+    await waitFor(() => expect(saved().extras[0].since).toBeUndefined())
+  })
+
+  it('sets when each enemy comes, protects a person, and adds the step that has no place', async () => {
+    await open(proofMission())
+    click('Protect someone'); click('map')
+    expect(screen.getByTestId('hint').textContent).toMatch(/each enemy/)
+    click('map'); click('map'); click('Done')
+    fireEvent.change(screen.getByLabelText('Enemy 2: appears'), { target: { value: 'wave' } })
+    expect(screen.getByTestId('tally').textContent).toBe('Step 4: 2 of 12 people at once')
+    await waitFor(() => expect(saved().steps[3]).toMatchObject({ kind: 'protect', enemies: [{}, { comes: 'wave', at: 2 }] }))
+    click('Lose the police')
+    await waitFor(() => expect(saved().steps[4]).toMatchObject({ kind: 'lose', stars: 2 }))
+    await waitFor(() => expect(download().disabled).toBe(false))
+    click('Download a test that starts here')
+    await waitFor(() => expect(s.zip).toHaveBeenCalled())
+    expect(s.zip.mock.calls[0][1]).toBe('Mission - First Test TEST step 5.zip')
   })
 })
