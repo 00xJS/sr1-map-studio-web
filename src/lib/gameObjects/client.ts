@@ -8,6 +8,7 @@ import { gamePack } from '../gameFiles'
 import { mergeCandidates, type Candidate, type GameObjectEntry, type MapSummary } from './indexer'
 import type { CityCut, CityMap, ObjectResult, PackSource, Reply, Request } from './worker'
 import type { Hole, Rect } from '../city/city'
+import type { Floor } from '../mission/floors'
 import type { TextureDirectory } from './textures'
 import { textureUses, type TextureChunk, type TextureLibrary } from './textureUse'
 
@@ -248,6 +249,8 @@ export const workerCityCut = (rect: Rect, stems: string[], texSize: number) => c
 export const workerCityScan = (rect: Rect, stems: string[]) => call<Hole[]>({ type: 'cityScan', rect, stems })
 /** The different pictures a cut of the area would bring (name, width, height, alpha): for its texture budget. */
 export const workerCityTextures = (rect: Rect, stems: string[]) => call<[string, number, number, boolean][]>({ type: 'cityTextures', rect, stems })
+/** The floors under one point of the city, for standing someone there. */
+export const workerCityFloors = (x: number, z: number, stems: string[]) => call<Floor[]>({ type: 'cityFloors', x, z, stems })
 
 const CITY_KEY = 'city:map'
 // 2: 2 m pixels, triangles filled, and what each pixel is.

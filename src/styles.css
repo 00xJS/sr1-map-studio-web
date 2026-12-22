@@ -1070,3 +1070,20 @@ button.link.why { margin-left: 4px; font-size: var(--fs-xs); }
 .editor.phone .viewport-hint { display: none; }
 .editor.phone .first-coach { bottom: 72px; }
 .editor.phone .editor-bar > .spacer { display: none; }
+
+/* The mission creator: the city map with its tools over it, the steps beside it. */
+.mission-map { position: sticky; top: 64px; flex: 1 1 520px; min-width: 0; display: flex; }
+.mission-map-tools { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
+.mission-map-hint { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 80px); padding: 6px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.75); color: #fff; font-size: 13px; pointer-events: none; }
+.mission-panel { flex: 0 1 380px; min-width: 280px; display: flex; flex-direction: column; gap: 12px; }
+.mission-step { border: 1px solid var(--line); border-radius: 8px; }
+.mission-step.on { border-color: var(--accent); }
+.mission-step > .head { display: flex; align-items: center; gap: 4px; padding: 6px 8px; }
+.mission-step > .head > .title { flex: 1 1 auto; min-width: 0; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; white-space: normal; padding: 2px 4px; }
+.mission-panel .row > select { min-width: 0; flex: 1 1 90px; }
+.mission-panel .list-item { white-space: normal; align-items: baseline; }
+.mission-enemy { display: flex; align-items: center; gap: 4px; }
+.mission-enemy > select { min-width: 0; flex: 1 1 60px; padding-left: 6px; padding-right: 2px; }
+.mission-enemy > select:first-of-type { flex-grow: 2.4; }
+.mission-step > .body { display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 10px; }
+@media (max-width: 900px) { .mission-map, .mission-panel { flex-basis: 100%; } .mission-map { position: relative; top: 0; } .mission-map .city-map { height: 55vh; } }

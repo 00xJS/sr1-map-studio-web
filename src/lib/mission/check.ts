@@ -24,7 +24,7 @@ export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | '
     if (cleanText(t).length > 120) look(at, `${what} is long: over 120 letters may not fit the screen.`)
   }
   const place = (at: MissionIssue['at'], what: string, s: Spot) => {
-    if (s.y === null) stop(at, `The height of the ${what} isn't known yet. Connect your game files, then place it again.`)
+    if (s.y === null) stop(at, `The height of the ${what} isn't known yet: it is read from your game files.`)
     else if (s.y < SEA) stop(at, `The ${what} is under water.`)
   }
 

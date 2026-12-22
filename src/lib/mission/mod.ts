@@ -1,8 +1,9 @@
 // The finished mission as a mod for Whompay's Mod Loader: mod.ini, patch.lua and a readme. patch.lua holds
 // everything (our script, our places, our text) and, before the game starts, puts it into the loader's own copy of
 // the player's packfiles. The install itself isn't changed, nothing from the game is in the mod, and turning the mod
-// off takes the mission away again (a save that remembers it still loads: the game skips missions it doesn't know).
+// off takes the mission away again (a save that remembers it should still load: the game skips missions it doesn't know).
 import { strToU8, zip as zipAsync } from 'fflate'
+import { statusSentence } from '../featureStatus'
 import { missionCts, startCts } from './cts'
 import type { Mission } from './model'
 import { cityScript, missionScript } from './script'
@@ -145,7 +146,7 @@ export const modFolder = (m: Mission) => 'Mission - ' + (cleanText(m.name).repla
 export function missionMod(m: Mission): Record<string, Uint8Array> {
   const dir = modFolder(m), name = cleanText(m.name) || 'Mission'
   const ini = `[mod]\nname = Mission: ${name.replace(/[^\x20-\x7e]/g, '')}\nauthor = ${cleanText(m.author).replace(/[^\x20-\x7e]/g, '') || 'SR1 Map Studio'}\nversion = 1.0\ndescription = A story mission in Stilwater, made with SR1 Map Studio. Look for its marker on the map. Private play only.\n`
-  const readme = `${name}\n${'='.repeat(name.length)}\nA mission for Saints Reborn, made with SR1 Map Studio.\n\nTo play it: put this folder in SaintsReborn/dist/mods, turn it on in the mod loader and load a game. ${m.opens === 'intro' ? 'Its marker shows on the map once the first story mission is done.' : 'Its marker shows on the map from the start.'}${m.replay ? ' After you have won it, the same spot plays it again.' : ''}\n\nGood to know\n- Keep a copy of your save before trying a mission someone made.\n- The game counts as modded while this is on: single player and private co-op only. In co-op everyone needs this mod.\n- Turn the mod off to take the mission away. Your saves still load.\n- It uses the leftover file name "${m.slot}". Two missions that use the same one can't be on together.\n- If it doesn't show up, look for "Mission" in dist/mods/wml.log.\n`
+  const readme = `${name}\n${'='.repeat(name.length)}\nA mission for Saints Reborn, made with SR1 Map Studio.\n\nTo play it: put this folder in SaintsReborn/dist/mods, turn it on in the mod loader and load a game. ${m.opens === 'intro' ? 'Its marker shows on the map once the first story mission is done.' : 'Its marker shows on the map from the start.'}${m.replay ? ' After you have won it, the same spot plays it again.' : ''}\n\nGood to know\n- Keep a copy of your save before trying a mission someone made.\n- The game counts as modded while this is on: single player and private co-op only. In co-op everyone needs this mod.\n- Turn the mod off to take the mission away. Your saves should still load: the game skips missions it doesn't know.${statusSentence('missions')}\n- It uses the leftover file name "${m.slot}". Two missions that use the same one can't be on together.\n- If it doesn't show up, look for "Mission" in dist/mods/wml.log.\n`
   return Object.fromEntries(Object.entries({ 'mod.ini': ini, 'patch.lua': patchLua(m), 'README.txt': readme, 'mission.sr1mission.json': JSON.stringify(m, null, 1) + '\n' })
     .map(([f, t]) => [`${dir}/${f}`, strToU8(t.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'))]))
 }

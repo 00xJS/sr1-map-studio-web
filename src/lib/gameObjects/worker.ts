@@ -11,6 +11,7 @@ import { extractObject, type ObjectMesh } from './extract'
 import { lookTextures } from './material'
 import { ALWAYS_PEGS, INVISIBLE_TEXTURE, chunkPegNames, findShared, findTexture, hasAlpha, indexPeg, shrink, textureDirectory, textureSize, type PegIndex, type TextureDirectory } from './textures'
 import { MAP, cutArea, isCityChunk, mapChunk, scanArea, type ChunkSummary, type CutPiece, type Hole, type Rect } from '../city/city'
+import { floorsAt, type Floor } from '../mission/floors'
 
 /** A packfile: a File from the player's folder, or (development only) a URL the dev server serves by range. */
 export type PackSource = File | { url: string; size: number }
@@ -31,6 +32,7 @@ export type Request =
   | { id: number; type: 'cityCut'; rect: Rect; stems: string[]; texSize: number }
   | { id: number; type: 'cityScan'; rect: Rect; stems: string[] }
   | { id: number; type: 'cityTextures'; rect: Rect; stems: string[] }
+  | { id: number; type: 'cityFloors'; x: number; z: number; stems: string[] }
 
 export type Reply =
   | { id: number; ok: true; value: unknown }
@@ -301,6 +303,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
       const v = await cityMap(m.id)
       post({ id: m.id, ok: true, value: v }, [v.top.buffer, v.kind.buffer])
     } else if (m.type === 'cityScan') post({ id: m.id, ok: true, value: scanArea(await areaChunks(m.stems), m.rect) satisfies Hole[] })
+    else if (m.type === 'cityFloors') post({ id: m.id, ok: true, value: floorsAt((await areaChunks(m.stems)).map(([, c]) => c), m.x, m.z) satisfies Floor[] })
     else if (m.type === 'cityTextures') post({ id: m.id, ok: true, value: await cityTextures(m) })
     else if (m.type === 'cityCut') {
       const v = await cityCut(m)
