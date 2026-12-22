@@ -8,7 +8,7 @@
 //    itself when it has said yes for five seconds with the player close by (someone who fell out of the world).
 //  - Reading or setting a global nobody declared stops the script, so every one is given a value at the top.
 import { names } from './cts'
-import type { Mission, Step } from './model'
+import { startIcon, type Mission, type Step } from './model'
 
 const s = (v: string) => JSON.stringify(v)
 const PLAYER = '"#PLAYER#"'
@@ -158,7 +158,9 @@ export function missionScript(m: Mission): string {
  */
 export function cityScript(m: Mission): string {
   const p = m.slot, n = names(p)
-  const icon = '"radar_genstarta"'
+  // The game's own missions pass "radar_genstarta", which isn't one of its icons: it draws the gang's start icon
+  // itself. A marker of ours has to name a real one.
+  const icon = s(startIcon(p))
   return [
     '', comment(`SR1 Map Studio mission: ${p}`),
     `function ${p}_unlock()`,
@@ -175,7 +177,7 @@ export function cityScript(m: Mission): string {
     ] : []),
     `${p}_city_init = sr_city_init`,
     'function sr_city_init()', `\t${p}_city_init()`,
-    `\tmission_add(${s(p)}, "${p}_unlock", "${p}_cleanup", ${s(n.start)}, "${p}_start", ${icon}, ${m.cash}, ${m.respect}, 0, "${p}_success")`,
+    `\tmission_add(${s(p)}, "${p}_unlock", "${p}_cleanup", ${s(n.start)}, "${p}_start", "radar_genstarta", ${m.cash}, ${m.respect}, 0, "${p}_success")`,
     ...(m.replay ? [`\ton_trigger("${p}_again", ${s(n.again)})`] : []),
     'end',
     ...(m.replay ? [`${p}_city_main = sr_city_main`, 'function sr_city_main()', `\t${p}_city_main()`, `\tthread_new("${p}_watch")`, 'end'] : []),

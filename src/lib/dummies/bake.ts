@@ -12,6 +12,7 @@ import { decodePeg, type PegImage } from '../sr1char/peg'
 import { parseRig, skinPositions, type Rig } from '../sr1char/rig'
 import { volitionHash, hex8 } from '../sr1char/hash'
 import { EYES, HAIR, OUTFIT, PRESET_WEIGHTS, library, morphName, trianglesByMat } from '../sr1char/player'
+import { chooseDraws } from '../vehicles/car'
 import { figureJoints, type Joints, type PoseId } from './figure'
 import { poseMatrices, rigJoints } from './rigPose'
 import { HAIRS, PLAYER, SKINS, TOPS, fullLook, isNpc, type DummySpec } from './models'
@@ -179,7 +180,9 @@ async function npcParts(lib: Lib, spec: DummySpec): Promise<Part[]> {
   const cmesh = parseCmesh(cm), tex = lookup(pg ? decodePeg(pg) : {})
   const look = fullLook(spec.model, spec.look)
   const byMat = new Map<number, number[]>()
-  for (const d of npcDraws(cmesh, look.skin === 'dark', look.outfit)) {
+  const named = new Set((spec.wears?.materials ?? []).flatMap((n) => [n, hex8(volitionHash(n))]))
+  const worn = spec.wears && chooseDraws(cmesh, 0, new Set(spec.wears.vids), new Set(cmesh.materials.flatMap((m, i) => (named.has(m.name) ? [i] : []))))
+  for (const d of worn?.length ? worn : npcDraws(cmesh, look.skin === 'dark', look.outfit)) {
     const list = byMat.get(d.mat) ?? []
     stripToTriangles(cmesh.geometry.strip, d.start, d.count, list)
     byMat.set(d.mat, list)
@@ -271,6 +274,9 @@ function freeze(parts: Part[], rig: Rig | null, pose: PoseId, notes: string[]): 
   }
 }
 
+/** The gangs' people, whom the mission creator's 3D view shows too (dummies in maps keep to the short list). */
+const GANG_MEMBER = /^(lc|vk|wr|ts)_x_[fm]_[a-z0-9_-]{1,24}$/
+
 /** Bakes a dummy from the packfiles (misc2, morph_stream, preload and cmesh_stream; sr1char/folder.ts PACKFILES). */
 export async function bakeDummy(packs: Vpp[], spec: DummySpec): Promise<BakedDummy> {
   const lib = library(packs)
@@ -280,7 +286,7 @@ export async function bakeDummy(packs: Vpp[], spec: DummySpec): Promise<BakedDum
     const rigBytes = await lib.maybe('pc.rig_xbox2')
     return freeze(await playerParts(lib, spec, notes), rigBytes ? parseRig(rigBytes) : null, spec.pose, notes)
   }
-  if (!isNpc(spec.model)) throw new Error('Unknown dummy model: ' + spec.model)
+  if (!isNpc(spec.model) && !GANG_MEMBER.test(spec.model)) throw new Error('Unknown dummy model: ' + spec.model)
   const parts = await npcParts(lib, spec)
   return freeze(parts, await npcRig(lib, spec.model), spec.pose, notes)
 }

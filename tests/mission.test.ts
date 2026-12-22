@@ -216,7 +216,7 @@ describe('the script', () => {
     const g = begin(new Game(m)).goTo(50, 0).wait(3)
     expect(g.get('W.result')).toBe('won')
     const again = `mission_start_${slot}_again`
-    expect(g.get(`W.markers["${again}"]`)).toBe('radar_genstarta')
+    expect(g.get(`W.markers["${again}"]`)).toBe('map_start_mission_lc')
     // Standing there isn't enough: it asks for the button.
     g.goTo(0, 0).wait(2)
     expect(g.get('W.active')).toBe('nil')

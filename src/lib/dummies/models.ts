@@ -8,6 +8,8 @@ export interface DummySpec {
   model: string
   pose: PoseId
   look: DummyLook
+  /** Exactly which pieces and materials to wear, from the game's own table for them (the mission creator's people). */
+  wears?: { vids: number[]; materials: string[] }
 }
 
 export interface DummyLook {

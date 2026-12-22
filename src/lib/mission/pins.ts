@@ -1,21 +1,32 @@
 // The things a mission places, as pins on the city map: where each is, what it is, and how to change it.
-import { stepLabel, type Mission, type Spot } from './model'
+import { startEffect, startIcon, stepLabel, type Mission, type Spot } from './model'
 
 /** What a pin (or the panel) points at. `part` is the enemy in a group. */
 export type Target = { at: 'start' } | { at: 'step'; step: number; part: number } | { at: 'extra'; extra: number }
 export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b)
 
-export interface Pin { target: Target; spot: Spot; label: string; title: string; kind: 'start' | 'place' | 'enemy' | 'item' | 'vehicle' | 'extra'; radius?: number; turns: boolean }
+export interface Pin { target: Target; spot: Spot; label: string; title: string; kind: 'start' | 'place' | 'enemy' | 'item' | 'vehicle' | 'extra'; radius?: number; turns: boolean
+  /** What stands there in the game: a person, a car or an item, by the game's name. */
+  model?: { kind: 'person' | 'vehicle' | 'item'; id: string; holds?: string }
+  /** What the game shows over it: the marker in the world (an effect) and the icon on the map. */
+  marker?: string
+  icon?: string
+}
 
 export function pinsOf(m: Mission): Pin[] {
   const out: Pin[] = []
-  if (m.start) out.push({ target: { at: 'start' }, spot: m.start, label: 'S', title: 'Start', kind: 'start', turns: true })
+  if (m.start) out.push({ target: { at: 'start' }, spot: m.start, label: 'S', title: 'Start', kind: 'start', turns: true, marker: startEffect(m.slot), icon: startIcon(m.slot) })
   m.steps.forEach((s, step) => {
     const label = String(step + 1), title = `${step + 1}. ${stepLabel(s.kind)}`
-    if (s.kind === 'fight' || s.kind === 'hold') s.enemies.forEach((e, part) => out.push({ target: { at: 'step', step, part }, spot: e.spot, label, title: `${title}, enemy ${part + 1}`, kind: 'enemy', turns: true }))
-    else out.push({ target: { at: 'step', step, part: 0 }, spot: s.spot, label, title, kind: s.kind === 'go' ? 'place' : s.kind === 'pickup' ? 'item' : 'vehicle', turns: s.kind === 'take' || s.kind === 'wreck', ...(s.kind === 'go' ? { radius: s.radius } : {}) })
+    if (s.kind === 'fight' || s.kind === 'hold') s.enemies.forEach((e, part) => out.push({ target: { at: 'step', step, part }, spot: e.spot, label, title: `${title}, enemy ${part + 1}`, kind: 'enemy', turns: true, model: { kind: 'person', id: e.char, holds: e.weapon }, marker: 'icon_red', icon: 'map_act_kill' }))
+    else {
+      const pin = { target: { at: 'step', step, part: 0 } as Target, spot: s.spot, label, title }
+      if (s.kind === 'go') out.push({ ...pin, kind: 'place', turns: false, radius: s.radius, marker: s.radius >= 4 ? 'mission_car_a' : 'mission_complete', icon: 'map_act_location' })
+      else if (s.kind === 'pickup') out.push({ ...pin, kind: 'item', turns: false, model: { kind: 'item', id: s.item }, marker: 'icon_green', icon: 'map_act_protectacquire' })
+      else out.push({ ...pin, kind: 'vehicle', turns: true, model: { kind: 'vehicle', id: s.vehicle }, ...(s.kind === 'take' ? { marker: 'icon_lg_c', icon: 'map_act_protectacquire' } : { marker: 'icon_lg_d', icon: 'map_act_kill' }) })
+    }
   })
-  m.extras.forEach((e, extra) => out.push({ target: { at: 'extra', extra }, spot: e.spot, label: e.kind === 'item' ? 'W' : 'V', title: e.kind === 'item' ? 'Weapon on the ground' : 'Parked vehicle', kind: 'extra', turns: e.kind === 'vehicle' }))
+  m.extras.forEach((e, extra) => out.push({ target: { at: 'extra', extra }, spot: e.spot, label: e.kind === 'item' ? 'W' : 'V', title: e.kind === 'item' ? 'Weapon on the ground' : 'Parked vehicle', kind: 'extra', turns: e.kind === 'vehicle', model: { kind: e.kind, id: e.type } }))
   return out
 }
 

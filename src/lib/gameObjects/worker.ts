@@ -32,6 +32,7 @@ export type Request =
   | { id: number; type: 'cityCut'; rect: Rect; stems: string[]; texSize: number }
   | { id: number; type: 'cityScan'; rect: Rect; stems: string[] }
   | { id: number; type: 'cityTextures'; rect: Rect; stems: string[] }
+  | { id: number; type: 'cityTile'; rect: Rect; stems: string[]; texSize: number; have: string[] }
   | { id: number; type: 'cityFloors'; x: number; z: number; stems: string[] }
 
 export type Reply =
@@ -46,6 +47,8 @@ export interface CityMap { top: Int16Array; kind: Uint8Array; summaries: ChunkSu
  * A cut-out: what's solid and what's only drawn, sharing one list of materials and their pictures, and the game
  * object (piece) each triangle of either belongs to.
  */
+/** A square of the city for looking at: its shapes, and each picture they use that the page doesn't have yet (null: not found). */
+export interface CityTile { solid: ObjectMesh; look: ObjectMesh; ground: number; pictures: Record<string, ObjectTexture | null> }
 export interface CityCut {
   solid: ObjectResult; look: ObjectResult; ground: number; standable: [number, number, number][]
   pieces: CutPiece[]; solidPiece: Uint32Array; lookPiece: Uint32Array
@@ -275,6 +278,40 @@ async function cityTextures(m: Extract<Request, { type: 'cityTextures' }>): Prom
   return [...out.values()]
 }
 
+/**
+ * A square of the city for looking at. Unlike a cut for a map it brings no extra layers, each picture once, and
+ * pictures kept in other chunks' files are read a file at a time: only a few of those files stay open.
+ */
+async function cityTile(m: Extract<Request, { type: 'cityTile' }>): Promise<CityTile> {
+  const cut = cutArea(await areaChunks(m.stems), m.rect)
+  const have = new Set(m.have), byChunk = new Map<string, string[]>(), pictures: CityTile['pictures'] = {}
+  cut.matChunk.forEach((c, i) => {
+    const n = cut.solid.materials[i].toLowerCase()
+    if (!n || have.has(n) || INVISIBLE_TEXTURE.test(n)) return
+    have.add(n)
+    byChunk.set(c, [...(byChunk.get(c) ?? []), n])
+  })
+  const elsewhere = new Map<number, string[]>(), last: [string, PegIndex[]][] = []
+  for (const [c, names] of byChunk) {
+    const own: PegIndex[] = []
+    for (const n of chunkPegNames(c)) { const x = await pegOf('sr_city_stream', n); if (x) own.push(x) }
+    const all = [...own, ...(await alwaysPegs())]
+    for (const n of names) {
+      const img = findTexture(n, all), where = img ? undefined : texDir?.names[n]
+      if (img) pictures[n] = small(img, m.texSize)
+      else if (where !== undefined) elsewhere.set(where, [...(elsewhere.get(where) ?? []), n])
+      if (!img) last.push([n, all])
+    }
+  }
+  for (const [where, names] of elsewhere) {
+    const [p, ...rest] = texDir!.pegs[where].split('/'), peg = await pegOf(p, rest.join('/'))
+    if (peg) for (const n of names) { const img = findTexture(n, [peg]); if (img) pictures[n] = small(img, m.texSize) }
+  }
+  for (const [n, all] of last) if (!pictures[n]) { const img = findShared(n, all); pictures[n] = img ? small(img, m.texSize) : null }
+  const plain = (x: ObjectMesh): ObjectMesh => ({ positions: x.positions, uvs: x.uvs, triangles: x.triangles, triMaterial: x.triMaterial, materials: x.materials })
+  return { solid: plain(cut.solid), look: plain(cut.look), ground: cut.ground, pictures }
+}
+
 async function cityCut(m: Extract<Request, { type: 'cityCut' }>): Promise<CityCut> {
   const cut = cutArea(await areaChunks(m.stems), m.rect)
   // Pictures: each material's from the chunk it was first met in.
@@ -303,6 +340,10 @@ self.onmessage = async (e: MessageEvent<Request>) => {
       const v = await cityMap(m.id)
       post({ id: m.id, ok: true, value: v }, [v.top.buffer, v.kind.buffer])
     } else if (m.type === 'cityScan') post({ id: m.id, ok: true, value: scanArea(await areaChunks(m.stems), m.rect) satisfies Hole[] })
+    else if (m.type === 'cityTile') {
+      const v = await cityTile(m)
+      post({ id: m.id, ok: true, value: v }, [...meshBuffers(v.solid), ...meshBuffers(v.look), ...Object.values(v.pictures).flatMap((t) => (t ? [t.rgba] : []))])
+    }
     else if (m.type === 'cityFloors') post({ id: m.id, ok: true, value: floorsAt((await areaChunks(m.stems)).map(([, c]) => c), m.x, m.z) satisfies Floor[] })
     else if (m.type === 'cityTextures') post({ id: m.id, ok: true, value: await cityTextures(m) })
     else if (m.type === 'cityCut') {

@@ -34,14 +34,14 @@ function tiledOffset(x: number, y: number, widthBlocks: number, bpb: number) {
 }
 const c565 = (v: number) => [(((v >> 11) & 31) * 255 / 31) | 0, (((v >> 5) & 63) * 255 / 63) | 0, ((v & 31) * 255 / 31) | 0]
 
-/** RGBA (top row first) for mip 0 of a DXT1 (400), DXT5 (402) or CTX1 normal map (603) entry.
+/** RGBA (top row first) for mip 0 of a DXT1 (400), DXT3 (401, the HUD sheets), DXT5 (402) or CTX1 normal map (603) entry.
  *  Entries with no data (size 0) are placeholders that point at another entry's pixels: treated as missing. */
 export function decodeEntry(peg: Peg, e: PegEntry): PegImage | null {
   if (!e.size) return null
   if (e.format === 603) return decodeCtx1(peg, e)
-  const dxt5 = e.format === 402
-  if (!dxt5 && e.format !== 400) return null
-  const w = e.width, h = e.height, bw = Math.max(w >> 2, 1), bh = Math.max(h >> 2, 1), bpb = dxt5 ? 16 : 8
+  const dxt5 = e.format === 402, dxt3 = e.format === 401
+  if (!dxt5 && !dxt3 && e.format !== 400) return null
+  const w = e.width, h = e.height, bw = Math.max(w >> 2, 1), bh = Math.max(h >> 2, 1), bpb = dxt5 || dxt3 ? 16 : 8
   const out = new Uint8Array(w * h * 4)
   const src = peg.data, base = e.offset
   const blk = new Uint8Array(16), alpha = new Uint8Array(16), pal = new Uint8Array(12)
@@ -59,20 +59,24 @@ export function decodeEntry(peg: Peg, e: PegEntry): PegImage | null {
       for (let i = 0; i < 8; i++) { alpha[i] = ap[lo & 7]; lo >>= 3 }
       for (let i = 8; i < 16; i++) { alpha[i] = ap[hi & 7]; hi >>= 3 }
       p = 8
+    } else if (dxt3) {
+      // Four bits of alpha per pixel, as they are.
+      for (let i = 0; i < 16; i++) alpha[i] = ((blk[i >> 1] >> (i & 1 ? 4 : 0)) & 15) * 17
+      p = 8
     } else alpha.fill(255)
     const c0 = blk[p] | (blk[p + 1] << 8), c1 = blk[p + 2] | (blk[p + 3] << 8)
     const idx = blk[p + 4] | (blk[p + 5] << 8) | (blk[p + 6] << 16) | (blk[p + 7] << 24)
     const [r0, g0, b0] = c565(c0), [r1, g1, b1] = c565(c1)
     pal.set([r0, g0, b0, r1, g1, b1])
     let transparent3 = false
-    if (c0 > c1 || dxt5) pal.set([((2 * r0 + r1) / 3) | 0, ((2 * g0 + g1) / 3) | 0, ((2 * b0 + b1) / 3) | 0, ((r0 + 2 * r1) / 3) | 0, ((g0 + 2 * g1) / 3) | 0, ((b0 + 2 * b1) / 3) | 0], 6)
+    if (c0 > c1 || dxt5 || dxt3) pal.set([((2 * r0 + r1) / 3) | 0, ((2 * g0 + g1) / 3) | 0, ((2 * b0 + b1) / 3) | 0, ((r0 + 2 * r1) / 3) | 0, ((g0 + 2 * g1) / 3) | 0, ((b0 + 2 * b1) / 3) | 0], 6)
     else { pal.set([(r0 + r1) >> 1, (g0 + g1) >> 1, (b0 + b1) >> 1, 0, 0, 0], 6); transparent3 = true }
     for (let i = 0; i < 16; i++) {
       const px = bx * 4 + (i & 3), py = by * 4 + (i >> 2)
       if (px >= w || py >= h) continue
       const k = (idx >>> (2 * i)) & 3, d = (py * w + px) * 4
       out[d] = pal[k * 3]; out[d + 1] = pal[k * 3 + 1]; out[d + 2] = pal[k * 3 + 2]
-      out[d + 3] = dxt5 ? alpha[i] : transparent3 && k === 3 ? 0 : 255
+      out[d + 3] = dxt5 || dxt3 ? alpha[i] : transparent3 && k === 3 ? 0 : 255
     }
   }
   return { width: w, height: h, rgba: out }

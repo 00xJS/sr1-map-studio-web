@@ -16,6 +16,9 @@
  */
 export const SLOTS = ['lc07_scene02b', 'lc07_scene02a', 'vk09_scene03'] as const
 export type Slot = (typeof SLOTS)[number]
+/** The game shows a mission's start by the gang in its name: its map icon, and the emblem turning in a column of light. */
+export const startIcon = (slot: string) => 'map_start_mission_' + (/^tss/.test(slot) ? '3ss' : slot.slice(0, 2))
+export const startEffect = (slot: string) => ({ ts: 'mission_saints', lc: 'mission_gang_carn', vk: 'mission_vk', wr: 'mission_rollers' })[slot.slice(0, 2)] ?? 'mission_saints'
 
 /** A place in the city. `y` is null until its height has been read from the game's own floor. */
 export interface Spot {
@@ -150,10 +153,10 @@ export function stepSpots(s: Step): { what: string; spot: Spot }[] {
   return [{ what: s.kind === 'go' ? 'place' : s.kind === 'pickup' ? 'item' : 'vehicle', spot: s.spot }]
 }
 /** Where a step happens: the middle of its spots. */
-export function stepCentre(s: Step): { x: number; z: number } | null {
+export function stepCentre(s: Step): { x: number; z: number; y: number | null } | null {
   const all = stepSpots(s)
   if (!all.length) return null
-  return { x: all.reduce((a, p) => a + p.spot.x, 0) / all.length, z: all.reduce((a, p) => a + p.spot.z, 0) / all.length }
+  return { x: all.reduce((a, p) => a + p.spot.x, 0) / all.length, z: all.reduce((a, p) => a + p.spot.z, 0) / all.length, y: all[0].spot.y }
 }
 
 const num = (v: unknown, d: number, lo = -1e5, hi = 1e6) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d)

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { MissionMap } from '../editor/MissionMap'
+import { HudIcon, MissionView3D } from '../editor/MissionView3D'
 import { catalogs } from '../lib/catalogs'
 import { chunksIn } from '../lib/city/city'
 import { downloadBlob } from '../lib/exporter'
@@ -51,6 +52,7 @@ export default function MissionEditor() {
   const [floors, setFloors] = useState<Floor[]>([])
   const [progress, setProgress] = useState<string | null>(null)
   const [needFiles, setNeedFiles] = useState(false)
+  const [flat, setFlat] = useState(false)
   const past = useRef<Mission[]>([])
   const [undos, setUndos] = useState(0)
 
@@ -148,9 +150,10 @@ export default function MissionEditor() {
     return () => { gone = true }
   }, [selKey, readFloors])
 
-  const place = (x: number, z: number) => {
+  /** `y` when the click was on a real floor in 3D; otherwise it's looked up. */
+  const place = (x: number, z: number, y: number | null = null) => {
     if (!tool || !m) return
-    const here = spot(Math.round(x * 100) / 100, Math.round(z * 100) / 100)
+    const here = spot(Math.round(x * 100) / 100, Math.round(z * 100) / 100, y)
     let t: Target
     if (tool.put === 'start') { t = { at: 'start' }; change((c) => ({ ...c, start: { ...here, yaw: c.start?.yaw ?? 0 } })) }
     else if (tool.put === 'step') { t = { at: 'step', step: m.steps.length, part: 0 }; const s = newStep(tool.kind, here); change((c) => ({ ...c, steps: [...c.steps, s] })) }
@@ -174,6 +177,7 @@ export default function MissionEditor() {
   if (m === undefined || map === undefined) return <div className="page"><p className="muted">Loading…</p></div>
   if (m === null) return <div className="page"><h1>Mission not found</h1><p>It may have been deleted, or made on another device. <Link to="/missions">Back to missions</Link></p></div>
 
+  const iconOf = (i: number) => pins.find((p) => p.target.at === 'step' && p.target.step === i)?.icon
   const setStep = (i: number, f: (s: any) => Step) => change((c) => ({ ...c, steps: c.steps.map((s, k) => (k === i ? f(s) : s)) }))
   const moveStep = (i: number, by: number) => {
     change((c) => { const steps = [...c.steps]; const [s] = steps.splice(i, 1); steps.splice(i + by, 0, s); return { ...c, steps } })
@@ -246,21 +250,27 @@ export default function MissionEditor() {
     </div>
   )
 
+  const move = (t: Target, x: number, z: number, y: number | null, done: boolean) => change((c) => { const s = spotOf(c, t); return s ? withSpot(c, t, { ...s, x, z, y }) : c }, done)
+  const turn = (t: Target, yaw: number, done: boolean) => change((c) => { const s = spotOf(c, t); return s ? withSpot(c, t, { ...s, yaw }) : c }, done)
   const missing = pins.some((p) => p.spot.y === null)
   return (
     <div className="page">
       <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
         <Link to="/missions" className="btn quiet">‹ Missions</Link>
         <input aria-label="Mission name" value={m.name} maxLength={50} style={{ fontSize: 18, fontWeight: 700, flex: '1 1 220px', maxWidth: 420 }} onChange={(e) => change((c) => ({ ...c, name: e.target.value }))} />
+        <div className="seg" role="group" aria-label="View">
+          <button className={flat ? '' : 'on'} aria-pressed={!flat} onClick={() => setFlat(false)}>3D</button>
+          <button className={flat ? 'on' : ''} aria-pressed={flat} onClick={() => setFlat(true)}>Map</button>
+        </div>
         <button disabled={!undos} onClick={undo} title="Undo (Ctrl+Z)">Undo</button>
         <button className="primary" disabled={!canExport(issues)} title={canExport(issues) ? 'A zip with the mod: unpack it into SaintsReborn/dist/mods' : 'Fix what is marked red first'} onClick={() => void save()}>Download the mod</button>
         <Status id="missions" />
       </div>
       <div className="city-layout">
         {map ? (
-          <MissionMap map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} onPlace={place} onSelect={setSel}
-            onMove={(t, x, z, done) => change((c) => { const s = spotOf(c, t); return s ? withSpot(c, t, { ...s, x, z, y: null }) : c }, done)}
-            onTurn={(t, yaw, done) => change((c) => { const s = spotOf(c, t); return s ? withSpot(c, t, { ...s, yaw }) : c }, done)} />
+          flat
+            ? <MissionMap map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} onPlace={place} onSelect={setSel} onMove={(t, x, z, done) => move(t, x, z, null, done)} onTurn={turn} />
+            : <MissionView3D map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} texts={m.steps.map((s) => s.text)} onPlace={place} onSelect={setSel} onMove={move} onTurn={turn} />
         ) : (
           <div className="card col mission-map" style={{ gap: 10 }}>
             <p>The map is drawn from your own game. Read the city once (about a minute or two); it's kept on this device after that.</p>
@@ -292,7 +302,7 @@ export default function MissionEditor() {
                 <div key={s.id} className={'mission-step' + (open ? ' on' : '')}>
                   <div className="head">
                     <button className="quiet title" aria-expanded={open} onClick={() => setSel(open ? null : { at: 'step', step: i, part: 0 })}>
-                      <span><b>{i + 1}. {stepLabel(s.kind)}</b>{!!mine.length && <span className={mine.some((x) => x.level === 'stop') ? 'bad' : 'warn'} title={mine.map((x) => x.text).join('\n')}> ●</span>}</span><span className="small muted">{s.text}</span>
+                      <span className="row" style={{ gap: 6 }}>{iconOf(i) && <HudIcon name={iconOf(i)!} size={16} />}<b>{i + 1}. {stepLabel(s.kind)}</b>{!!mine.length && <span className={mine.some((x) => x.level === 'stop') ? 'bad' : 'warn'} title={mine.map((x) => x.text).join('\n')}> ●</span>}</span><span className="small muted">{s.text}</span>
                     </button>
                     <button className="quiet sm" disabled={!i} aria-label={`Move step ${i + 1} up`} onClick={() => moveStep(i, -1)}>↑</button>
                     <button className="quiet sm" disabled={i === m.steps.length - 1} aria-label={`Move step ${i + 1} down`} onClick={() => moveStep(i, 1)}>↓</button>

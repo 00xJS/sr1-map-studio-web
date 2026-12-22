@@ -9,7 +9,7 @@ import type { Mission } from '../../src/lib/mission/model'
 import { newMission } from '../../src/lib/mission/model'
 import { proofMission } from '../../src/lib/mission/proof'
 
-const s = vi.hoisted(() => ({ missions: [] as any[], floors: vi.fn(), at: 0, zip: vi.fn() }))
+const s = vi.hoisted(() => ({ missions: [] as any[], floors: vi.fn(), at: 0, y: null as number | null, zip: vi.fn() }))
 vi.mock('../../src/lib/db', () => ({ db: { getMeta: async () => s.missions, setMeta: async (_: string, v: any[]) => { s.missions = v } }, requestPersistence: async () => true }))
 vi.mock('../../src/lib/exporter', () => ({ downloadBlob: s.zip }))
 vi.mock('../../src/lib/gameObjects/client', () => ({
@@ -17,6 +17,11 @@ vi.mock('../../src/lib/gameObjects/client', () => ({
 }))
 vi.mock('../../src/editor/MissionMap', () => ({
   MissionMap: (p: any) => <div><button onClick={() => { s.at += 10; p.onPlace(s.at, 100) }}>map</button><button onClick={() => p.onMove({ at: 'start' }, 500, 500, true)}>drag start</button><i data-testid="hint">{p.placing}</i><i data-testid="pins">{p.pins.length}</i></div>,
+}))
+// The 3D view needs a graphics card: here it's the same stand-in, which knows the height it was clicked at.
+vi.mock('../../src/editor/MissionView3D', () => ({
+  HudIcon: () => null,
+  MissionView3D: (p: any) => <div><button onClick={() => { s.at += 10; p.onPlace(s.at, 100, s.y) }}>map</button><button onClick={() => p.onMove({ at: 'start' }, 500, 500, s.y, true)}>drag start</button><i data-testid="hint">{p.placing}</i><i data-testid="pins">{p.pins.length}</i><i data-testid="view">3D</i></div>,
 }))
 const MissionEditor = (await import('../../src/pages/MissionEditor')).default
 
@@ -29,7 +34,7 @@ const saved = () => s.missions[0] as Mission
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
 const download = () => screen.getByRole('button', { name: 'Download the mod' }) as HTMLButtonElement
 
-beforeEach(() => { s.at = 0; s.floors.mockReset().mockResolvedValue([{ y: -4, room: Infinity }]); s.zip.mockReset() })
+beforeEach(() => { s.at = 0; s.y = null; s.floors.mockReset().mockResolvedValue([{ y: -4, room: Infinity }]); s.zip.mockReset() })
 afterEach(cleanup)
 
 describe('the mission creator', () => {
@@ -75,6 +80,16 @@ describe('the mission creator', () => {
     await waitFor(() => expect(saved().steps[1].text).toBe('Drop them all'))
     click('Move step 2 up')
     await waitFor(() => expect(saved().steps.map((x) => x.kind)).toEqual(['fight', 'go', 'go']))
+  })
+
+  it('starts in 3D, keeps the height of a floor clicked there, and has the flat map a click away', async () => {
+    await open(newMission('Roof'))
+    expect(screen.getByTestId('view')).toBeTruthy()
+    s.y = 12.5
+    click('Place the start'); click('map')
+    await waitFor(() => expect(saved().start?.y).toBe(12.5))
+    click('Map')
+    expect(screen.queryByTestId('view')).toBeNull()
   })
 
   it('a place with nothing to stand on stays marked', async () => {

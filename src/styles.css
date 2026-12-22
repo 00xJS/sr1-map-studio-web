@@ -1075,6 +1075,14 @@ button.link.why { margin-left: 4px; font-size: var(--fs-xs); }
 .mission-map { position: sticky; top: 64px; flex: 1 1 520px; min-width: 0; display: flex; }
 .mission-map-tools { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
 .mission-map-hint { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 80px); padding: 6px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.75); color: #fff; font-size: 13px; pointer-events: none; }
+.mission-3d { cursor: grab; outline-offset: -2px; }
+.mission-map-tools button, .mission-play button { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+.mission-play { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.mission-play > span { padding: 4px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.7); color: #fff; }
+.mission-hud { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); max-width: 70%; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 6px; background: rgba(0, 0, 0, 0.78); color: #fff; font-size: 16px; font-weight: 600; pointer-events: none; }
+.seg { display: flex; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
 .mission-panel { flex: 0 1 380px; min-width: 280px; display: flex; flex-direction: column; gap: 12px; }
 .mission-step { border: 1px solid var(--line); border-radius: 8px; }
 .mission-step.on { border-color: var(--accent); }

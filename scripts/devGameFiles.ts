@@ -8,7 +8,9 @@ import type { Plugin } from 'vite'
 
 // cmesh_stream, variants and pegfiles: the vehicle models drawn at Vehicle spawn markers (src/lib/vehicles);
 // morph_stream and preload: the decoy dummies' morphs and skeletons (src/lib/dummies).
-const NAMES = ['sr_city_stream.vpp_xbox2', 'mp_city_stream.vpp_xbox2', 'misc2.vpp_xbox2', 'misc.vpp_xbox2', 'cmesh_stream.vpp_xbox2', 'variants.vpp_xbox2', 'pegfiles.vpp_xbox2', 'morph_stream.vpp_xbox2', 'preload.vpp_xbox2']
+const NAMES = ['sr_city_stream.vpp_xbox2', 'mp_city_stream.vpp_xbox2', 'misc2.vpp_xbox2', 'misc.vpp_xbox2', 'cmesh_stream.vpp_xbox2', 'variants.vpp_xbox2', 'pegfiles.vpp_xbox2', 'morph_stream.vpp_xbox2', 'preload.vpp_xbox2',
+  // the mission creator's 3D view: markers and weapon models (src/lib/mission/look.ts)
+  'preload_lower.vpp_xbox2', 'smesh.vpp_xbox2']
 
 export function devGameFiles(): Plugin {
   return {
