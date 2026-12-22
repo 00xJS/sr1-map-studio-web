@@ -117,6 +117,10 @@ try {
   })
   const score = /(\d+)\/100/.exec(await page.locator('#side-panel').innerText())[1]
   console.log('  health', score); report.health = +score
+  // Its textures as the check counts them (the number and its label come in either order).
+  const panel = await page.locator('#side-panel').innerText()
+  const tex = /textures \(mb\)\s*([\d.]+)/i.exec(panel) ?? /([\d.]+)(?:\s*\/\s*\d+)?\s*textures \(mb\)/i.exec(panel)
+  report.textures = { counted: tex ? +tex[1] : null }
   await shot(page, '4-check')
 
   await page.getByRole('button', { name: /^🚶 walk$|^walk$/i }).first().click()
@@ -147,6 +151,9 @@ try {
   const inside = unzipSync(new Uint8Array(readFileSync(map)))
   report.map = Object.fromEntries(Object.entries(inside).map(([k, v]) => [k, v.length]))
   ensure(Object.keys(inside).length === Object.keys(installed).length, 'the downloaded zip holds the same files')
+  // The biggest map known to load has 25.3 MB of textures (src/lib/textureFit.ts keeps built maps to 24).
+  report.textures.exported = Math.max(...Object.entries(report.map).filter(([k]) => /\.peg_xbox2$/.test(k)).map(([, v]) => v)) / 1e6
+  ensure(report.textures.exported <= 25 && Math.abs(report.textures.exported - report.textures.counted) < 0.2, `its textures fit the game: ${report.textures.exported.toFixed(1)} MB exported, ${report.textures.counted} counted`)
   await dialog.getByRole('button', { name: /back to editing/i }).click()
   await page.waitForTimeout(1500)
 

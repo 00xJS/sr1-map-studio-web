@@ -20,7 +20,7 @@ describe('fitting a map into the texture memory', () => {
   })
 
   it('paints the sharpest pictures smaller first, and stops once the map fits', () => {
-    const fine = boxes(60, 1), wide = boxes(60, 12, 1000)
+    const fine = boxes(40, 1), wide = boxes(40, 12, 1000)
     const f = fitTextures([...fine, ...wide])
     expect(f.mb).toBeLessThanOrEqual(FIT_PEG_MB)
     expect(f.mb).toBeGreaterThan(FIT_PEG_MB - 0.2)
@@ -47,7 +47,7 @@ describe('fitting a map into the texture memory', () => {
     expect(two.mb).toBeGreaterThan(one.mb)
   })
 
-  // Downtown and run-down maps are the ones that came out too big (27 to 29 MB).
+  // Downtown and run-down maps are the ones that came out too big (up to 33 MB).
   it.each(['downtown', 'rundown', 'industrial'] satisfies WizardSetting[])('%s wizard maps fit', (setting) => {
     expect(SETTINGS[setting]).toBeTruthy()
     let shrunk = 0
