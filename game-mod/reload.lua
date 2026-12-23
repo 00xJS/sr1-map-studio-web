@@ -336,7 +336,7 @@ local function in_match()
   if read_u8(MULTIPLAYER) == 0 or game_state() ~= STATE_GAME then return false end
   local map = current_map()
   -- The lobby's level is "mplobby_01.bbcity_xbox2".
-  return map ~= "" and map:match("^[^.]*") ~= LOBBY_LEVEL, map
+  return map ~= "" and not R.is_lobby(map), map
 end
 
 local function reload(ctx, map, why)
@@ -390,6 +390,7 @@ local function follow(ctx)
   if reloading.saw_load and state == STATE_GAME then
     wml.log(string.format("Map %s reloaded in %.1f s", reloading.map, seconds))
     restore_look(ctx)
+    if R.after_load then R.after_load(ctx) end
     hud(ctx, "Map reloaded")
     -- The files as loaded are the new baseline.
     if watched.folder then watched.sig = signature(watched.folder, watched.map) end
@@ -425,6 +426,10 @@ end
 R.now, R.state, R.read_file, R.join = now, game_state, read_file, join
 function R.match() return in_match() end
 function R.folder(map) return find_folder(map) end
+-- For the starting weapons (loadout.lua), which are given while the level is still loading too. It sets
+-- R.after_load, called once a reloaded map is in play.
+R.map, R.call = current_map, call
+function R.is_lobby(map) return map:match("^[^.]*") == LOBBY_LEVEL end
 
 function R.setup(settings, debug)
   cfg = settings

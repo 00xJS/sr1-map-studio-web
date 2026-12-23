@@ -7,7 +7,8 @@ import { parseObj } from '../geometry'
 import { newLight, newProject, type FileRef, type Light, type Project, type SceneItem, type Vec3 } from '../project'
 import { objText, plain, rgbaPng, safe, stemOf, surfaceOf } from '../gameObjects/place'
 import type { ObjectMesh } from '../gameObjects/extract'
-import { fileAt } from './files'
+import { readStartWeapons } from '../startWeapons'
+import { fileAt, textOf } from './files'
 import { ctsMarkers, hasWeaponPickups, toEditor, type Frame } from './cts'
 import { MAX_BASE, baseNameFor, type MapInfo } from './info'
 import type { MapScene, SceneTexture } from './read'
@@ -159,6 +160,8 @@ export async function openMapProject(info: MapInfo, onProgress: (t: string) => v
   if (id.otherModes.length) notes.push('Modes the editor can\'t export: ' + id.otherModes.join(', ') + '.')
   s.always_clear_weather = id.alwaysClearWeather
   p.description = id.description
+  const weapons = readStartWeapons(await textOf(info.src, 'MAP_STUDIO_EXPORT.txt') ?? '')
+  if (weapons.length) s.start_weapons = weapons
   if (info.ambience) s.ambience = info.ambience
   if (scene.sky) s.sky_texture = await storeGame(await png(scene.sky, 'sky.png'), safe(info.stem) + '_sky.png', p.files)
   else { const { skyFile } = await import('../samples'); const sky = await skyFile(); p.files[sky.vpath] = sky.ref; s.sky_texture = sky.vpath }

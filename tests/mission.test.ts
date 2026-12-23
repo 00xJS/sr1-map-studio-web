@@ -119,7 +119,7 @@ describe('the mod', () => {
 
   it('is only our own work: the mod and three files for the mission, and plain names', () => {
     const m = { ...small(), name: '../..\\Evil: "party"\n' }
-    expect(Object.keys(missionMod(m)).sort()).toEqual(['README.md', 'looks.lua', 'main.lua', `missions/${m.slot}.lua`, `missions/${m.slot}.sr1mission.json`, `missions/${m.slot}.txt`, 'mod.ini', 'patch.lua', 'playtest.lua', 'playtest/README.md', 'reload.lua', 'surfaces.lua'].map((f) => `${MOD_FOLDER}/${f}`).sort())
+    expect(Object.keys(missionMod(m)).sort()).toEqual(['README.md', 'loadout.lua', 'looks.lua', 'main.lua', `missions/${m.slot}.lua`, `missions/${m.slot}.sr1mission.json`, `missions/${m.slot}.txt`, 'mod.ini', 'patch.lua', 'playtest.lua', 'playtest/README.md', 'reload.lua', 'surfaces.lua'].map((f) => `${MOD_FOLDER}/${f}`).sort())
     expect(zipName(m)).toBe('SR1 Map Studio mod - Evil party')
     expect(readMission(JSON.parse(textOf(m, `missions/${m.slot}.sr1mission.json`))).steps).toHaveLength(3)
     expect(textOf(m, 'mod.ini').split('\r\n').filter((l) => l.startsWith('name'))).toEqual(['name = SR1 Map Studio'])
