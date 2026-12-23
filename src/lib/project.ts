@@ -226,6 +226,8 @@ export interface Project {
   layers?: import('./layers').LayerState[]
   /** false: hidden layers are left out of the export. Unset: everything is exported. */
   export_hidden_layers?: boolean
+  /** 1: markers face the way the game faces them (normalizeProject turns older opened maps' markers once). */
+  facing?: 1
 }
 
 export const uid = () => crypto.randomUUID()
@@ -265,7 +267,7 @@ export function newProject(name = 'Untitled map'): Project {
   return {
     format: 'sr1-map-studio-web', version: 1, id: uid(), name, description: '',
     created_at: now, updated_at: now, settings: defaultSettings(),
-    scene_items: [], asset_library: [], markers: [], lights: [], files: {},
+    scene_items: [], asset_library: [], markers: [], lights: [], files: {}, facing: 1,
   }
 }
 
@@ -337,6 +339,9 @@ export function referencedPaths(p: Project): string[] {
   return [...out]
 }
 
+/** A heading mirrored front to back (−Z for +Z), −180 to 180 degrees. */
+const facingAcross = (yaw: number) => { const y = +((((-(yaw || 0)) % 360) + 360) % 360 - 180).toFixed(2); return y === -180 ? 180 : y || 0 }
+
 /** Upgrade older saves and fill fields added later. */
 export function normalizeProject(raw: any): Project {
   if (!raw || raw.format !== 'sr1-map-studio-web') throw new Error('Not an SR1 Map Studio web project')
@@ -345,6 +350,13 @@ export function normalizeProject(raw: any): Project {
   p.description ??= ''
   for (const k of ['scene_items', 'asset_library', 'markers', 'lights'] as const) {
     (p as any)[k] = ((p as any)[k] || []).map((x: any) => ({ uid: x.uid || uid(), ...x }))
+  }
+  // Until December 2026 opening a finished map read which way its markers face front to back, and exporting wrote it
+  // back the same wrong way. Turned once here, they show the way they really face and export as they always did.
+  // (Only opened maps: their objects keep the name they had in the game's file.)
+  if (!p.facing) {
+    if (!p.settings.marker_game_coords && p.scene_items.some((i) => i.source_record)) for (const m of p.markers) m.yaw = facingAcross(m.yaw)
+    p.facing = 1
   }
   p.files ||= {}
   for (const ref of Object.values(p.files)) if (ref?.recipe) ref.recipe = fromLegacy(ref.recipe) as FileRef['recipe']
