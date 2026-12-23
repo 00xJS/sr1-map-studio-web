@@ -1,28 +1,26 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { db, requestPersistence, type ProjectRecord } from '../lib/db'
-import { newProject, normalizeProject, uid, type Project } from '../lib/project'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { db, requestPersistence } from '../lib/db'
+import { nameApart } from '../lib/myWork'
+import { newProject, type Project } from '../lib/project'
 import { queueEdits, type PendingEdits } from '../lib/pendingEdits'
-import { downloadBlob } from '../lib/exporter'
 import { KEPT_IN, PORTABLE } from '../lib/portable'
 import { accountsEnabled, hubEnabled, useBackend, type HubMapMeta } from '../lib/backend'
 import { SAMPLE_CARDS as SAMPLES, type SampleCard as Sample } from '../lib/sampleCatalog'
-import { ErrorBoundary, LoadFailed, Modal, confirmDialog, timeAgo, toastError, useBusy } from '../ui'
+import { ErrorBoundary, LoadFailed, Modal, toastError } from '../ui'
 import { dropOnMaps } from './dropOnMaps'
 import { useOpenWhenDone } from './useOpenWhenDone'
+import { MyWork, useWork } from './MyWork'
 import { OpenOrImport } from './OpenOrImport'
 import { NeedsSetup } from './NeedsSetup'
 // The Start a map dialog is light, so it opens at once; each way's choices (which need every prefab) load when picked.
 import { SamplePicker } from './SamplePicker'
-import { sweepWalkFirst } from '../lib/walkFirst'
 import './home.css'
 
 const CloudSection = lazy(() => import('./CloudSection').then((m) => ({ default: m.CloudSection })))
 const HeroReel = lazy(() => import('./HeroReel'))
 const SampleNote = lazy(() => import('./BuildWith').then((m) => ({ default: m.SampleNote })))
 const LANDING = 'sr1-home-landing'
-
-type Meta = Omit<ProjectRecord, 'project'>
 
 /** Maps the hero circles, one a day: ones that build in a second or two. */
 const REEL = ['pb_speedball', 'cy_grid', 'rooftops', 'arena'].filter((id) => SAMPLES.some((s) => s.id === id))
@@ -37,17 +35,6 @@ function catalogPicks(n: number): Sample[] {
   for (const theme of ['Urban', 'Urban paintball', 'Cyber', 'Starter']) add(SAMPLES.find((s) => s.theme === theme && !out.includes(s)))
   SAMPLES.forEach(add)
   return out
-}
-
-function Thumb({ blob }: { blob?: Blob }) {
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    if (!blob) return
-    const u = URL.createObjectURL(blob)
-    setUrl(u)
-    return () => URL.revokeObjectURL(u)
-  }, [blob])
-  return <div className="thumb">{url ? <img src={url} alt="" /> : <span>No preview yet</span>}</div>
 }
 
 /** This week's Showcase pick, when the site has a Showcase. */
@@ -71,8 +58,8 @@ function ShowcaseTeaser() {
 export default function Home() {
   const nav = useNavigate()
   const openWhenDone = useOpenWhenDone()
-  const [projects, setProjects] = useState<Meta[] | null>(null)
-  const [run] = useBusy()
+  const { work, failed, refresh } = useWork()
+  const [params] = useSearchParams()
   const [picking, setPicking] = useState<null | 'first' | 'any'>(null)
   const [progress, setProgress] = useState<string | null>(null)
   const [reel] = useState(reelSample)
@@ -80,12 +67,9 @@ export default function Home() {
   // People with maps land on them; the welcome and the samples fold away (and stay as they left them).
   const [landing, setLanding] = useState(() => { try { return localStorage.getItem(LANDING) === 'open' } catch { return false } })
   const showLanding = (v: boolean) => { setLanding(v); try { localStorage.setItem(LANDING, v ? 'open' : 'closed') } catch { /* this visit only */ } }
-  const [failed, setFailed] = useState(false)
-  const refresh = () => { setFailed(false); return db.listProjects().then(setProjects, () => setFailed(true)) }
-  // A catalogue map walked but never started is cleared away first (walkFirst.ts).
-  useEffect(() => { void sweepWalkFirst().finally(refresh) }, [])
 
   const open = async (p: Project, edits?: PendingEdits, first = false) => {
+    await nameApart(p)
     await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
     if (edits) queueEdits(p.id, edits)
     void requestPersistence()
@@ -98,65 +82,33 @@ export default function Home() {
     catch (e) { toastError(e); setProgress(null) }
   }
 
-  const duplicate = (id: string) => run(async () => {
-    const rec = await db.getProject(id)
-    if (!rec) return
-    const p = normalizeProject(structuredClone(rec.project))
-    p.id = uid()
-    p.name = rec.name + ' copy'
-    p.updated_at = new Date().toISOString()
-    await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p, thumbnail: rec.thumbnail, ...(rec.thumb_game ? { thumb_game: true } : {}) })
-    await refresh()
-  })
-
-  const remove = async (m: Meta) => {
-    if (!(await confirmDialog('Delete map?', `“${m.name}” will be removed ${PORTABLE ? 'from this PC' : 'from this browser'}. ${m.cloud ? 'Your cloud copy is not affected.' : 'This cannot be undone. Download a backup first if you might need it.'}`, { confirm: 'Delete', danger: true }))) return
-    await db.deleteProject(m.id)
-    await refresh()
+  const newMission = async () => {
+    try { const { blankMission } = await import('./missionStart'); nav('/missions/' + (await blankMission())) } catch (e) { toastError(e) }
   }
 
-  const backup = (id: string) => run(async () => {
-    const rec = await db.getProject(id)
-    if (!rec) return
-    const { exportProjectZip } = await import('../lib/projectFiles')
-    downloadBlob(await exportProjectZip(rec.project, rec.thumbnail, rec.thumb_game), `${rec.name.replace(/[^\w -]+/g, '') || 'map'}.sr1map.zip`)
-  })
-
-  const returning = !!projects?.length
-  const myMaps = (
-      <section className="col"
-        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
-        onDrop={(e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); dropOnMaps(e.dataTransfer).then((id) => { if (id) nav('/editor/' + id) }).catch(toastError) }}>
+  const returning = !!work && !!(work.maps.length || work.missions.length || work.bin.length)
+  const myWork = (
+    <section className="col work" style={{ gap: 12 }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+      onDrop={(e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); dropOnMaps(e.dataTransfer).then((id) => { if (id) nav('/editor/' + id) }).catch(toastError) }}>
+      {returning ? (
+        <MyWork work={work} show={params.get('show') === 'maps' ? 'maps' : 'all'} refresh={refresh} actions={<>
+          <button className="primary" onClick={() => setPicking('any')}>+ New map</button>
+          <button onClick={() => void newMission()}>+ New mission</button>
+          <OpenOrImport className="" />
+        </>} />
+      ) : <>
         <div className="row between wrap">
-          {returning ? <h1>My maps</h1> : <h2>My maps</h2>}
+          <h2>My work</h2>
           <div className="row wrap">
-            <button className={returning ? 'primary' : 'sm'} onClick={() => setPicking('any')}>+ New map</button>
-            <OpenOrImport className={returning ? '' : 'sm'} />
+            <button className="sm" onClick={() => setPicking('any')}>+ New map</button>
+            <OpenOrImport />
           </div>
         </div>
-        {!returning && <p className="small faint">Made a map a while ago? <b>Open or import…</b> opens its folder in <code>SaintsReborn/dist/maps</code> (or drop the folder or its zip here) to edit it, or to add the game's own sky without rebuilding it.</p>}
-        {!projects?.length ? (
-          <div className="card"><p className="muted">No maps yet. Make one above, or import a desktop SR1 Map Studio project. Maps are saved {KEPT_IN}; to pass one to someone{PORTABLE ? ' or move it to the online version' : ''}, use <b>Backup</b> and they open it with <b>Open or import…</b>.</p></div>
-        ) : (
-          <div className={'grid-cards' + (returning ? ' big' : '')}>
-            {projects.map((m) => (
-              <div key={m.id} className="map-card">
-                <Link to={'/editor/' + m.id} style={{ color: 'inherit' }}><Thumb blob={m.thumbnail} /></Link>
-                <div className="body">
-                  <Link to={'/editor/' + m.id} className="title" style={{ color: 'inherit' }}>{m.name}</Link>
-                  <span className="faint small">Edited {timeAgo(m.updated_at)}{m.cloud ? ' · in cloud' : ''}</span>
-                  <div className="row wrap" style={{ marginTop: 6 }}>
-                    <Link to={'/editor/' + m.id} className="btn sm primary">Open</Link>
-                    <button className="sm" onClick={() => duplicate(m.id)}>Duplicate</button>
-                    <button className="sm" onClick={() => backup(m.id)} title="Download a .sr1map.zip backup with all files">Backup</button>
-                    <button className="sm quiet" onClick={() => remove(m).catch(toastError)}>Delete</button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+        <p className="small faint">Made a map a while ago? <b>Open or import…</b> opens its folder in <code>SaintsReborn/dist/maps</code> (or drop the folder or its zip here) to edit it, or to add the game's own sky without rebuilding it. It also loads a backup: of one map, or of everything.</p>
+        <div className="card"><p className="muted">No maps or missions yet. Make one above, or import a desktop SR1 Map Studio project. Your work is saved {KEPT_IN}; to pass a map to someone{PORTABLE ? ' or move it to the online version' : ''}, use <b>Backup</b> and they open it with <b>Open or import…</b>.</p></div>
+      </>}
+    </section>
   )
   const welcome = <>
       <section className="home-hero">
@@ -200,7 +152,7 @@ export default function Home() {
 
       <section className="col">
         <div className="row between wrap"><h2>Start from a sample map</h2><Link to="/maps" className="small">All {SAMPLES.length} maps in the catalog →</Link></div>
-        {(landing || !projects?.length) && <ErrorBoundary quiet><Suspense fallback={null}><SampleNote /></Suspense></ErrorBoundary>}
+        {(landing || !returning) && <ErrorBoundary quiet><Suspense fallback={null}><SampleNote /></Suspense></ErrorBoundary>}
         <div className="home-catalog">
           {catalogPicks(6).map((s) => (
             <button key={s.id} className="catalog-tile" disabled={!!progress} onClick={() => start(s)} title={s.description}>
@@ -227,11 +179,11 @@ export default function Home() {
   </>
   return (
     <div className="page home">
-      {projects === null && failed ? <LoadFailed what="your maps" onRetry={() => void refresh()} /> : projects === null ? <p className="muted">Loading…</p> : returning ? <>
-      {myMaps}
+      {!work && failed ? <LoadFailed what="your maps and missions" onRetry={() => void refresh()} /> : !work ? <p className="muted">Loading…</p> : returning ? <>
+      {myWork}
 
       <NeedsSetup what="datapack">One-time setup before you put maps in your game: load your data pack</NeedsSetup>
-      {accountsEnabled && <ErrorBoundary><Suspense fallback={null}><CloudSection /></Suspense></ErrorBoundary>}
+      {accountsEnabled && <ErrorBoundary><Suspense fallback={null}><CloudSection bin={work.bin.length} /></Suspense></ErrorBoundary>}
 
         <details className="home-landing" open={landing} onToggle={(e) => showLanding((e.currentTarget as HTMLDetailsElement).open)}>
           <summary>Getting started, sample maps and your own models</summary>
@@ -240,9 +192,9 @@ export default function Home() {
       </> : <>
         {welcome}
       <NeedsSetup what="datapack">One-time setup before you put maps in your game: load your data pack</NeedsSetup>
-      {myMaps}
+      {myWork}
 
-      {accountsEnabled && <ErrorBoundary><Suspense fallback={null}><CloudSection /></Suspense></ErrorBoundary>}
+      {accountsEnabled && <ErrorBoundary><Suspense fallback={null}><CloudSection bin={work.bin.length} /></Suspense></ErrorBoundary>}
 
         {more}
       </>}

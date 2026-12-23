@@ -47,7 +47,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className="topnav">
         <Link to="/" className="brand"><b>SR1 / MAP STUDIO</b><span>SAINTS ROW 1</span></Link>
         <nav>
-          <NavLink to="/" end>My maps</NavLink>
+          <NavLink to="/" end>My work</NavLink>
           <NavLink to="/maps">Map catalog</NavLink>
           <NavLink to="/city" title="The real city from your own game: start a map from it, or scan it for holes">Stilwater</NavLink>
           <NavLink to="/missions" title="Make a mission for the game's own city">Missions</NavLink>

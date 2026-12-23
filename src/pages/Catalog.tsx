@@ -110,7 +110,7 @@ export default function Catalog() {
         <div className="callout">
           <div className="col grow" style={{ gap: 2 }}>
             <b>You walked {walked.name}{walked.small ? ' (small version)' : ''}</b>
-            <span className="small muted">Start it to keep it in My maps and change it, or let it go.</span>
+            <span className="small muted">Start it to keep it in My work and change it, or let it go.</span>
           </div>
           <div className="row wrap">
             <button className="sm primary" onClick={() => keep(walked)}>Start this map</button>

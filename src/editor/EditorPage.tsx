@@ -37,6 +37,7 @@ import { onQueued, queueEdits, takeEdits, type PendingEdits } from '../lib/pendi
 import { runAiActions } from './aiActions'
 import { AiApplyingNote } from './AiApplyingNote'
 import { runMapChecks } from './mapChecks'
+import { InBin } from '../pages/InBin'
 import { useChat } from './aiSession'
 
 const CloudSync = lazy(() => import('./CloudButton').then((m) => ({ default: m.CloudSync })))
@@ -56,12 +57,14 @@ export default function EditorPage() {
   const { id } = useParams()
   const project = useEditor((s) => s.project)
   const [missing, setMissing] = useState(false)
+  const [binned, setBinned] = useState(false)
   const [failed, setFailed] = useState('')
 
   useEffect(() => {
     let live = true
     // A map just left may still be saving: opened before that ends, it would show without its last changes.
-    savesDone().then(() => db.getProject(id!)).then((rec) => {
+    savesDone().then(() => db.getProject(id!)).then(async (rec) => {
+      if (!rec && (await db.binned('map', id!)) && live) setBinned(true)
       if (!live) return
       if (!rec) { setMissing(true); return }
       const opened = normalizeProject(rec.project)
@@ -100,8 +103,9 @@ export default function EditorPage() {
 
   useShortcuts()
 
-  if (missing) return <div className="page"><h1>Map not found</h1><p className="muted">It isn't saved in this browser. <Link to="/">Back to my maps</Link></p></div>
-  if (failed) return <div className="page"><h1>The map didn't open</h1><p className="muted">This browser couldn't read it: {failed}</p><div className="row"><button onClick={() => location.reload()}>Try again</button><Link to="/">Back to my maps</Link></div></div>
+  if (missing && binned) return <InBin kind="map" id={id!} />
+  if (missing) return <div className="page"><h1>Map not found</h1><p className="muted">It isn't saved in this browser. <Link to="/">Back to my work</Link></p></div>
+  if (failed) return <div className="page"><h1>The map didn't open</h1><p className="muted">This browser couldn't read it: {failed}</p><div className="row"><button onClick={() => location.reload()}>Try again</button><Link to="/">Back to my work</Link></div></div>
   if (!project) return <div className="page"><p className="muted">Opening…</p></div>
   return <Editor />
 }
@@ -441,7 +445,7 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
   return (
     <div className="editor-bar">
       <div className="bar-group">
-        <Link to="/" className="btn quiet icon" title="My maps" aria-label="Back to my maps" onClick={leave}>←</Link>
+        <Link to="/" className="btn quiet icon" title="My work" aria-label="Back to my work" onClick={leave}>←</Link>
         <input className="name" value={name} onChange={(e) => update('Rename map', (d) => { d.name = e.target.value }, { merge: 'project-name' })} aria-label="Map name" />
         {!compact && <span className={'save-state' + (notSaving ? ' bad' : '')} aria-live="polite">{notSaving ? 'Not saved' : ({ saved: 'Saved', saving: 'Saving…', unsaved: 'Edited', error: 'Not saved' } as const)[saveState]}</span>}
         {remix && !compact && <span className="chip" title={`Remix of ${remix.title} by ${remix.author}`}>remix</span>}

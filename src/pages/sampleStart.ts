@@ -1,4 +1,5 @@
 import { db, requestPersistence } from '../lib/db'
+import { nameApart } from '../lib/myWork'
 import { buildFrom, buildSample } from '../lib/samples'
 import { queueEdits } from '../lib/pendingEdits'
 import { NeedGameFolder, connect } from '../lib/gameObjects/client'
@@ -20,6 +21,7 @@ export async function startFromSample(id: string, compact: boolean, onProgress?:
   // The same spawn and weapon fix as the Start a map dialog's (startBuild.ts).
   const { fixSpawnsBeforeOpen } = await import('./startBuild')
   await fixSpawnsBeforeOpen(p, !!game, onProgress)
+  await nameApart(p)
   await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
   if (game) queueEdits(p.id, { actions: [], label: 'Game pieces', checks: true })
   void requestPersistence()

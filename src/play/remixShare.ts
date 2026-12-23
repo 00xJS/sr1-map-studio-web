@@ -1,4 +1,4 @@
-// "Remix in editor" for a play link: the share becomes a new map in My maps.
+// "Remix in editor" for a play link: the share becomes a new map in My work.
 // Models are stored as they came (plain OBJ geometry), or made again from the
 // shape or compound settings the share carries for them when those make the
 // same model, so a remix of a gallery map can go in the gallery too. A share

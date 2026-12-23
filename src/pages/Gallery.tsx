@@ -84,7 +84,7 @@ export default function Gallery() {
   const remix = ({ token, title }: GalleryItem) => run(async () => {
     try {
       const id = await remixShare(token, (t) => setProgress({ token, text: t }))
-      toast('Remix created in My maps.', 'ok')
+      toast('Remix created in My work.', 'ok')
       openWhenDone(`/editor/${id}`, title)
     } finally { setProgress(null) }
   })

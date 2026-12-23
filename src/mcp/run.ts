@@ -24,6 +24,7 @@ import { LAYOUTS, SETTINGS } from '../lib/mapWizard'
 import { queueEdits } from '../lib/pendingEdits'
 import { PHYSICS_PRESETS } from '../lib/physicsProps'
 import { ALL_PREFABS } from '../lib/prefabRegistry'
+import { nameApart } from '../lib/myWork'
 import { GAME_MODES, newProject, type Project, type Vec3 } from '../lib/project'
 import { PASS } from '../lib/wizardClient'
 import { refreshSetup, useSetupStore } from '../lib/setup'
@@ -209,6 +210,7 @@ async function createMap(a: Args, go: Go): Promise<ToolResult> {
     if (made.job) queueEdits(project.id, made.job)
     note = plan.city ? `A whole city (${plan.city}).` : `${SETTINGS[plan.options.setting].label}, ${LAYOUTS[plan.options.layout].label}, ${plan.options.players} players, seed ${plan.options.seed}, built from ${usesGame ? 'the player\'s game models' : 'Map Studio\'s own pieces'}.`
   }
+  await nameApart(project)
   await db.putProject({ id: project.id, name: project.name, updated_at: project.updated_at, project })
   void requestPersistence()
   await show(project.id, go)
