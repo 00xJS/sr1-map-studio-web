@@ -11,7 +11,7 @@ import { BOTS } from '../lib/analysis/analyze'
 import type { HealthReport, MoveFinding, MoveKind, SpawnReport, TeamStats } from '../lib/analysis/types'
 import { fmtM } from '../lib/units'
 
-const OVERLAYS: { kind: OverlayKind; label: string; title: string; advanced?: boolean }[] = [
+export const OVERLAYS: { kind: OverlayKind; label: string; title: string; advanced?: boolean }[] = [
   { kind: 'sight', label: 'Sight lines', title: 'How much of the map sees each spot, standing, from close enough to hit it (most guns: about 50 m); red lines are the longest sight lines (sniper lanes)' },
   { kind: 'crouch', label: 'Crouched', title: 'The same for a crouching player: where crouching hides you', advanced: true },
   { kind: 'traffic', label: 'Traffic', title: 'Where the bots ran most: where players will actually run' },

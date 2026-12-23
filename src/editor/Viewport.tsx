@@ -18,7 +18,8 @@ import { placePendingDecal } from './PhotoDialog'
 import { ghostFor } from './ghost'
 import { PhysicsHud } from './PhysicsHud'
 import { WeatherHud } from './WeatherHud'
-import { attachHealthOverlay } from './health'
+import { attachHealthOverlay, useHealth } from './health'
+import { OVERLAYS } from './HealthPanel'
 import { attachGroundTools } from './groundTools'
 import { attachMeasure, measureClick } from './measure'
 import { ViewsMenu } from './ViewsMenu'
@@ -234,6 +235,30 @@ function WalkHud() {
   )
 }
 
+/** What the 3D view is drawn from. */
+const VIEWED = ['project', 'selection', 'multi', 'gizmo', 'wireframe', 'collisionView', 'soloMaterial', 'faceRange', 'snap', 'step', 'placeMode', 'tool', 'freeCam', 'plan', 'layeredLook', 'lightReach'] as const
+
+/** What is drawn over the map, or left out of it, as badges with an off switch: set on one tab, they'd stay with no
+ *  sign of why the map looks that way. */
+function ViewBadges() {
+  const mirror = useEditor((s) => s.mirror)
+  const collision = useEditor((s) => s.collisionView !== 'off')
+  const wireframe = useEditor((s) => s.wireframe)
+  const solo = useEditor((s) => s.soloMaterial !== null)
+  const id = useEditor((s) => s.project?.id)
+  const overlay = useHealth((s) => (s.report && s.projectId === id ? s.overlay : 'off'))
+  const set = useEditor.getState().set
+  const badges: [string, string, () => void][] = [
+    ...(overlay !== 'off' ? [['Showing: ' + OVERLAYS.find((o) => o.kind === overlay)?.label, 'From the map check. Click to hide it; the Check tab shows it again.', () => useHealth.setState({ overlay: 'off', focus: null })] as [string, string, () => void]] : []),
+    ...(collision ? [['Showing: Collision', 'Green = solid, red = players pass through. Click to hide it.', () => set({ collisionView: 'off' })] as [string, string, () => void]] : []),
+    ...(wireframe ? [['Showing: Wireframe', 'Click to show the surfaces again.', () => set({ wireframe: false })] as [string, string, () => void]] : []),
+    ...(solo ? [['Showing: One material', 'Everything else is hidden. Click to show the whole map.', () => set({ soloMaterial: null })] as [string, string, () => void]] : []),
+    ...(mirror ? [['⇄ Mirror mode', 'Edits are copied to the other half. Click to turn mirror mode off (Shift+M).', () => set({ mirror: false })] as [string, string, () => void]] : []),
+  ]
+  if (!badges.length) return null
+  return <div className="view-badges">{badges.map(([label, title, off]) => <button key={label} className="sm" title={title} onClick={off}>{label} <span aria-hidden>✕</span></button>)}</div>
+}
+
 export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: File[]) => void; onSamples: () => void }) {
   const host = useRef<HTMLDivElement>(null)
   const project = useEditor((s) => s.project)
@@ -241,7 +266,7 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
   const walking = useEditor((s) => s.walking)
   const freeCam = useEditor((s) => s.freeCam)
   const plan = useEditor((s) => s.plan)
-  const mirror = useEditor((s) => s.mirror)
+  const idle = useEditor((s) => s.tool === 'select' && !s.placeMode)
   const narrow = useNarrow()
   const [dropping, setDropping] = useState(false)
 
@@ -264,6 +289,10 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
           }
         }, { merge: 'gizmo-many' })
         if (done) breakMerge()
+      },
+      onNothing(tool) {
+        if (tool === 'shape') toast('Click closer: that spot is too far away, or in the sky.', 'info', 2500)
+        else if (['spawn', 'weapon', 'light', 'marker', 'decal'].includes(tool)) toast('There\'s nothing there to put it on: click a floor or a wall.', 'info', 2500)
       },
       onErase(target) {
         removeTarget(target)
@@ -324,11 +353,13 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
       el.style.cursor = place ? (place === 'erase' ? 'not-allowed' : 'crosshair') : ''
       viewer.sync(s.project, {
         selection: s.selection, gizmo: s.gizmo, wireframe: s.wireframe, collisionView: s.collisionView, soloMaterial: s.soloMaterial,
-        faceRange: s.faceRange, snap: s.snap, step: s.step, showGizmo: !place, multi: s.multi, freeCam: s.freeCam, plan: s.plan, layeredLook: s.layeredLook,
+        faceRange: s.faceRange, snap: s.snap, step: s.step, showGizmo: !place, multi: s.multi, freeCam: s.freeCam, plan: s.plan, layeredLook: s.layeredLook, lightReach: s.lightReach,
       })
     }
     sync()
-    const unsub = useEditor.subscribe(sync)
+    // Only for what the view shows: every sync walks the whole map, and the build log, saving and the tabs change the
+    // store all the time.
+    const unsub = useEditor.subscribe((s, prev) => { if (VIEWED.some((k) => s[k] !== prev[k])) sync() })
     // The ghost: rebuilt when the Shape tool's choice changes, turned with R.
     let ghostKey = ''
     const syncGhost = () => {
@@ -373,7 +404,7 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
           <button className="sm" onClick={() => useEditor.getState().set({ placeMode: null })}>Done (Esc)</button>
         </div>
       )}
-      {empty && (
+      {empty && idle && (
         <div className="empty-viewport">
           <div className="card">
             <h2>Start a map</h2>
@@ -386,8 +417,7 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
         </div>
       )}
       <CameraPad />
-      {mirror && <button className="sm mirror-badge" onClick={() => useEditor.getState().set({ mirror: false })}
-        title="Edits are copied to the other half. Click to turn mirror mode off (Shift+M).">⇄ Mirror mode</button>}
+      <ViewBadges />
       <div className="viewport-hint">{plan
         ? (coarse ? 'Plan view · One finger: slide · Pinch: zoom · Tap: select' : 'Plan view · Drag: slide · Scroll: zoom · WASD slide · O: back to 3D')
         : freeCam

@@ -5,7 +5,7 @@ import { addTerrain } from './groundActions'
 import { chooseTool } from './Tools'
 import { getViewer } from './Viewport'
 import { useEditor } from './store'
-import { toastError } from '../ui'
+import { NumberInput, toastError } from '../ui'
 import { peak, steepest, type Brush } from '../lib/terrain'
 import type { SceneItem } from '../lib/project'
 import { fmtUnits } from '../lib/units'
@@ -55,17 +55,17 @@ export function GroundToolOptions({ tool }: { tool: 'sculpt' | 'road' }) {
   )
   return (
     <>
-      <label className="row small" title="Kerb to kerb (units; 14 = two 3.5 m lanes)">Width
-        <input type="number" min={6} max={40} step={1} value={road.width} style={{ width: 56 }} onChange={(e) => setRoad({ width: Math.max(6, +e.target.value || 14) })} />
+      <label className="row small road-number" title="Kerb to kerb (units; 14 = two 3.5 m lanes)">Width
+        <NumberInput min={6} max={40} step={1} value={road.width} onChange={(width) => setRoad({ width })} />
       </label>
-      <label className="row small" title="Sidewalk each side, kerb included; 0 for none">Sidewalks
-        <input type="number" min={0} max={14} step={0.5} value={road.walk} style={{ width: 56 }} onChange={(e) => setRoad({ walk: Math.max(0, +e.target.value || 0) })} />
+      <label className="row small road-number" title="Sidewalk each side, kerb included; 0 for none">Sidewalks
+        <NumberInput min={0} max={14} step={0.5} value={road.walk} onChange={(walk) => setRoad({ walk })} />
       </label>
       <select value={road.lines} onChange={(e) => setRoad({ lines: e.target.value })} title="Lane markings">
         <option value="dashed">Dashed line</option><option value="double">Double yellow</option><option value="none">No markings</option>
       </select>
-      <label className="row small" title="Units between street lamps; 0 for none">Lamps every
-        <input type="number" min={0} max={120} step={2} value={road.lamps} style={{ width: 56 }} onChange={(e) => setRoad({ lamps: Math.max(0, +e.target.value || 0) })} />
+      <label className="row small road-number" title="Units between street lamps; 0 for none">Lamps every
+        <NumberInput min={0} max={120} step={2} value={road.lamps} onChange={(lamps) => setRoad({ lamps })} />
       </label>
       {g.draft > 0 && <span className="row">
         <button className="sm primary" onClick={finishRoad} disabled={g.draft < 2} title="Enter, or click the last point again">Finish road</button>

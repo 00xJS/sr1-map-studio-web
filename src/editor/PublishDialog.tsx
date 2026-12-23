@@ -6,7 +6,7 @@ import { MAX_SHOTS, checkPublishMeta, normalizeTags, showcasePlan } from '../lib
 import { adoptRecipes, libraryIds } from '../lib/showcase'
 import { publishShowcase } from '../lib/sync'
 import { Check, Field, FileButton, Modal, toastError } from '../ui'
-import { saveNow, useEditor } from './store'
+import { saveOrThrow, useEditor } from './store'
 import { hasBuiltDummy } from '../lib/dummies/standIn'
 import '../pages/home.css'
 
@@ -94,7 +94,7 @@ export function PublishDialog({ projectId, onClose }: { projectId: string; onClo
   const publish = async () => {
     setBusy(true); setProblems([])
     try {
-      await saveNow(true)
+      await saveOrThrow(true)
       const res = await publishShowcase(projectId, { title, description, tags, mapId: existing && update ? existing.id : undefined }, shots, setProgress)
       setPublished(res.id)
     } catch (err) {
@@ -124,7 +124,7 @@ export function PublishDialog({ projectId, onClose }: { projectId: string; onClo
 
   const blocked = !plan || plan.blockers.length > 0
   return (
-    <Modal wide title="Publish to the Showcase" onClose={busy ? undefined : onClose} footer={<>
+    <Modal wide keepOpen title="Publish to the Showcase" onClose={busy ? undefined : onClose} footer={<>
       <button className="quiet" disabled={busy} onClick={onClose}>Cancel</button>
       <button className="primary" disabled={busy || blocked || metaProblems.length > 0} onClick={publish}>
         {busy ? 'Publishing…' : existing && update ? 'Update Showcase map' : 'Publish'}

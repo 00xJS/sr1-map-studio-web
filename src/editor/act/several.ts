@@ -3,7 +3,7 @@ import { useEditor, currentProject } from '../store'
 import { catalogs } from '../../lib/catalogs'
 import { isGlass, referencedPaths, uid, type FileRef, type Project, type SceneItem, type Vec3 } from '../../lib/project'
 import { log, update, UserError } from './core'
-import { duplicateItem, removeItem } from './objects'
+import { COPY_OFFSET, duplicateItem, removeItem } from './objects'
 
 const CLIPBOARD_KEY = 'sr1ms.clipboard'
 
@@ -58,7 +58,7 @@ export function duplicateItems(indices: number[]) {
   const b = bundleItems(indices)
   if (!b) return
   const o = bundleOrigin(indices)
-  placeBundle(b, [o[0] + 4, o[1], o[2] + 4], `Duplicate ${b.items.length} objects`)
+  placeBundle(b, [o[0] + COPY_OFFSET, o[1], o[2] + COPY_OFFSET], `Duplicate ${b.items.length} objects`)
   log(`Duplicated ${b.items.length} objects, shifted a little so you can see them.`)
 }
 

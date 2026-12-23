@@ -1,5 +1,5 @@
 // The Ship tab: is it ready, what it is called in the game, and getting it out: into your game, to a link
-// anyone can play, to the hub, or a saved version to come back to.
+// anyone can play, to the Showcase, or a saved version to come back to.
 import { useEditor } from '../store'
 import { Checklist, useApplyFix, useChecklist } from '../Checklist'
 import { toggleOverlay } from '../overlays'
@@ -47,7 +47,7 @@ export function ShipTab({ onInstall, onShare, onPublish, onSamples }: { onInstal
         <span className="faint small">Builds the map in your browser and puts it in your game's maps folder, or downloads it as a zip.</span>
         <div className="row wrap">
           <button className="sm" onClick={onShare} title="A link anyone can open to play this map in their browser, no game or account needed">🔗 Share a link…</button>
-          {hubEnabled && <button className="sm" onClick={onPublish}>Publish to the hub…</button>}
+          {hubEnabled && <button className="sm" onClick={onPublish}>Publish to the Showcase…</button>}
           <button className="sm" onClick={() => toggleOverlay('versions', true)} title="Keep a copy of the map and go back to it later (Ctrl+Shift+S)">Saved versions…</button>
         </div>
       </div>

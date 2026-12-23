@@ -46,6 +46,10 @@ export function useApplyFix(onSamples: () => void) {
           ? `Done: ${r.added.spawns} spawn${r.added.spawns === 1 ? '' : 's'} and ${r.added.weapons} weapon${r.added.weapons === 1 ? '' : 's'} added${r.moved ? `, ${r.moved} moved somewhere players can use` : ''} (one undo step).`
           : 'No floor a player can stand on was found: add a floor first.', r.floor ? 'ok' : 'info', 10000), toastError)
         break
+      case 'layers':
+        st.set({ tab: 'build' })
+        setTimeout(() => document.getElementById('layers')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+        break
       case 'modes':
         st.set({ tab: 'game' })
         setTimeout(() => document.getElementById('game-modes')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)

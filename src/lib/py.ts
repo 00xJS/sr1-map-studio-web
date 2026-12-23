@@ -7,6 +7,17 @@ import { referencedPaths, isDataPackPath } from './project'
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void }
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never
 
+export const CRASHED = 'The map builder stopped working, usually because the map needs more memory than this browser tab can have.'
+
+/** What a call rejects with when the builder was stopped on purpose (Cancel): nothing to report. */
+export class BuilderStopped extends Error {
+  readonly quiet = true
+  constructor() { super('Stopped.') }
+}
+
+/** What Python says once it can't go on: every call after it would fail the same way. */
+const FATAL = /fatally failed|memory access out of bounds|unreachable executed|table index is out of bounds/i
+
 class PyClient {
   private worker: Worker | null = null
   private nextId = 1
@@ -36,16 +47,32 @@ class PyClient {
       const p = this.pending.get(m.id)
       if (!p) return
       this.pending.delete(m.id)
-      if (m.ok) p.resolve(m.value)
-      else p.reject(new Error(m.error))
+      if (m.ok) { p.resolve(m.value); return }
+      p.reject(new Error(m.error))
+      if (FATAL.test(m.error)) this.drop(w, new Error(CRASHED), 'error: ' + m.error.split('\n')[0])
     }
-    w.onerror = (e) => {
-      this.status = 'error: ' + e.message
-      this.statusListeners.forEach((f) => f(this.status))
-    }
+    // It crashed, or never loaded: what waits for it would wait forever.
+    w.onerror = (e) => this.drop(w, new Error(CRASHED), 'error: ' + (e.message || 'it stopped'))
     this.worker = w
     return w
   }
+
+  /** Ends the worker: everything waiting for it rejects with `why`, and the next call starts a fresh one. */
+  private drop(w: Worker, why: Error, status: string) {
+    if (this.worker !== w) return
+    w.terminate()
+    this.worker = null
+    this.ready = null
+    this.written.clear()
+    this.status = status
+    this.statusListeners.forEach((f) => f(status))
+    const waiting = [...this.pending.values()]
+    this.pending.clear()
+    waiting.forEach((p) => p.reject(why))
+  }
+
+  /** Stops whatever it is doing now (a build's Cancel): Python can't be interrupted, so its worker goes. */
+  stop() { if (this.worker) this.drop(this.worker, new BuilderStopped(), 'idle') }
 
   private send<T>(msg: DistributiveOmit<WorkerRequest, 'id'>, transfer: Transferable[] = []): Promise<T> {
     const w = this.ensureWorker()
@@ -57,7 +84,12 @@ class PyClient {
   }
 
   init() {
-    this.ready ??= this.send<boolean>({ type: 'init' }).then(() => this.mountDataPack())
+    if (!this.ready) {
+      const ready = this.ready = this.send<boolean>({ type: 'init' }).then(() => this.mountDataPack())
+      const w = this.worker!
+      // It couldn't start (offline, say): the next call tries again from the beginning.
+      ready.catch((err: Error) => this.drop(w, err, 'error: ' + err.message.split('\n')[0]))
+    }
     return this.ready
   }
 

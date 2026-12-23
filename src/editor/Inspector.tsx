@@ -1,7 +1,7 @@
 // The inspector: whatever is selected, on top of the side panel. The settings most maps need show straight
 // away; the rest (exact numbers, pivot, collision faces, native props, every marker field) sit in "More
 // settings", which "Show all settings" opens.
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useEditor, selectedItems, thingKey, type Swatch } from './store'
 import * as act from './actions'
 import { getViewer } from './Viewport'
@@ -176,7 +176,7 @@ function ObjectInspector({ it, index }: { it: SceneItem; index: number }) {
         </div>
         <SaveMine indices={[index]} suggest={it.name} />
         <span className="faint small">Drag the coloured arrows in the view to move it. Shift+click other objects to pick several.</span>
-        {it.game_object && <span className="small muted">From your game files: usable in your own maps, not shareable (share links, the hub and the Showcase leave it out; backups carry only where it came from).</span>}
+        {it.game_object && <span className="small muted">From your game files: usable in your own maps, not shareable (share links and the Showcase leave it out; backups carry only where it came from).</span>}
       </div>
 
       <DummyFields it={it} index={index} />
@@ -243,7 +243,7 @@ function Transform({ it, index }: { it: SceneItem; index: number }) {
   return (
     <div className="section">
       <div className="row between"><span className="section-title">Position</span>
-        <div className="btn-group" title="How far the arrow keys and Snap move it">
+        <div className="btn-group" title="How far the arrow keys and Snap move things">
           {STEPS.map(([label, v]) => <button key={label} className={'sm' + (step === v ? ' on' : '')} onClick={() => useEditor.getState().set({ step: v })} title={fmtM(toMetres(v, ws))}>{label}</button>)}
         </div>
       </div>
@@ -474,6 +474,7 @@ function MarkerInspector({ m, index }: { m: Marker; index: number }) {
     if (x.type === 'Weapon pickup') x.label = x.weapon
     if (x.type === 'Vehicle spawn') x.label = x.vehicle
   }, merge ? { merge: merge + thingKey('marker', index) } : undefined)
+  const [run] = useBusy()
   const types = m.type === 'Weapon pickup' ? ['Weapon pickup'] : SIMPLE_MARKERS.includes(m.type) ? SIMPLE_MARKERS : [m.type, ...SIMPLE_MARKERS]
   const turn = (deg: number) => set('Turn', (d) => { d.yaw = ((Math.round(d.yaw + deg) % 360) + 360) % 360 })
   return (
@@ -509,6 +510,7 @@ function MarkerInspector({ m, index }: { m: Marker; index: number }) {
             if (y == null) { toastError(new Error('There is nothing under it to stand on.')); return }
             set('Drop to ground', (d) => { d.position = [m.position[0], y + 0.12, m.position[2]] })
           }}>Drop to the ground</button>
+          <button className="sm" onClick={() => run(async () => act.duplicatePlaced('marker', index))} title="Make a copy beside it, with the same settings (Ctrl+D)">Duplicate</button>
           <span className="spacer" />
           <button className="sm danger" onClick={act.removeSelected}>Delete</button>
         </div>
@@ -638,6 +640,7 @@ const LIGHT_PRESETS: [string, Vec3][] = [['Warm', [1, 0.85, 0.65]], ['White', [1
 function LightInspector({ l, index }: { l: Light; index: number }) {
   const update = useEditor((s) => s.update)
   const ws = useScale()
+  const [run] = useBusy()
   const set = (label: string, fn: (d: Light) => void, merge?: string) => update(label, (d) => { fn(d.lights[index]) }, merge ? { merge: merge + thingKey('light', index) } : undefined)
   return (
     <>
@@ -662,7 +665,11 @@ function LightInspector({ l, index }: { l: Light; index: number }) {
             if (d.inner_range >= d.range) d.inner_range = +(d.range * 0.4).toFixed(2)
           }, 'range')} />
         </Field>
-        <div className="row"><span className="spacer" /><button className="sm danger" onClick={act.removeSelected}>Delete</button></div>
+        <div className="row">
+          <button className="sm" onClick={() => run(async () => act.duplicatePlaced('light', index))} title="Make a copy beside it, with the same settings (Ctrl+D)">Duplicate</button>
+          <span className="spacer" />
+          <button className="sm danger" onClick={act.removeSelected}>Delete</button>
+        </div>
       </div>
       <More id="light">
         <div className="section">
@@ -685,19 +692,43 @@ function LightInspector({ l, index }: { l: Light; index: number }) {
 /** Size, floors, style, colour... of a placed prefab; it rebuilds in place as they change. */
 function PrefabSettings({ it, index }: { it: SceneItem; index: number }) {
   const def = ALL_PREFABS[it.prefab!.key]
-  const [values, setValues] = useState(() => prefabParams(def, it.prefab!.params))
+  // Only what was changed here and isn't built yet: everything else comes from the map, so an undo, or a road's points
+  // dragged in the view, are never put back by the next change.
+  const [draft, setDraft] = useState<Record<string, number | string>>({})
   const [busy, setBusy] = useState(false)
-  useEffect(() => setValues(prefabParams(def, it.prefab!.params)), [it.uid])
+  const values = { ...prefabParams(def, it.prefab!.params), ...draft }
+  const pending = useRef(draft)
+  pending.current = draft
+  const sent = useRef(draft)
+  const last = useRef<Promise<unknown>>(Promise.resolve())
+  const apply = (d: Record<string, number | string>) => {
+    sent.current = d
+    // One rebuild after another, each on the settings the one before left.
+    last.current = last.current.then(async () => {
+      const items = useEditor.getState().project?.scene_items ?? []
+      const at = items.findIndex((x) => x.uid === it.uid), now = items[at]?.prefab
+      if (!now) return
+      const is = prefabParams(def, now.params)
+      if (Object.entries(d).some(([k, v]) => is[k] !== v)) await act.updatePrefab(at, { ...is, ...d })
+    }).catch(toastError)
+    return last.current
+  }
   // Rebuild shortly after the last change, so dragging a number doesn't rebuild on every step.
   useEffect(() => {
-    if (JSON.stringify(values) === JSON.stringify(prefabParams(def, it.prefab!.params))) return
+    if (!Object.keys(draft).length) return
     const t = setTimeout(() => {
       setBusy(true)
-      act.updatePrefab(index, values).catch(toastError).finally(() => setBusy(false))
+      void apply(draft).finally(() => {
+        setBusy(false)
+        // Changed again meanwhile: that value still waits for its own turn.
+        setDraft((x) => { const left = Object.fromEntries(Object.entries(x).filter(([k, v]) => v !== draft[k])); return Object.keys(left).length === Object.keys(x).length ? x : left })
+      })
     }, 350)
     return () => clearTimeout(t)
-  }, [values])
-  const change = (k: string, v: number | string) => setValues((x) => ({ ...x, [k]: v }))
+  }, [draft]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Closed before that (a click on the map right after typing): the change is made now, not dropped.
+  useEffect(() => () => { if (Object.keys(pending.current).length && sent.current !== pending.current) void apply(pending.current) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const change = (k: string, v: number | string) => setDraft((x) => ({ ...x, [k]: v }))
   const params = def.params!.filter((d) => d.kind !== 'path')
   return (
     <div className="section">

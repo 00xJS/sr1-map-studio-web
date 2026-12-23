@@ -116,7 +116,7 @@ export async function gameSkySpec(project: Project, onLog: (t: string) => void):
     onLog("Sky: your game files could not be read: " + (e as Error).message)
   }
   if (!files) {
-    onLog("Sky: the game's own sky needs your Saints Reborn folder (Export panel, Sky section); "
+    onLog("Sky: the game's own sky needs your Saints Reborn folder (Game tab, under Sky); "
       + (project.settings.sky_texture ? 'using the fake sky image.' : 'this map has no fake sky image either, so the sky is black.'))
     return {}
   }

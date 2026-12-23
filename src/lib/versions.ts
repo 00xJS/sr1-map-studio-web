@@ -35,11 +35,13 @@ export async function deleteAllVersions(projectId: string) {
   await db.setMeta(key(projectId), [])
 }
 
-/** On opening a map: keep a version if the newest one is over an hour old. */
-export async function autoVersion(project: Project, thumbnail?: Blob) {
+const content = (p: Project) => JSON.stringify([p.scene_items, p.markers, p.lights])
+
+/** On opening a map, and while it's worked on: keep a version if the newest one is over an hour old and the map changed since. */
+export async function autoVersion(project: Project, thumbnail?: Blob, label = 'Opened') {
   if (!project.scene_items.length) return
   const [latest] = await listVersions(project.id)
   if (latest && Date.now() - Date.parse(latest.created_at) < AUTO_EVERY_MS) return
-  if (latest && JSON.stringify(latest.project.scene_items) === JSON.stringify(project.scene_items) && latest.project.markers.length === project.markers.length) return
-  await saveVersion(project, 'Opened ' + new Date().toLocaleString(), { auto: true, thumbnail })
+  if (latest && content(latest.project) === content(project)) return
+  await saveVersion(project, `${label} ${new Date().toLocaleString()}`, { auto: true, thumbnail })
 }

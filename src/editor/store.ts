@@ -7,6 +7,7 @@ import { uid, type Project } from '../lib/project'
 import { centreOf, mirrorEdit, mirrorSession, type Centre, type MirrorSession } from '../lib/mirrorEdit'
 import { overDummyCap } from '../lib/dummies/standIn'
 import { showsGameData } from '../lib/gameObjects/policy'
+import { saveVersion } from '../lib/versions'
 import { toast } from '../ui'
 
 export type Selection = { kind: 'item' | 'marker' | 'light'; index: number } | null
@@ -23,6 +24,9 @@ export interface Swatch {
   source: { kind: 'generated'; params: import('../lib/procedural').GenParams } | { kind: 'library'; id: string } | { kind: 'file'; vpath: string }
 }
 export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error'
+/** Why the map isn't being saved: the browser refused it, or another tab saved this map since (nothing is written then
+ *  until the player chooses which one to keep; see SaveNotice.tsx). */
+export type SaveProblem = null | 'failed' | 'elsewhere'
 export type SideTab = 'build' | 'check' | 'game' | 'ship'
 
 export interface HistoryEntry { project: Project; label: string; merge?: string }
@@ -36,6 +40,7 @@ interface EditorState {
   past: HistoryEntry[]
   future: HistoryEntry[]
   saveState: SaveState
+  saveProblem: SaveProblem
   gizmo: GizmoMode
   step: number
   /** Gizmo moves in `step` units and rotates in 15° steps. */
@@ -66,9 +71,12 @@ interface EditorState {
   plan: boolean
   /** The view only: the site's own surfaces drawn layered like retail's (even base tile, grime, tint mask). */
   layeredLook: boolean
+  /** Every light's reach drawn as a circle, not only the selected one's. */
+  lightReach: boolean
   /** Mirror mode: every edit is copied across the middle (lib/mirrorEdit.ts), in the same undo step. */
   mirror: boolean
-  open(project: Project): void
+  /** `savedAt`: its record's updated_at, so a save can tell when another tab has saved the map since. */
+  open(project: Project, savedAt?: string): void
   close(): void
   /** One undo step. In mirror mode the edit is copied across the middle too, unless `noMirror` (an edit that already
    *  makes both halves, such as make_symmetric), inside a transaction (Fix all's fixes place what they mean to) or
@@ -239,6 +247,29 @@ function leaveMap() {
   return t
 }
 
+/** The map as this tab last read or wrote it on disk: a new one each time a map opens. */
+interface Disk { at?: string; project: Project }
+let disk: Disk | null = null
+
+/** Snap, its step and the paint picked last, remembered in this browser. */
+const KIT = 'sr1ms.tools'
+function readKit(): Partial<Pick<EditorState, 'snap' | 'step' | 'swatch'>> {
+  try {
+    const k = JSON.parse(localStorage.getItem(KIT) || '{}')
+    const s = k.swatch, src = s?.source
+    const known = (src?.kind === 'generated' && !!src.params?.kind) || (src?.kind === 'library' && typeof src.id === 'string')
+    return {
+      ...(typeof k.snap === 'boolean' ? { snap: k.snap } : {}),
+      ...(k.step > 0 && k.step <= 100 ? { step: k.step } : {}),
+      ...(known && typeof s.key === 'string' && typeof s.label === 'string' && typeof s.surface === 'number' ? { swatch: s } : {}),
+    }
+  } catch { return {} }
+}
+/** A texture taken from a map only exists in that map, so it isn't remembered. */
+function writeKit({ snap, step, swatch }: EditorState) {
+  try { localStorage.setItem(KIT, JSON.stringify({ snap, step, swatch: swatch?.source.kind === 'file' ? null : swatch })) } catch { /* private window */ }
+}
+
 export function readFlag(key: string) { try { return localStorage.getItem(key) === '1' } catch { return false } }
 export function writeFlag(key: string, on: boolean) { try { localStorage.setItem(key, on ? '1' : '0') } catch { /* private window */ } }
 let lastMerge: { key: string; at: number } | null = null
@@ -344,6 +375,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   past: [],
   future: [],
   saveState: 'saved',
+  saveProblem: null,
   gizmo: 'translate',
   step: 0.5,
   snap: false,
@@ -366,16 +398,23 @@ export const useEditor = create<EditorState>((set, get) => ({
   freeCam: readFlag('sr1-freecam'),
   plan: false,
   layeredLook: readFlag('sr1-layered'),
+  lightReach: readFlag('sr1-lightreach'),
   mirror: false,
   locked: null,
-  open(project) {
+  ...readKit(),
+  open(project, savedAt) {
     const t = leaveMap()
-    set({ project, mirror: false, selection: null, multi: [], lastItem: -1, past: [], future: [], saveState: 'saved', placeMode: null, tool: 'select', logs: [], locked: null })
+    disk = { at: savedAt, project }
+    listen()
+    // Paint taken from another map: this one doesn't have that picture.
+    const { swatch } = get(), src = swatch?.source
+    set({ project, mirror: false, selection: null, multi: [], lastItem: -1, past: [], future: [], saveState: 'saved', saveProblem: null, placeMode: null, tool: 'select', logs: [], locked: null, ...(src?.kind === 'file' && !project.files[src.vpath] ? { swatch: null } : {}) })
     t?.stop()
   },
   close() {
     const t = leaveMap()
-    set({ project: null, selection: null, multi: [], past: [], future: [], locked: null })
+    disk = null
+    set({ project: null, selection: null, multi: [], past: [], future: [], locked: null, saveProblem: null })
     t?.stop()
   },
   update(label, recipe, opts) {
@@ -524,13 +563,49 @@ let lastThumbAt = 0
 /** `game`: whether the view draws anything from the player's game right now (Viewer.drawsGameData). */
 export const setThumbnailProvider = (fn: (() => Promise<Blob | null>) | null, game: (() => boolean) | null = null) => { thumbProvider = fn; drawsGame = fn ? game : null }
 
-export async function saveNow(withThumb = false) {
-  const { project } = useEditor.getState()
-  if (!project) return
+/** Tells this site's other tabs a map was saved (each hears the others, never itself). */
+let tabs: BroadcastChannel | null = null
+function listen() {
+  if (tabs || typeof window === 'undefined' || typeof BroadcastChannel !== 'function') return
+  tabs = new BroadcastChannel('sr1ms.saved')
+  ;(tabs as { unref?: () => void }).unref?.() // Node (the tests) would wait for it
+  tabs.onmessage = (e: MessageEvent<{ id: string; at: string }>) => {
+    const { project, saveProblem } = useEditor.getState()
+    if (project?.id === e.data?.id && disk?.at && e.data.at !== disk.at && saveProblem !== 'elsewhere') useEditor.setState({ saveProblem: 'elsewhere' })
+  }
+}
+
+/** This tab's saves, one after another: an older one can't land on top of a newer one. */
+let saves: Promise<unknown> = Promise.resolve()
+/** Resolves once every save begun so far has ended (a map just left may still be saving when it's opened again). */
+export const savesDone = () => saves.then(() => {})
+
+/**
+ * Saves the map as it is now; false when it wasn't: the browser refused it, or another tab saved this map since it was
+ * opened here (`saveProblem` says which, and the note under the top bar what to do).
+ */
+export function saveNow(withThumb = false): Promise<boolean> {
+  const { project, saveProblem } = useEditor.getState()
+  if (!project) return Promise.resolve(true)
+  if (saveProblem === 'elsewhere') return Promise.resolve(false)
+  const to = disk ?? (disk = { project })
   useEditor.setState({ saveState: 'saving' })
+  const run = saves.then(() => writeMap(project, to, withThumb))
+  saves = run
+  return run
+}
+
+/** saveNow for what sends the saved map on (the cloud, the Showcase): throws when it couldn't be saved. */
+export async function saveOrThrow(withThumb = false) {
+  if (!(await saveNow(withThumb))) throw new Error('Your latest changes aren\'t saved yet: see the note at the top.')
+}
+
+async function writeMap(project: Project, to: Disk, withThumb: boolean): Promise<boolean> {
   try {
     const existing = await db.getProject(project.id)
-    const updated = { ...project, updated_at: new Date().toISOString() }
+    // Nothing changed since the last save: the same time stays on it, so other tabs and the cloud don't take it for news.
+    const at = project === to.project && to.at ? to.at : new Date().toISOString()
+    const updated = { ...project, updated_at: at }
     let thumbnail = existing?.thumbnail
     let thumbGame = existing?.thumb_game
     if (thumbProvider && (withThumb || !thumbnail || Date.now() - lastThumbAt > 60000)) {
@@ -543,12 +618,52 @@ export async function saveNow(withThumb = false) {
       thumbGame ||= !!drawsGame?.()
       lastThumbAt = Date.now()
     }
-    await db.putProject({ id: project.id, name: project.name, updated_at: updated.updated_at, project: updated, thumbnail, ...(thumbnail && thumbGame ? { thumb_game: true } : {}), cloud: existing?.cloud })
-    if (useEditor.getState().project === project) useEditor.setState({ saveState: 'saved' })
+    const ok = await db.putProjectIf(project.id, to.at, (now) => ({ id: project.id, name: project.name, updated_at: at, project: updated, thumbnail, ...(thumbnail && thumbGame ? { thumb_game: true } : {}), cloud: now?.cloud }))
+    if (!ok) {
+      if (disk === to) useEditor.setState((s) => ({ saveProblem: 'elsewhere', saveState: s.project === to.project ? 'saved' : 'unsaved' }))
+      return false
+    }
+    if (at !== to.at) tabs?.postMessage({ id: project.id, at })
+    to.at = at
+    to.project = project
+    if (disk === to) useEditor.setState((s) => ({ ...(s.saveProblem === 'failed' ? { saveProblem: null } : {}), ...(s.project === project ? { saveState: 'saved' as const } : {}) }))
+    return true
   } catch (err) {
-    useEditor.setState({ saveState: 'error' })
-    useEditor.getState().log('Autosave failed: ' + String(err))
+    if (disk === to) {
+      useEditor.setState({ saveState: 'error', saveProblem: 'failed' })
+      useEditor.getState().log('Autosave failed: ' + String(err))
+      // Room may be made meanwhile (another map deleted): it tries again by itself.
+      setTimeout(() => { if (disk === to && useEditor.getState().saveState === 'error') void saveNow() }, RETRY_MS)
+    }
+    return false
   }
+}
+const RETRY_MS = 15_000
+
+/** Whether this tab has changes that aren't on disk. */
+export const unsavedHere = () => { const { project } = useEditor.getState(); return !!project && !!disk && project !== disk.project }
+
+/** Two tabs changed this map: from here on this tab's saves go over the other one's (kept as a saved version first). */
+export function saveOver(at: string | undefined) {
+  if (disk) disk.at = at
+  useEditor.setState({ saveProblem: null })
+  return saveNow()
+}
+
+/**
+ * The map is being left: its last changes are saved, or when another tab has saved it since (or the browser refuses),
+ * kept as a saved version, so leaving never drops them.
+ */
+export function saveOnLeave() {
+  const { project, saveState } = useEditor.getState()
+  if (!project || (saveState === 'saved' && !unsavedHere())) return
+  const elsewhere = useEditor.getState().saveProblem === 'elsewhere'
+  const run = saveNow().then(async (ok) => {
+    if (ok) return
+    await saveVersion(project, 'Your changes from ' + new Date().toLocaleString())
+    toast(elsewhere ? 'This map was changed in another tab, so your changes here are kept in its Saved versions.' : 'Your last changes couldn\'t be saved as the map, so they are kept in its Saved versions.', 'info', 12000)
+  }).catch(() => toast('Your last changes to this map couldn\'t be saved: the browser refused. Its storage may be full.', 'bad', 12000))
+  saves = run
 }
 
 useEditor.subscribe((s, prev) => {
@@ -614,6 +729,8 @@ useEditor.subscribe((s, prev) => {
   if (s.allSettings !== prev.allSettings) writeFlag('sr1-advanced', s.allSettings)
   if (s.freeCam !== prev.freeCam) writeFlag('sr1-freecam', s.freeCam)
   if (s.layeredLook !== prev.layeredLook) writeFlag('sr1-layered', s.layeredLook)
+  if (s.lightReach !== prev.lightReach) writeFlag('sr1-lightreach', s.lightReach)
+  if (s.snap !== prev.snap || s.step !== prev.step || s.swatch !== prev.swatch) writeKit(s)
 })
 
 if (import.meta.env.DEV) (globalThis as any).__editor = useEditor

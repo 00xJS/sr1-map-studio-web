@@ -31,7 +31,7 @@ export function BuildTab() {
       <AddThings />
       <MirrorMode />
       <ObjectList />
-      {hasItems && <LayersPanel compact />}
+      {hasItems && <LayersPanel />}
       <More id="build" title="Library, imports and every texture">
         <SceneTools />
         <AssetsPanel />
@@ -153,6 +153,15 @@ function ObjectList() {
   const multi = useEditor((s) => s.multi)
   const select = useEditor((s) => s.select)
   const list = useRef<HTMLDivElement>(null)
+  const [query, setQuery] = useState('')
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const shown = (text: string) => words.every((w) => text.toLowerCase().includes(w))
+  const items = project.scene_items.flatMap((x, i) => (shown(`${x.name} ${x.layer ?? ''} ${nativeTag(x) ?? ''}`) ? [i] : []))
+  const markers = project.markers.flatMap((m, i) => (shown(`${markerLabel(m.type)} ${m.type === 'Weapon pickup' ? weaponName(m.weapon) : m.label}`) ? [i] : []))
+  const lights = project.lights.flatMap((l, i) => (shown(l.name + ' light') ? [i] : []))
+  const found = items.length + markers.length + lights.length
+  const count = (n: number, all: number) => (words.length ? `${n} of ${all}` : all)
+  const none = <div className="list-item faint">{words.length ? 'None found' : 'None yet'}</div>
   const total = project.scene_items.length + project.markers.length + project.lights.length
   const on = (kind: 'item' | 'marker' | 'light', i: number) => (kind === 'item' && multi.length > 1 ? multi.includes(i) : sel?.kind === kind && sel.index === i)
   // Keep the selected row in view of the list (only the list scrolls, not the panel).
@@ -177,21 +186,29 @@ function ObjectList() {
   return (
     <div className="section">
       <span className="section-title">In your map ({total})</span>
+      {(total > 10 || query) && (
+        <div className="row">
+          <input type="search" className="grow" value={query} placeholder="Find by name, weapon or layer…" aria-label="Find in your map" onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setQuery('') }} />
+          {words.length > 0 && items.length > 0 && <button className="sm" onClick={() => useEditor.getState().selectItems(items)} title="Pick every object found, to move, paint or delete them together">Select {items.length}</button>}
+        </div>
+      )}
+      {words.length > 0 && !found && <span className="faint small">Nothing in your map is called “{query.trim()}”.</span>}
       <div className="list tall" ref={list} aria-label="Everything in your map">
-        <div className="list-head">Objects ({project.scene_items.length})</div>
-        {project.scene_items.map((x, i) => row(x.uid, 'item', i, x.name, <>
+        <div className="list-head">Objects ({count(items.length, project.scene_items.length)})</div>
+        {items.map((i) => { const x = project.scene_items[i]; return row(x.uid, 'item', i, x.name, <>
           {nativeTag(x) && <span className="tag-native">{nativeTag(x)}</span>}
           {x.collision_disabled && <span className="tag-warn">not solid</span>}
           {x.swimmable_water && <span className="tag-native">water</span>}
-        </>))}
-        {!project.scene_items.length && <div className="list-item faint">None yet</div>}
-        <div className="list-head">Spawns and pickups ({project.markers.length})</div>
-        {project.markers.map((m, i) => row(m.uid, 'marker', i, <>{markerLabel(m.type)}{m.type === 'Weapon pickup' && <span className="faint">: {weaponName(m.weapon)}</span>}</>,
-          m.type === PIMP_EXIT ? <span className="tag-warn" title="The game has no pimp exit: change its type or delete it">not in the game</span> : undefined))}
-        {!project.markers.length && <div className="list-item faint">None yet</div>}
-        <div className="list-head">Lights ({project.lights.length})</div>
-        {project.lights.map((l, i) => row(l.uid, 'light', i, l.name, !l.enabled ? <span className="meta">off</span> : undefined))}
-        {!project.lights.length && <div className="list-item faint">None yet</div>}
+        </>) })}
+        {!items.length && none}
+        <div className="list-head">Spawns and pickups ({count(markers.length, project.markers.length)})</div>
+        {markers.map((i) => { const m = project.markers[i]; return row(m.uid, 'marker', i, <>{markerLabel(m.type)}{m.type === 'Weapon pickup' && <span className="faint">: {weaponName(m.weapon)}</span>}</>,
+          m.type === PIMP_EXIT ? <span className="tag-warn" title="The game has no pimp exit: change its type or delete it">not in the game</span> : undefined) })}
+        {!markers.length && none}
+        <div className="list-head">Lights ({count(lights.length, project.lights.length)})</div>
+        {lights.map((i) => { const l = project.lights[i]; return row(l.uid, 'light', i, l.name, !l.enabled ? <span className="meta">off</span> : undefined) })}
+        {!lights.length && none}
       </div>
     </div>
   )

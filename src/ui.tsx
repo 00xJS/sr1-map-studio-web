@@ -68,6 +68,7 @@ export function Toasts() {
       {items.map((t) => (
         <div key={t.id} className={'toast ' + t.tone + (t.action ? ' row' : '')}>
           {t.action ? <><span className="grow">{t.text}</span><button className="sm" onClick={() => { dropToast(t.id); t.action!.run() }}>{t.action.label}</button></> : t.text}
+          <button className="toast-close" aria-label="Close this message" title="Close" onClick={() => dropToast(t.id)}>✕</button>
         </div>
       ))}
     </div>

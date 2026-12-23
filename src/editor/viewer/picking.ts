@@ -57,11 +57,13 @@ export class Picker {
   }
 
   /** A surface under the cursor, else the point on the ground (the guide grid's height); null looking at the sky. */
-  point(x: number, y: number): Vec3 | null {
-    const s = this.surface(x, y)
-    if (s) return s.point
-    const p = this.ray(x, y).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.host.groundY()), new THREE.Vector3())
-    return p ? (p.toArray() as Vec3) : null
+  point(x: number, y: number): Vec3 | null { return this.surface(x, y)?.point ?? this.ground(x, y, this.host.groundY()) }
+
+  /** Where the cursor meets the level `height`, no further off than `far`; null looking at the sky or past that. */
+  ground(x: number, y: number, height: number, far = Infinity): Vec3 | null {
+    const ray = this.ray(x, y).ray
+    const p = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -height), new THREE.Vector3())
+    return p && p.distanceTo(ray.origin) <= far ? (p.toArray() as Vec3) : null
   }
 
   /** Height of the first scene surface straight below (x, z), or null. */
