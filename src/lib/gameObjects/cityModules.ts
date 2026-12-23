@@ -15,6 +15,8 @@
 import type { Vec3 } from '../project'
 import type { WizardSetting } from '../mapWizard'
 import type { GameObjectEntry } from './indexer'
+import { asSeen } from './checkedSets'
+import { identify } from './identity'
 import { placementRule, type Library } from './placement'
 
 /** A side of a module or group in its own frame. */
@@ -127,6 +129,8 @@ export interface CityStructure {
 export interface PlacementRule {
   /** Where it goes: on the ground, mounted on a wall, on a roof, hanging from above, or only on its own building. */
   attach: 'ground' | 'wall' | 'roof' | 'hang' | 'building'
+  /** It sits on another object (a table, a counter, a shelf), not on the floor itself. */
+  onTop?: boolean
   /** For wall and building parts: which side of the model faces out from the wall. */
   facing?: Side
   /** Models it is never placed without (ids): a lamp's pole and base, a fence panel's feet. */
@@ -146,6 +150,12 @@ export interface PlacementRule {
   seeThrough?: boolean
 }
 
+/** Each model's plain name by its id. */
+function namesOf(entries: GameObjectEntry[]) {
+  const by = new Map(entries.map((e) => [e.id, e]))
+  return (id: string) => { const e = by.get(id); return e && identify(e).name }
+}
+
 /**
  * The city's modules (phase A): each building of Stilwater's streets cut out with what stands on and around it,
  * as the library found them while reading the city chunks (cityStudy.ts). Only modules whose every part is in
@@ -153,19 +163,19 @@ export interface PlacementRule {
  */
 export function cityModules(entries: GameObjectEntry[]): CityModule[] {
   const have = new Set(entries.map((e) => e.id))
-  return entries.flatMap((e) => e.modules ?? []).filter((m) => m.parts.every((p) => have.has(p.id)))
+  return asSeen(entries.flatMap((e) => e.modules ?? []).filter((m) => m.parts.every((p) => have.has(p.id))), namesOf(entries))
 }
 
 /** The city's recurring groups (phase A), most seen first; see cityStudy.ts findGroups(). Only groups whose every part is in `entries`. */
 export function groups(entries: GameObjectEntry[]): CityGroup[] {
   const have = new Set(entries.map((e) => e.id))
-  return entries.flatMap((e) => e.groups ?? []).filter((g) => g.parts.every((p) => have.has(p.id))).sort((a, b) => b.seen - a.seen)
+  return asSeen(entries.flatMap((e) => e.groups ?? []).filter((g) => g.parts.every((p) => have.has(p.id))), namesOf(entries)).sort((a, b) => b.seen - a.seen)
 }
 
 /** The structures loose pieces make together (links.ts), biggest first. Only those whose every part is in `entries`. */
 export function structures(entries: GameObjectEntry[]): CityStructure[] {
   const have = new Set(entries.map((e) => e.id))
-  return entries.flatMap((e) => e.structures ?? []).filter((s) => s.parts.every((p) => have.has(p.id))).sort((a, b) => b.parts.length - a.parts.length || (a.id < b.id ? -1 : 1))
+  return asSeen(entries.flatMap((e) => e.structures ?? []).filter((s) => s.parts.every((p) => have.has(p.id))), namesOf(entries)).sort((a, b) => b.parts.length - a.parts.length || (a.id < b.id ? -1 : 1))
 }
 
 /**

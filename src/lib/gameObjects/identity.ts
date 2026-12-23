@@ -8,6 +8,7 @@
 // game's own names for it, its physics profile and textures, its size and shape and where it is placed. Only rules
 // live here, no lists of the game's names.
 import type { GameObjectEntry, GamePart } from './indexer'
+import { checkedOf } from './checked'
 import type { WizardSetting } from '../mapWizard'
 
 export type GameRole =
@@ -167,6 +168,18 @@ const RULES: Rule[] = [
   // Names that say outright what a thing is, where a word inside them would trip a wider rule below ("fire_sprinkler"
   // is no wall, "socket" no light switch, "coolerswine" no fridge) or the picture says something else.
   R(/sprinkler/, 'Fire sprinkler', SMALL, { on: 'name', role: 'piece' }),
+  // Named after something they only go with, or for where they are.
+  R(/flat_?green|building_?rough/, 'Backdrop', HIDDEN, { role: 'skip' }),
+  R(/utility_?pole_?wire/, 'Power lines', STREET, { on: 'name', role: 'piece' }),
+  R(/tree_?base/, 'Tree bed', GROUND, { on: 'name', when: (f) => f.size[2] < 0.5 && !f.tex.some((t) => /grate/.test(t)) }),
+  R(/(^|_)(ctb?|mtl|blk)?\d*islan(d|$|_)/, 'Ground', GROUND, { on: 'name', when: (f) => f.size[1] >= 4 }),
+  R(/phone_?(divider|box)/, 'Payphone booth side', STREET, { on: 'name', role: 'piece' }),
+  R(/yacht_?rope/, 'Rope', PIECES, { on: 'name' }),
+  R(/bench_?top/, 'Stadium seating', PIECES, { on: 'name' }),
+  R(/barrier_?poles?_?rl/, 'Lane marker', FENCES, { on: 'name', role: 'piece' }),
+  R(/monkey_?bars?/, 'Climbing frame', STREET, { on: 'name' }),
+  R(/sink_?faucet/, 'Faucet', SMALL, { on: 'name', role: 'piece' }),
+  R(/sup_?beam_?holder/, 'Beam bracket', PIECES, { on: 'name' }),
   R(/(^|_)re_?bar(_|$|[a-d]$|s)/, 'Rebar', PIECES, { on: 'name' }),
   R(/(^|_)outlet|electric_?outlet|(^|_)(elec_?|wall_?|power_?)?socket|power_?strip/, 'Power socket', SMALL, { role: 'piece' }),
   R(/store_?front|shop_?front/, 'Shop front', PIECES, { on: 'name' }),
@@ -870,8 +883,51 @@ export function identify(e: GameObjectEntry): GameIdentity {
   if (e.kitOf) { id.kitOf = e.kitOf; if (e.belongsTo?.length) id.belongsTo = e.belongsTo }
   if (e.kit?.length) id.kit = e.kit
   if (e.layout?.length) id.layout = e.layout
+  id = asSeen(e, id)
   memo.set(e, id)
   return id
+}
+
+/** A building is at least this wide and deep (metres). */
+const ROOM = 5
+const CAR_BODY = 'Car body'
+/** Whether the game stands this body on wheels of its own (two or more parts beside it). */
+export const wheeled = (e: GameObjectEntry) => (e.assembly?.length ?? 0) >= 4
+
+/** The identity with what the model was seen to be on top (checked.ts), when it has been looked at. */
+function asSeen(e: GameObjectEntry, id: GameIdentity): GameIdentity {
+  const seen = checkedOf(e.id)
+  if (!seen) return id
+  // (A name goes with one category, the rules' where they have it.)
+  const as = (role: GameRole, of?: string, name = seen.name): GameIdentity => {
+    const category = of ?? RULE_CATEGORIES.get(name) ?? seen.category
+    const out: GameIdentity = { ...id, role, category, name }
+    delete out.kind
+    if (role !== 'building') delete out.building
+    if (role === 'prop') out.kind = RULES.find((r) => r.name === name)?.kind ?? KIND_OF[category] ?? 'clutter'
+    return out
+  }
+  switch (seen.fit) {
+    case 'nothing': return as('skip', HIDDEN)
+    case 'ground': return as('ground', GROUND)
+    // (A wreck's body with its wheels is the whole wreck: the wizard places it with them.)
+    case 'needs': return seen.name === CAR_BODY && wheeled(e) ? as('prop', undefined, 'Wrecked car') : as('piece', seen.category === BUILDINGS ? PIECES : undefined)
+    // Fences and walls go along an edge by themselves; track, wires and pipes only with what holds them.
+    case 'run': return as(seen.category === FENCES ? 'fence' : 'piece')
+    case 'building': return as('piece', seen.category === BUILDINGS ? PIECES : undefined)
+    case 'alone': {
+      // Its own building facts and name ("4-storey brick apartment block") say more than "Building".
+      if (seen.category === BUILDINGS) return id.role === 'building' ? id : buildingIdentity(e, id.settings)
+      // A guard booth as big as a room is a small building whatever it is called, and goes where buildings go.
+      if (id.role === 'building' && Math.min(e.size[0], e.size[1]) >= ROOM && e.size[2] >= 3) return { ...id, name: seen.name }
+      const out = as('prop')
+      // Whole by itself, so no part of the model the game often stands it with.
+      delete out.partOf
+      delete out.kitOf
+      delete out.belongsTo
+      return out
+    }
+  }
 }
 
 /** The category alone (the indexer files each model under it). */

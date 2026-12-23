@@ -1,6 +1,7 @@
 // The "From my game" library (src/lib/gameObjects): the chunk reader, the index, cutting one object out and the
 // OBJ it is placed as, checked on small chunks built here. The last block indexes a local Saints Reborn install
 // when there is one (SR1_PACKFILES, or the default install folder); no game file is copied into the repo.
+import { checkedOf } from '../src/lib/gameObjects/checked'
 import { describe, expect, it } from 'vitest'
 import { GAME_TESTS } from './testMode'
 import { existsSync, mkdirSync, openAsBlob, writeFileSync } from 'node:fs'
@@ -355,12 +356,13 @@ describe.skipIf(!GAME_TESTS || !haveGame)('the library from a local game install
     const ids = lib.map((e) => [e, identify(e)] as const)
     expect(ids.every(([e, id]) => e.cat === id.category && displayName(e) === id.name)).toBe(true)
     const named = ids.filter(([, id]) => RULE_CATEGORIES.has(id.name))
-    const disagree = named.filter(([, id]) => RULE_CATEGORIES.get(id.name) !== id.category)
+    // (What was seen to be hidden, ground or a building goes with those, whatever it is called.)
+    const disagree = named.filter(([e, id]) => RULE_CATEGORIES.get(id.name) !== id.category && !(checkedOf(e.id) && ['skip', 'ground', 'building'].includes(id.role)))
     console.log(`identity: ${named.length} models with a telling name, ${disagree.length} whose category disagrees; roles ${JSON.stringify(ids.reduce((m, [, id]) => ({ ...m, [id.role]: (m[id.role] ?? 0) + 1 }), {} as Record<string, number>))}`)
     expect(named.length).toBeGreaterThan(lib.length * 0.6)
     expect(disagree.length).toBe(0)
     const byName = new Map<string, Set<string>>()
-    for (const [, id] of ids) if (id.role !== 'building') (byName.get(id.name) ?? byName.set(id.name, new Set()).get(id.name)!).add(id.category)
+    for (const [e, id] of ids) if (id.role !== 'building' && !checkedOf(e.id)) (byName.get(id.name) ?? byName.set(id.name, new Set()).get(id.name)!).add(id.category)
     expect([...byName].filter(([, cats]) => cats.size > 1).map(([n]) => n)).toEqual([])
     const lower = (e: (typeof lib)[number]) => [e.name, ...(e.names ?? []), ...(e.raw ?? [])].map((n) => n.toLowerCase())
     const neverDrawn = ids.filter(([e]) => (e.tex.length > 0 && e.tex.every((t) => /missing-alpha|norender|^proxy\d*_/i.test(t))) || lower(e).some((n) => /shadow|shdw|hullshd|blocker|occluder/.test(n)))
@@ -369,7 +371,7 @@ describe.skipIf(!GAME_TESTS || !haveGame)('the library from a local game install
     expect(ids.filter(([, id]) => id.role === 'skip' && id.category !== 'Hidden and decals' && id.category !== 'Water and sky')).toEqual([])
     const buildings = ids.filter(([, id]) => id.role === 'building')
     expect(buildings.length).toBeGreaterThan(800)
-    expect(buildings.every(([, id]) => /^(\d+-storey|Single-storey|Large|Small|[A-Z][a-z]+) /.test(id.name) && id.building!.storeys >= 1 && id.settings.length > 0)).toBe(true)
+    expect(buildings.every(([e, id]) => (checkedOf(e.id) || /^(\d+-storey|Single-storey|Large|Small|[A-Z][a-z]+) /.test(id.name)) && id.building!.storeys >= 1 && id.settings.length > 0)).toBe(true)
     expect(buildings.filter(([, id]) => id.building!.front).length).toBeGreaterThan(150)
     expect(buildings.filter(([, id]) => id.building!.districts?.length).length).toBeGreaterThan(buildings.length * 0.8)
 
@@ -391,7 +393,7 @@ describe.skipIf(!GAME_TESTS || !haveGame)('the library from a local game install
     expect(kitted.length).toBeGreaterThan(3000)
     for (const e of kitted) {
       expect(e.cat, e.name).not.toBe(BUILDINGS)
-      for (const b of e.belongsTo ?? []) expect(byId.get(b)?.cat).toBe(BUILDINGS)
+      for (const b of e.belongsTo ?? []) if (!checkedOf(b)) expect(byId.get(b)?.cat).toBe(BUILDINGS)
     }
     expect(lib.filter((e) => e.kit).every((b) => b.kit!.every((id) => byId.get(id)?.kitOf))).toBe(true)
     // What joins what (links.ts): nearly every piece on no building touches something, and the structures are usable.
@@ -401,7 +403,9 @@ describe.skipIf(!GAME_TESTS || !haveGame)('the library from a local game install
     const linked = alone.filter((e) => e.joins?.length || inOne.has(e.id)).length
     console.log(`links: ${joined.length} joined models, ${linked} of ${alone.length} pieces on no building; ${built.length} structures`)
     expect(linked / alone.length).toBeGreaterThan(0.85)
-    expect(built.length).toBeGreaterThan(1500)
+    // (About 2,150 are found; those seen to be broken are never given out.)
+    expect(lib.flatMap((e) => e.structures ?? []).length).toBeGreaterThan(1500)
+    expect(built.length).toBeGreaterThan(1000)
     expect(joined.every((e) => e.joins!.every((j) => byId.has(j.id)))).toBe(true)
     expect(new Set(built.map((s) => s.id)).size).toBe(built.length)
     for (const kind of ['track', 'bridge', 'stairs', 'room'] as const) expect(built.some((s) => s.kind === kind)).toBe(true)

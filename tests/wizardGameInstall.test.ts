@@ -2,6 +2,7 @@
 // behind `npm run test:game`: indexes the library the way the browser does, builds one map per setting from it, and
 // checks every model placed is a building, prop or fence, and that each building, cut out and turned the way the map
 // builder turns it, fits its plot. Nothing from the game is written into the repo.
+import { checkedOf } from '../src/lib/gameObjects/checked'
 import { describe, expect, it } from 'vitest'
 import { existsSync, openAsBlob } from 'node:fs'
 import { join } from 'node:path'
@@ -72,6 +73,13 @@ describe.skipIf(!GAME_TESTS || !haveGame)('game pieces from a local game install
         const id = identify(e)
         // A building, prop or fence; or the foot one of them stands on (a lamp's base, placed only under it).
         if (catalogEntry(e).structure.value === 'base') continue
+        // What was seen to be part of something (checked.ts) only comes with it: a bent meter on its foot, a wreck's wheel.
+        if (checkedOf(e.id)?.fit === 'needs' && id.role === 'piece') {
+          const near = game.filter((q) => q !== p && Math.hypot(q.at[0] - p.at[0], q.at[2] - p.at[2]) < 2 * (Math.max(...e.size) + 6)).map((q) => byId.get(q.game!.id)!)
+          const has = (a: GameObjectEntry, b: GameObjectEntry) => a.partOf === b.id || [...(a.assembly ?? []), ...(a.tops ?? []), ...(a.bases ?? [])].some((x) => x.id === b.id)
+          expect(near.some((q) => has(e, q) || has(q, e)), `${setting}: ${e.name} without its whole`).toBe(true)
+          continue
+        }
         expect(['building', 'prop', 'fence'], `${e.name} (${id.role})`).toContain(id.role)
         if (id.role !== 'building') continue
         expect(p.label).toBe('Game building')

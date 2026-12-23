@@ -1,7 +1,7 @@
 // Which models stand alone and which only join others (gameObjects/fit.ts), and an assembly's parts put where the
 // game has them (editor/assemblyActions.ts).
 import { beforeAll, describe, expect, it } from 'vitest'
-import { fitOf, NOT_ALONE, partnersOf, withNeeds, withoutStrays } from '../src/lib/gameObjects/fit'
+import { fitOf, NOT_ALONE, held, partnersOf, withNeeds, withoutStrays } from '../src/lib/gameObjects/fit'
 import { assembliesOf, assemblyParts, type Assembly } from '../src/editor/assemblyActions'
 import type { GameIdentity, GameRole } from '../src/lib/gameObjects/identity'
 import type { PlacementRule } from '../src/lib/gameObjects/cityModules'
@@ -42,10 +42,10 @@ describe('an assembly on the map', () => {
   // Loaded on first use; slow on a busy PC, and not what is timed here.
   beforeAll(async () => { await import('../src/lib/gameObjects/wizardModules') }, 60_000)
   const L = lib(entry('crate01', { size: [1, 1, 1] }), entry('crate02', { size: [1, 1, 1] }))
-  const a: Assembly = { id: 'st-1', what: 'structure', name: 'Set', kind: 'other', size: [4, 2], settings: [], parts: [{ id: 'crate01', at: [2, 0, 1], yaw: 0, layer: 'kit' }, { id: 'crate02', at: [-2, 3, 0], yaw: 90, layer: 'kit' }] }
+  const a: Assembly = { id: 'st-1', what: 'structure', name: 'Set', kind: 'other', size: [4, 2], settings: [], parts: [{ id: 'crate01', at: [2, 0, 1], yaw: 0, layer: 'kit' }, { id: 'crate02', at: [-2, 1, 0], yaw: 90, layer: 'kit' }] }
   it('puts each part where the game has it, X mirrored, two units a metre', async () => {
     const p = await assemblyParts(a, L, 10, 20, 5, 0, 0.5)
-    expect(p).toEqual([{ id: 'crate01', at: [6, 5, 22], rot: 0 }, { id: 'crate02', at: [14, 11, 20], rot: 90 }])
+    expect(p).toEqual([{ id: 'crate01', at: [6, 5, 22], rot: 0 }, { id: 'crate02', at: [14, 7, 20], rot: 90 }])
   })
   it('keeps the parts\' distances however it is turned, and on a map of another scale', async () => {
     const gap = (p: { at: number[] }[]) => Math.hypot(...p[0].at.map((v, i) => v - p[1].at[i]))
@@ -79,5 +79,19 @@ describe('a set cut out of the city', () => {
   const part = (id: string, x: number) => ({ id, at: [x, 0, 0] as [number, number, number], yaw: 0, layer: 'prop' as const })
   it('keeps a part beside what it belongs with, and leaves out one cut off from it', () => {
     expect(withoutStrays([part('trafficlight01', 0), part('pole01', 0.5), part('trafficlight01', 30)], L, rule).map((p) => p.at[0])).toEqual([0, 0.5])
+  })
+})
+
+describe('a part with nothing to hold it', () => {
+  const L = lib(entry('wall01', { size: [4, 0.3, 4] }), entry('walllamp01', { size: [0.3, 0.3, 0.3] }))
+  const at = (id: string, x: number, y: number, z = 0) => ({ id, at: [x, y, z] as [number, number, number], yaw: 0, layer: 'kit' as const, ext: (id === 'wall01' ? [4, 0.3] : [0.3, 0.3]) as [number, number] })
+  it('is left out, but not a lamp on a wall, nor one held by what the wall holds', () => {
+    const parts = [at('wall01', 0, 0), at('walllamp01', 0, 3, 0.3), at('walllamp01', 0, 3, 0.6), at('walllamp01', 0, 3, 6)]
+    expect(held(parts, L, () => on('wall')).map((p) => p.at[2])).toEqual([0, 0.3, 0.6])
+  })
+  it('stays when it stands on a street above the building\'s foundations', () => {
+    const street = [at('wall01', 0, 0), { ...at('walllamp01', 9, 3), layer: 'prop' as const }]
+    expect(held(street, L, () => on('ground'))).toHaveLength(2)
+    expect(held(street, L, () => on('ground', { onTop: true }))).toHaveLength(1)
   })
 })

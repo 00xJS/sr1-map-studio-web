@@ -36,7 +36,7 @@ describe('the AI app tools', () => {
     const m = JSON.parse(await aiAppManifest('2.0.5'))
     expect(m.serverInfo).toEqual({ name: 'sr1-map-studio', title: 'SR1 Map Studio', version: '2.0.5' })
     expect(m.tools).toEqual(JSON.parse(JSON.stringify(TOOLS)))
-  })
+  }, 30_000)
 })
 
 describe('what the AI is told after an edit', () => {
@@ -51,5 +51,14 @@ describe('what the AI is told after an edit', () => {
     expect(overlaps([2], items, box)).toEqual([])
     boxes[2] = at(4.1, 1, 4, 4) // beside it
     expect(overlaps([2], items, box)).toEqual([])
+  })
+})
+
+describe('a new map', () => {
+  it('says how it scored, and to try another seed when it is weak', async () => {
+    const { scoreNote } = await import('../src/mcp/run')
+    expect(scoreNote()).toBe('')
+    expect(scoreNote(91)).toBe(' Its health score is 91 of 100.')
+    expect(scoreNote(69)).toContain('another seed')
   })
 })

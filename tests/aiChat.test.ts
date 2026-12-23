@@ -1,3 +1,4 @@
+import { relevantGameObjects } from '../src/lib/aiChat'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   chatModels, listModels, resolveModelId, DEFAULT_MODEL, FREE_MODELS,
@@ -358,4 +359,12 @@ it('the setup store reads the same AI key the chat stores', async () => {
   const { KEY_STORE } = await import('../src/lib/aiChat')
   const setup = await import('../src/lib/setup')
   expect(setup.KEY_STORE).toBe(KEY_STORE)
+})
+
+describe('finding the game\'s objects', () => {
+  const e = (id: string, name: string, tex: string[] = []) => ({ id, name, tex, cat: 'Other', size: [1, 1, 1], seen: 5 })
+  it('looks for the word, not inside another word', () => {
+    const list = [e('lamp', 'streetlight01', ['street_me.tga']), e('oak', 'oaktree_a'), e('tree', 'Tree treebig')]
+    expect(relevantGameObjects(list, 'tree').map((x) => x.id)).toEqual(['tree', 'oak'])
+  })
 })

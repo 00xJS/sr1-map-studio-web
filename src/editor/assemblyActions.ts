@@ -5,7 +5,8 @@ import { command, currentProject, mapRun, stillCurrent, useEditor, type Edits, t
 import { loadIndex, useGameObjects } from '../lib/gameObjects/client'
 import { cityModules, groups, structures, type ModulePart } from '../lib/gameObjects/cityModules'
 import { identify } from '../lib/gameObjects/identity'
-import { partnersOf, withNeeds } from '../lib/gameObjects/fit'
+import { partnersOf, withNeeds, withoutStrays } from '../lib/gameObjects/fit'
+import { placementRule } from '../lib/gameObjects/placement'
 import { gameObjectItem, gameRefOf } from '../lib/gameObjects/place'
 import { useCityLabels, withCityLabels } from '../lib/gameObjects/labels'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
@@ -54,11 +55,11 @@ const ws = () => currentProject()?.settings.world_scale || 0.5
 export async function assemblyParts(a: Assembly, lib: ReadonlyMap<string, GameObjectEntry>, x: number, z: number, ground: number, rot: number, scale: number): Promise<{ id: string; at: Vec3; rot: number }[]> {
   const { gamePoint, settle } = await import('../lib/gameObjects/wizardModules')
   const { exactStandIn } = await import('../lib/gameObjects/wizardPieces')
-  const { placementRule } = await import('../lib/gameObjects/placement')
   // The wizard's own numbers are for maps at 0.5 metres a unit.
   const k = 1 / (scale * UNITS_PER_M)
   const FLOOR = 1
-  const usable = withNeeds(a.parts, lib, (e) => placementRule(e, lib)).filter((p) => { const e = lib.get(p.id); return e && identify(e).role !== 'skip' })
+  const rule = (e: GameObjectEntry) => placementRule(e, lib)
+  const usable = withoutStrays(withNeeds(a.parts, lib, rule), lib, rule).filter((p) => { const e = lib.get(p.id); return e && identify(e).role !== 'skip' })
   const spots = usable.map((p) => {
     const [dx, dz] = gamePoint(p.at[0], p.at[2], rot)
     return exactStandIn(lib.get(p.id)!, p.layer, [dx, FLOOR + p.at[1] * UNITS_PER_M, dz], rot + p.yaw, a.id, p.ext)

@@ -65,6 +65,7 @@ export function fitOf(e: GameObjectEntry, id: GameIdentity, rule: PlacementRule,
   if (id.role === 'piece') return joins.length
     ? out('connecting piece', 'Not complete alone. Place the assembly that has it, or join its partners to it with join_game_object.')
     : out('loose part', 'Part of something bigger, but the city does not show what it joins. Avoid placing it alone.')
+  if (rule.onTop) return out('stands alone', 'Complete, but it sits on something: put it on a table, counter, shelf or crate, not on the floor.')
   return out('stands alone', rule.attach === 'wall' ? 'Complete, but it hangs on a wall: put its back against one.'
     : rule.attach === 'hang' ? 'Complete, but it hangs from something above.'
       : rule.attach === 'roof' ? 'Complete; the city stands it on roofs.' : 'Complete by itself: stand it on open floor.')
@@ -126,6 +127,34 @@ export function withNeeds(parts: ModulePart[], lib: ReadonlyMap<string, GameObje
   return out
 }
 
+/** Higher than this (metres) above the lowest feet of its set, a part needs something to hold it; and how near that has to be. */
+const HELD_ABOVE = 1.5, HELD_BY = 0.35
+
+/**
+ * The parts that stand on the ground or touch something that does, straight or through others: a lamp whose wall or a
+ * window sheet whose building was not cut out with it hangs in the air, and is left out. What stands on the ground
+ * round a building (a hydrant on a pavement well above the building's foundations) is set down on the map's floor
+ * when it is placed (wizardModules.ts settle), however high it stood.
+ */
+export function held(parts: ModulePart[], lib: Library, rule: (e: GameObjectEntry) => PlacementRule): ModulePart[] {
+  const stands = (p: ModulePart) => { const r = p.layer === 'prop' || p.layer === 'ground' ? rule(lib.get(p.id)!) : null; return r?.attach === 'ground' && !r.onTop }
+  const boxes = parts.map((p) => {
+    const e = lib.get(p.id)
+    if (!e) return null
+    const [w, d] = p.ext ?? [e.size[0], e.size[1]], c = Math.abs(Math.cos((p.yaw * Math.PI) / 180)), s = Math.abs(Math.sin((p.yaw * Math.PI) / 180))
+    // (Without its own extents, which way its long side runs isn't known: the same both ways.)
+    const x = (p.ext ? w * c + d * s : Math.max(w, d)) / 2, z = (p.ext ? w * s + d * c : Math.max(w, d)) / 2
+    return [p.at[0] - x, p.at[1], p.at[2] - z, p.at[0] + x, p.at[1] + e.size[2], p.at[2] + z]
+  })
+  const low = Math.min(...boxes.map((b) => b?.[1] ?? Infinity)), ok = boxes.map((b, i) => !!b && (b[1] <= low + HELD_ABOVE || stands(parts[i])))
+  const touch = (a: number[], b: number[]) => [0, 1, 2].every((k) => a[k] <= b[k + 3] + HELD_BY && b[k] <= a[k + 3] + HELD_BY)
+  for (let more = true; more;) {
+    more = false
+    boxes.forEach((b, i) => { if (b && !ok[i] && boxes.some((q, j) => q && ok[j] && touch(b, q))) { ok[i] = true; more = true } })
+  }
+  return parts.filter((_, i) => ok[i])
+}
+
 /** Gap (metres) between two parts' footprints that still counts as standing together. */
 const TOGETHER = 1
 
@@ -145,7 +174,7 @@ export function withoutStrays(parts: ModulePart[], lib: Library, rule: (e: GameO
   const mates = new Map<string, Set<string>>()
   const of = (e: GameObjectEntry) => { let m = mates.get(e.id); if (!m) mates.set(e.id, m = matesOf(e, rule(e))); return m }
   const reach = (p: ModulePart, e: GameObjectEntry) => Math.hypot(...(p.ext ?? [e.size[0], e.size[1]])) / 2
-  return parts.filter((p) => {
+  return held(parts, lib, rule).filter((p) => {
     const e = lib.get(p.id)
     if (!e || p.layer === 'shell' || !NOT_ALONE.has(fitOf(e, identify(e), rule(e), lib).kind)) return true
     // What it needs comes with it when the map is built.

@@ -3,6 +3,7 @@
 // the rules against what is known about the game's models: posters and switches go on walls, ceiling lights hang,
 // chairs and benches stand on the floor, building kits stay on their buildings, lamp bases need their lamp and the
 // lamp its base. Nothing from the game is written into the repo.
+import { checkedOf } from '../src/lib/gameObjects/checked'
 import { describe, expect, it } from 'vitest'
 import { existsSync, openAsBlob } from 'node:fs'
 import { join } from 'node:path'
@@ -46,7 +47,7 @@ describe.skipIf(!GAME_TESTS || !haveGame)('placement rules from a local game ins
     }
     const onWall = (r: PlacementRule) => r.attach === 'wall' || r.attach === 'building'
     expect(share('Poster', 'prop', onWall)).toBeGreaterThanOrEqual(0.75)
-    expect(share('Light switch', 'piece', onWall)).toBeGreaterThanOrEqual(0.8)
+    expect(share('Power socket', 'prop', onWall)).toBeGreaterThanOrEqual(0.8)
     expect(share('Ceiling light', 'piece', (r) => r.attach === 'hang' || r.attach === 'building')).toBeGreaterThanOrEqual(0.85)
     expect(share('Chair', 'prop', (r) => r.attach === 'ground')).toBeGreaterThanOrEqual(0.95)
     expect(share('Bench', 'prop', (r) => r.attach === 'ground')).toBeGreaterThanOrEqual(0.95)
@@ -77,7 +78,7 @@ describe.skipIf(!GAME_TESTS || !haveGame)('placement rules from a local game ins
       expect(['ground', 'wall', 'roof', 'hang', 'building']).toContain(r.attach)
       if (r.facing) expect(SIDES).toContain(r.facing)
       for (const n of r.needs ?? []) expect(byId.has(n), e.name).toBe(true)
-      for (const b of r.onlyOn ?? []) expect(identify(byId.get(b)!).role, e.name).toBe('building')
+      for (const b of r.onlyOn ?? []) if (!checkedOf(b)) expect(identify(byId.get(b)!).role, e.name).toBe('building')
     }
   }, 900_000)
 })

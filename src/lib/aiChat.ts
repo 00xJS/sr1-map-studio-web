@@ -254,7 +254,11 @@ export function relevantGameObjects<T extends GameObjectLike>(entries: T[] | nul
     const other = ' ' + [...e.tex, e.cat].join(' ').toLowerCase() + ' '
     const tags = e.tags ?? []
     let score = 0
-    for (const w of words) score += names.includes(w) ? 4 : other.includes(w) ? 1.5 : 0
+    // The word itself best of all; then at either end of one ("oaktree", "treebase"), but not inside it ("street").
+    for (const w of words) {
+      const edge = new RegExp(`(^|[^a-z])${w}|${w}($|[^a-z])`)
+      score += names.includes(` ${w} `) ? 8 : edge.test(names) ? 4 : edge.test(other) ? 1.5 : 0
+    }
     for (const t of want) if (tags.includes(t)) score += 2
     if (score) scored.push([e, score + Math.min(1, Math.log10(1 + e.seen) / 4)])
   }

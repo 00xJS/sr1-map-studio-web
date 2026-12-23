@@ -16,7 +16,7 @@ import type { TextureDirectory } from './textures'
 import type { TextureChunk, TextureLibrary } from './textureUse'
 
 /** Bump when the index changes shape or rules: the next visit rebuilds it. */
-export const INDEX_VERSION = 19
+export const INDEX_VERSION = 20
 const INDEX_KEY = 'gameObjects:index'
 const CHUNK_PREFIX = 'gameObjects:chunk:'
 export const PACK_FILES: Record<string, string> = {
