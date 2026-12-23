@@ -132,6 +132,20 @@ describe('the mission creator', () => {
     await waitFor(() => expect(screen.getAllByText('The start is too close to something solid, or partly inside it. Move it a little.')).toHaveLength(2))
   })
 
+  it('gives the mission a marker in its own color, one undo step for one choice', async () => {
+    await open(proofMission())
+    fireEvent.click(screen.getByLabelText('A marker with my own color or logo'))
+    const color = screen.getByLabelText('Its color')
+    for (const value of ['#101010', '#808080', '#ff7800']) fireEvent.change(color, { target: { value } })
+    fireEvent.blur(color)
+    await waitFor(() => expect(saved().marker).toEqual({ color: '#ff7800' }))
+    expect(screen.getByText(/gang's emblem turns in your color/)).toBeTruthy()
+    click('Undo')
+    await waitFor(() => expect(saved().marker?.color).toBe('#20c0a0'))
+    click('Undo')
+    await waitFor(() => expect(saved().marker).toBeUndefined())
+  })
+
   it('keeps the local gang out of a fight until told otherwise', async () => {
     await open(proofMission())
     fireEvent.click(screen.getByText(/2\. Beat a group/).closest('button')!)

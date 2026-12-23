@@ -24,8 +24,8 @@ make testing maps faster and make them sound right.
 
 > **Status:** tried in the game on 2026-12-22 and 23 (Windows, Saints Reborn
 > 1.3): missions with every kind of step from marker to end, three missions at
-> once, failing, trying again and playing one again, and a custom map with its
-> automatic reload. Co-op hasn't been. If something goes wrong, turn on `debug`
+> once, failing, trying again and playing one again, markers with their own
+> color and logo, and a custom map with its automatic reload. Co-op hasn't been. If something goes wrong, turn on `debug`
 > (see Settings) and look at `mods/wml.log`.
 
 ## Install
@@ -54,6 +54,11 @@ The game has room for three new missions, in three slots. Each one is a
   changes to `mod.ini` go back to normal.
 - **Take one away:** delete its files from `missions`. To switch them all off,
   set `missions = false` in `mod.ini`.
+- **Markers of their own:** a mission can have its own color and logo. The mod
+  makes that marker from your game's own files when the game starts. The map has
+  one free icon, so with several like that the mission in the first slot gets
+  its icon, and the others show their gang's. If one can't be made, the mission
+  has its gang's marker and `mods/wml.log` says why.
 - **If one doesn't show up:** look in `mods/wml.log` for `Mission not added`,
   which says why. (`Mission added` is only there the first time you start the
   game after a change: the mod loader keeps its work for the next starts.)
