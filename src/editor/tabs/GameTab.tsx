@@ -356,7 +356,7 @@ function CtsSettings() {
         </select>
       </Field>
       <FileButton className="sm start" accept=".cts" onFiles={([f]) => act.setProjectFile('cts_template', f)}>Use a CTS from my game…</FileButton>
-      <span className="faint small">Marker positions are centred and grounded exactly like the built map. Facing still needs checking in game.</span>
+      <span className="faint small">Marker positions are centred and grounded exactly like the built map. They face in the game the way their arrows point.</span>
     </div>
   )
 }

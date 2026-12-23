@@ -4,7 +4,7 @@
 //   /work/f/<sha256>/<name>  user files (content addressed)
 //   /studio/<folder>/...     the user's local data pack (never uploaded)
 import { fromLegacy, pictureSlot } from './recipes'
-import { retailMarkerDefaults } from './retailModes'
+import { REGION_BOXES, retailMarkerDefaults } from './retailModes'
 import { prefs } from './prefs'
 
 export type Vec3 = [number, number, number]
@@ -356,8 +356,27 @@ export function referencedPaths(p: Project): string[] {
   return [...out]
 }
 
+/** A marker's yaw that faces the way an object's front does (turned 0, an object's front looks along +Z, a marker along −Z). */
+export const markerYaw = (turn: number) => { const y = (((180 - turn) % 360) + 360) % 360; return y > 180 ? y - 360 : y }
+
 /** A heading mirrored front to back (−Z for +Z), −180 to 180 degrees. */
 const facingAcross = (yaw: number) => { const y = +((((-(yaw || 0)) % 360) + 360) % 360 - 180).toFixed(2); return y === -180 ? 180 : y || 0 }
+
+/**
+ * A map opened from a finished map folder (mapFolder/open.ts), not one made here: most of its geometry is models read
+ * out of that map's own files. Models picked from the game library say so (game_object), prefabs, shapes and dummies
+ * have their own mark, and a piece of Stilwater cut out here (city/build.ts) has its safety floor or its own map name.
+ */
+function wasOpened(p: Project): boolean {
+  if (p.scene_items.some((i) => i.name === 'Safety floor') || /^stil\d{4}$/.test(p.settings.base_name)) return false
+  let opened = 0, made = 0
+  for (const i of p.scene_items) {
+    const own = p.files[i.path]?.origin === 'game' && !i.game_object && !i.prefab && !i.shape && !i.dummy
+    if (own) opened += i.triangles || 12
+    else made += i.triangles || 12
+  }
+  return opened > made
+}
 
 /** Upgrade older saves and fill fields added later. */
 export function normalizeProject(raw: any): Project {
@@ -370,12 +389,12 @@ export function normalizeProject(raw: any): Project {
   }
   // Until December 2026 opening a finished map read which way its markers face front to back, and exporting wrote it
   // back the same wrong way. Turned once here, they show the way they really face and export as they always did.
-  // (Only opened maps: their objects keep the name they had in the game's file.)
+  // (Rain blockers and indoor rooms are never read from a map, and were always written the way they are drawn.)
+  p.files ||= {}
   if (!p.facing) {
-    if (!p.settings.marker_game_coords && p.scene_items.some((i) => i.source_record)) for (const m of p.markers) m.yaw = facingAcross(m.yaw)
+    if (!p.settings.marker_game_coords && wasOpened(p)) for (const m of p.markers) if (!(m.type in REGION_BOXES)) m.yaw = facingAcross(m.yaw)
     p.facing = 1
   }
-  p.files ||= {}
   for (const ref of Object.values(p.files)) if (ref?.recipe) ref.recipe = fromLegacy(ref.recipe) as FileRef['recipe']
   return p
 }

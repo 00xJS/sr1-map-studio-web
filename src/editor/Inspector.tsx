@@ -16,7 +16,7 @@ import { catalogs } from '../lib/catalogs'
 import { MAX_TRIGGER_FIRES } from '../lib/levels'
 import { loadModel, textureUrl } from '../lib/assets'
 import { MARKER_HINTS, SIMPLE_MARKERS, markerLabel } from '../lib/labels'
-import { PIMP_EXIT, isCustomNative, isGlass, isProp, setMarkerType, type Light, type Marker, type SceneItem, type Vec3 } from '../lib/project'
+import { PIMP_EXIT, isCustomNative, isGlass, isProp, markerYaw, setMarkerType, type Light, type Marker, type SceneItem, type Vec3 } from '../lib/project'
 import { RETAIL_MARKER_TYPES } from '../lib/retailModes'
 import { ALL_PREFABS } from '../lib/prefabRegistry'
 import { prefabParams } from '../lib/prefabs'
@@ -619,7 +619,7 @@ function MarkerMore({ m, set }: { m: Marker; set: SetMarker }) {
           const { project: p, lastItem } = useEditor.getState()
           const sel = p!.scene_items[lastItem]
           if (!sel) { toastError(new Error('Select an object first, then this marker.')); return }
-          set('Marker from object', (d) => { d.position = [...sel.position] as Vec3; d.yaw = sel.rotation[1] })
+          set('Marker from object', (d) => { d.position = [...sel.position] as Vec3; d.yaw = markerYaw(sel.rotation[1]) })
         }} title="Copies the position and heading of the object you selected last">Move to the last object</button>
         <button className="sm" onClick={() => run(async () => {
           const p = useEditor.getState().project!

@@ -6,6 +6,7 @@ import { getViewer } from './Viewport'
 import { toggleOverlay } from './overlays'
 import { MAX_VERSIONS, deleteVersion, listVersions, saveVersion, type MapVersion } from '../lib/versions'
 import { mainKey } from '../lib/keys'
+import { normalizeProject } from '../lib/project'
 
 function Thumb({ blob }: { blob?: Blob }) {
   const [url, setUrl] = useState<string>()
@@ -21,7 +22,8 @@ function Thumb({ blob }: { blob?: Blob }) {
 export function restoreVersion(v: MapVersion) {
   const st = useEditor.getState()
   st.update(`Restore version “${v.label}”`, (d) => {
-    const p = structuredClone(v.project)
+    // (Upgraded like a map being opened: a version can be older than the map around it.)
+    const p = normalizeProject(structuredClone(v.project))
     d.name = p.name; d.description = p.description; d.settings = p.settings
     d.scene_items = p.scene_items; d.asset_library = p.asset_library; d.markers = p.markers; d.lights = p.lights
     d.files = p.files
