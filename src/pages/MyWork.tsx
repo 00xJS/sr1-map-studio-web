@@ -3,7 +3,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { create } from 'zustand'
-import { db, type ProjectRecord } from '../lib/db'
+import { db, isFull, type ProjectRecord } from '../lib/db'
 import { downloadBlob } from '../lib/exporter'
 import { deleteForGood, deleteNow, freeName, listBin, missionCards, moveToBin, putBack, readFolders, setFolder, sweepBin, thingId, type BinItem, type Folders, type MissionCard, type WorkKind } from '../lib/myWork'
 import { normalizeProject, uid } from '../lib/project'
@@ -65,7 +65,7 @@ async function remove(kind: WorkKind, t: { id: string; name: string; cloud?: unk
     if (key) toast(`“${t.name}” is in Recently deleted for 30 days.${t.cloud ? ' Its copy in your cloud stays.' : ''}`, 'info', 8000, { label: 'Put back', run: () => void putBack(key).then(workChanged, toastError) })
   } catch (e) {
     // No room even to move it: the player may be deleting to make some.
-    if (!(e instanceof DOMException && e.name === 'QuotaExceededError')) throw e
+    if (isFull(e) !== true) throw e
     if (!(await confirmDialog('Delete it for good?', `The browser's storage is full, so there is no room to keep “${t.name}” in Recently deleted. This can't be undone.`, { confirm: 'Delete for good', danger: true }))) return
     await deleteNow(kind, t.id)
   }

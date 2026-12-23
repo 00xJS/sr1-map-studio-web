@@ -2,7 +2,7 @@
 // or another tab saved this map since it was opened here (choose which one to keep; the other goes to Saved versions,
 // so neither choice loses work), or moved it to Recently deleted (put it back to go on).
 import { saveNow, saveOver, unsavedHere, useEditor } from './store'
-import { db } from '../lib/db'
+import { db, STORAGE_FULL } from '../lib/db'
 import { normalizeProject } from '../lib/project'
 import { putBackById } from '../lib/myWork'
 import { saveVersion } from '../lib/versions'
@@ -60,7 +60,7 @@ export function SaveNotice() {
   return (
     <div className="save-notice" role="alert">
       {problem === 'failed' ? <>
-        <span className="grow"><b>Your changes aren't being saved.</b> This browser's storage may be full: delete maps you don't need for good (in Recently deleted on My work), or download a backup before you close this tab.</span>
+        <span className="grow"><b>Your changes aren't being saved.</b> {STORAGE_FULL}</span>
         <button className="sm" disabled={busy} onClick={() => run(async () => { if (await saveNow()) toast('Saved in this browser', 'ok', 1800) })}>Try again</button>
         <button className="sm primary" disabled={busy} onClick={() => run(backup)}>Download a backup</button>
       </> : problem === 'deleted' ? <>

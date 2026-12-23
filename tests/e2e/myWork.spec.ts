@@ -2,7 +2,7 @@
 // away and put back, and a backup of everything made in one browser and loaded in an empty one. Needs the dev server
 // (it runs the old code from tests/fixtures/before-my-work). In Edge (E2E_CHANNEL=msedge) Playwright ends any run with
 // a download in it with "TargetClosedError" after the tests passed: that is the pair of them, not the site.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
 
 const watch = (page: Page) => {
   const errors: string[] = []
@@ -112,3 +112,74 @@ for (const [size, viewport] of [['computer', { width: 1280, height: 900 }], ['ph
     await second.close()
   })
 }
+
+const empty = async (browser: Browser, viewport = { width: 1280, height: 900 }) => { const c = await browser.newContext({ viewport }), page = await c.newPage(); return { c, page, errors: watch(page) } }
+
+test('a full browser adds no map without its files, and says so', async ({ browser }, info) => {
+  // A backup of one map with a file of 3 MB, made in one browser and loaded in another with room for 1.
+  const one = await empty(browser)
+  await one.page.goto('/')
+  const backup = await one.page.evaluate(async () => {
+    const src = '/src/lib/'
+    const { db, sha256 } = await import(/* @vite-ignore */ src + 'db.ts'), { makeBackup } = await import(/* @vite-ignore */ src + 'backup.ts'), { newProject } = await import(/* @vite-ignore */ src + 'project.ts')
+    const bytes = new Uint8Array(3e6)
+    for (let i = 0; i < bytes.length; i += 65536) crypto.getRandomValues(bytes.subarray(i, i + 65536))
+    const big = new Blob([bytes], { type: 'image/png' }), hash = await sha256(big), p = newProject('Dock yard')
+    await db.putBlob(hash, big)
+    p.files[`/files/${hash}.png`] = { hash, size: big.size, name: 'sky.png', type: 'image/png', origin: 'user' }
+    p.settings.sky_texture = `/files/${hash}.png`
+    await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
+    const file: Blob = (await makeBackup()).file
+    return new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(file) })
+  })
+  await one.c.close()
+
+  const { c, page, errors } = await empty(browser)
+  await page.goto('/')
+  const cdp = await c.newCDPSession(page), origin = new URL(page.url()).origin
+  const load = async () => {
+    await page.locator('.work').getByRole('button', { name: 'Open or import…' }).click()
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Backup or project file…' }).click()
+    await (await chooser).setFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: Buffer.from(backup, 'base64') })
+  }
+  // (Set before anything big is written: the browser goes on using room it has already given.)
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1e6 })
+  await load()
+  await expect(page.getByText(/The browser's storage is full\. 0 of the 1 maps and missions in the backup were added/)).toBeVisible()
+  await page.screenshot({ path: info.outputPath('full.png') })
+  await expect(cards(page)).toHaveCount(0)
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin })
+  await load()
+  await expect(page.getByText('Added 1 map.')).toBeVisible()
+  expect(errors).toEqual([])
+  await c.close()
+})
+
+test('a mission deleted in another tab keeps what was changed here', async ({ browser }, info) => {
+  const { c, page, errors } = await empty(browser)
+  const shot = (p: Page, name: string) => p.screenshot({ path: info.outputPath(name + '.png') })
+  await page.goto('/missions')
+  await page.getByRole('button', { name: '+ New mission' }).click()
+  await expect(page.getByLabel('Mission name')).toBeVisible()
+  const other = await c.newPage()
+  await other.goto('/missions')
+  await other.locator('.work .map-card').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('This mission is in Recently deleted.')).toBeVisible()
+  await page.getByLabel('Mission name').fill('Changed here')
+  await page.waitForTimeout(800)
+  await shot(page, 'deleted')
+  await page.setViewportSize({ width: 375, height: 812 })
+  await shot(page, 'deleted-phone')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  await page.getByRole('button', { name: 'Put it back' }).click()
+  await expect(page.getByText('The mission is back on My work, and saved.')).toBeVisible()
+  await expect(page.getByText('This mission is in Recently deleted.')).toHaveCount(0)
+  await other.reload()
+  await expect(cards(other)).toHaveText(['Changed here'])
+  await other.getByRole('button', { name: 'Back up everything…' }).click()
+  await expect(other.getByRole('button', { name: 'Make the backup' })).toBeVisible()
+  await shot(other, 'backup-window')
+  expect(errors).toEqual([])
+  await c.close()
+})

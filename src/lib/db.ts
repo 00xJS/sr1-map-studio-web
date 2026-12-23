@@ -57,6 +57,14 @@ async function store(name: string, mode: IDBTransactionMode = 'readonly') {
 
 export type StoreName = 'projects' | 'blobs' | 'datapack' | 'meta'
 
+/** The browser dropped a write without saying why (one that says so gives its own error, QuotaExceededError when it is full). */
+class NotKept extends Error { constructor() { super('The browser did not keep the change. Its storage may be full.') } }
+/** Whether something wasn't kept because the browser is full: 'maybe' when it dropped it without saying why. */
+export const isFull = (e: unknown): boolean | 'maybe' => (e instanceof NotKept ? 'maybe' : e instanceof DOMException && e.name === 'QuotaExceededError')
+
+/** What the player is told when the browser keeps nothing more. (Not "delete maps": their models and textures stay, as other maps may use the same ones, so it frees next to nothing.) */
+export const STORAGE_FULL = "This browser's storage may be full. Free some space on this device and try again, or download a backup before you close this tab."
+
 /**
  * Reads and writes in one go: everything `f` does is kept, or (when it throws, or the browser refuses) nothing is.
  * `f` may wait only for the stores it is handed.
@@ -66,14 +74,17 @@ export async function change<T>(names: StoreName[], f: (at: (name: StoreName) =>
   // Full storage may only show when the write is committed, after the puts themselves went well.
   const kept = new Promise<void>((resolve, reject) => {
     t.oncomplete = () => resolve()
-    t.onabort = () => reject(t.error ?? new Error('The browser did not keep the change.'))
+    t.onabort = () => reject(t.error ?? new NotKept())
   })
   kept.catch(() => {})
   let out: T
-  try { out = await f((n) => t.objectStore(n)) } catch (e) { try { t.abort() } catch { /* it already ended */ } throw e }
+  try { out = await f((n) => t.objectStore(n)) } catch (e) { try { t.abort() } catch { /* it already ended */ } throw t.error ?? e }
   await kept
   return out
 }
+
+/** One write, done once the browser has kept it: a full one takes the put and then drops it. */
+const write = (name: StoreName, f: (s: IDBObjectStore) => IDBRequest) => change([name], async (at) => { await wrap(f(at(name))) })
 
 // ---------------- Recently deleted: where it is kept (lib/myWork.ts does the rest) ----------------
 // In the 'meta' store under 'bin:<kind>:<id>:<when>', so the database keeps its version: a tab still running the site
@@ -97,7 +108,7 @@ export const db = {
     return wrap((await store('projects')).get(id))
   },
   async putProject(rec: ProjectRecord) {
-    await wrap((await store('projects', 'readwrite')).put(rec))
+    await write('projects', (s) => s.put(rec))
   },
   /**
    * Saves a map the editor has open, unless its record on disk is no longer the one saved at `expected` (another tab
@@ -120,7 +131,7 @@ export const db = {
     // Full storage may only show when the write is committed, after the put itself went well.
     const kept = new Promise<void>((resolve, reject) => {
       s.transaction.oncomplete = () => resolve()
-      s.transaction.onabort = () => reject(s.transaction.error ?? new Error('The browser did not keep the map.'))
+      s.transaction.onabort = () => reject(s.transaction.error ?? new NotKept())
     })
     await Promise.all([wrap(s.put(make(now))), kept])
     return true
@@ -145,8 +156,10 @@ export const db = {
   },
   /** Deletes a map for good, past Recently deleted (a player's Delete goes through lib/myWork.ts). */
   async deleteProject(id: string) {
-    await wrap((await store('projects', 'readwrite')).delete(id))
-    await wrap((await store('meta', 'readwrite')).delete('versions:' + id)) // saved versions (lib/versions.ts)
+    await change(['projects', 'meta'], async (at) => {
+      await wrap(at('projects').delete(id))
+      await wrap(at('meta').delete('versions:' + id)) // saved versions (lib/versions.ts)
+    })
   },
   async getBlob(hash: string): Promise<Blob | undefined> {
     const r: BlobRecord | undefined = await wrap((await store('blobs')).get(hash))
@@ -156,10 +169,10 @@ export const db = {
     return (await wrap((await store('blobs')).getKey(hash))) !== undefined
   },
   async putBlob(hash: string, blob: Blob) {
-    await wrap((await store('blobs', 'readwrite')).put({ hash, blob, size: blob.size } satisfies BlobRecord))
+    await write('blobs', (s) => s.put({ hash, blob, size: blob.size } satisfies BlobRecord))
   },
   async deleteBlob(hash: string) {
-    await wrap((await store('blobs', 'readwrite')).delete(hash))
+    await write('blobs', (s) => s.delete(hash))
   },
   async getDataPackFile(path: string): Promise<DataPackRecord | undefined> {
     return wrap((await store('datapack')).get(path))
@@ -168,17 +181,16 @@ export const db = {
     return (await wrap((await store('datapack')).getAllKeys())) as string[]
   },
   async putDataPackFiles(files: DataPackRecord[]) {
-    const s = await store('datapack', 'readwrite')
-    await Promise.all(files.map((f) => wrap(s.put(f))))
+    await change(['datapack'], (at) => Promise.all(files.map((f) => wrap(at('datapack').put(f)))))
   },
   async clearDataPack() {
-    await wrap((await store('datapack', 'readwrite')).clear())
+    await write('datapack', (s) => s.clear())
   },
   async getMeta<T>(key: string): Promise<T | undefined> {
     return wrap((await store('meta')).get(key))
   },
   async setMeta(key: string, value: unknown) {
-    await wrap((await store('meta', 'readwrite')).put(value, key))
+    await write('meta', (s) => s.put(value, key))
   },
   /** Changes what is kept under a key, read and written in one go. `binned`: whether `of` is in Recently deleted. */
   async updateMeta<T>(key: string, f: (now: T | undefined, binned: boolean) => T, of?: { kind: WorkKind; id: string }) {
