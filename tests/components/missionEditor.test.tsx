@@ -120,6 +120,18 @@ describe('the mission creator', () => {
     await waitFor(() => expect(screen.queryByText(/closed building/)).toBeNull())
   })
 
+  it('shows what it found even when the mission changed while it was looking', async () => {
+    let answer = (_: string) => {}
+    s.room.mockImplementation(() => new Promise((r) => { answer = r }))
+    const m = newMission('Slow')
+    m.start = { x: 1, y: -4, z: 1, yaw: 0 }
+    await open(m)
+    await waitFor(() => expect(s.room).toHaveBeenCalledTimes(1))
+    fireEvent.change(screen.getByLabelText('Mission name'), { target: { value: 'Slower' } })
+    answer('wall')
+    await waitFor(() => expect(screen.getAllByText('The start is too close to something solid, or partly inside it. Move it a little.')).toHaveLength(2))
+  })
+
   it('keeps the local gang out of a fight until told otherwise', async () => {
     await open(proofMission())
     fireEvent.click(screen.getByText(/2\. Beat a group/).closest('button')!)

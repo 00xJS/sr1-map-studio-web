@@ -4,7 +4,7 @@
 // A surface has one side. A building nobody can enter is made of outsides only, so from within it every wall shows
 // its back; a real interior shows its own walls. That tells the two apart where a floor and a roof can't, and needs no
 // way through doors and lifts. Of 975 places the game's own missions use, two are taken for a shell by it, both
-// indoors, and four stand this close to something, all at counters and in a lift (tests/missionGame.test.ts).
+// under a roof, and four stand this close to something, at counters and in a lift (tests/missionGame.test.ts).
 import { forEachTriangle } from '../city/city'
 import type { Chunk } from '../gameObjects/chunk'
 

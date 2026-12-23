@@ -166,6 +166,7 @@ export default function MissionEditor() {
       await connectCity(false, map)
       const r = await workerCityRoom(a, chunksIn(map.summaries, { x0: a.x - SIGHT, z0: a.z - SIGHT, x1: a.x + SIGHT, z1: a.z + SIGHT }))
       roomsRead.current.set(k, r)
+      setRooms(new Map(roomsRead.current))
       return r
     } catch { return null }
   }, [map])
@@ -175,7 +176,7 @@ export default function MissionEditor() {
     let gone = false
     const t = setTimeout(async () => {
       const todo = m && !before.current ? pinsOf(m).flatMap((p) => { const a = roomAsk(p); return a && !roomsRead.current.has(roomKey(a)) ? [a] : [] }) : []
-      for (const a of todo) { if (gone || !(await readRoom(a))) break; if (!gone) setRooms(new Map(roomsRead.current)) }
+      for (const a of todo) if (gone || !(await readRoom(a))) break
     }, 300)
     return () => { gone = true; clearTimeout(t) }
   }, [m, readRoom, connected])
