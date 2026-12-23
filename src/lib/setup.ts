@@ -54,7 +54,7 @@ if (typeof window !== 'undefined') {
 
 /** What each thing unlocks, for the Connect page's rows and the prompts. */
 export const UNLOCKS: Record<SetupItem, { label: string; unlocks: string }> = {
-  datapack: { label: 'Data pack', unlocks: 'Putting maps in your game: Install in game and Download. Building and walking maps works without it.' },
+  datapack: { label: 'Data pack', unlocks: "Putting maps in your game: Install in game and Download. It comes from Kewizzle's original SR1 Map Studio. Building and walking maps works without it." },
   gameFolder: { label: 'Game folder', unlocks: "Your own character when you walk a map, the game's sky and sounds, and reading your game library." },
   library: { label: 'Game library', unlocks: 'Game pieces: maps built from the real buildings and props in your game, and cutting a piece of Stilwater.' },
   mapsFolder: { label: 'Maps folder', unlocks: 'Install in game writes the map straight into SaintsReborn/dist/maps (Chrome and Edge). Without it, you download a zip.' },

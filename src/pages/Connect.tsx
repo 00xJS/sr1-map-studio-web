@@ -8,7 +8,7 @@ import { db, requestPersistence } from '../lib/db'
 import { py } from '../lib/py'
 import { fmtBytes } from '../lib/files'
 import { reloadPropLibrary } from '../lib/propLibrary'
-import { FileButton, confirmDialog, infoDialog, useBusy } from '../ui'
+import { FileButton, Kewizzle, confirmDialog, infoDialog, useBusy } from '../ui'
 import { UNLOCKS, refreshSetup, useSetup, type SetupItem } from '../lib/setup'
 import { folderPickerSupported, forgetGameFolder, pickGameFolder } from '../lib/sr1char/folder'
 import { forgetMapsFolder, installSupported, mapsFolder } from '../lib/install'
@@ -75,8 +75,23 @@ export default function Connect() {
         <p className="muted">Map Studio {PORTABLE ? 'runs on your PC and comes with' : 'works in your browser and hosts'} no game files. Connect what you have on this device to put maps in your game and to build with real game pieces. Everything stays {KEPT_IN}; nothing is uploaded.</p>
       </div>
 
+      {s.loaded && !status?.ready && (
+        <div className="callout">
+          <div className="col small">
+            <b>What you need to put a map in your game</b>
+            <ol style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 4 }}>
+              <li><b>Saints Reborn</b> on a Windows PC. Maps go in its <code>dist\maps</code> folder.</li>
+              <li><b>Kewizzle's original SR1 Map Studio</b>, version 1.13 or 1.15. You don't have to install or open it: Map Studio takes a few files from it, once. That's the data pack below.</li>
+              {!PORTABLE && <li><b>Chrome or Edge</b>, if you want maps installed for you. Other browsers download a zip to unpack.</li>}
+            </ol>
+            <span>Building, walking and saving maps works without any of this.</span>
+          </div>
+        </div>
+      )}
+
       <Row id="datapack" ok={s.loaded ? !!status?.ready : null} status={!s.loaded ? 'Checking…' : status?.ready ? 'Loaded' : 'Not loaded'}>
-        <p className="small muted">The exporter builds every map from reference files that come from Saints Row: the Beaver Creek map template, the breakable-glass and prop prefabs, sky presets, the surface template and spawn-table templates. Load them once from your own copy of the <b>SR1 Map Studio</b> package (v1.13, or v1.15, which adds the stock object library): the package zip or its extracted folder. They're checked against the package's published SHA-256 list.</p>
+        <p className="small muted">The files every map is built from, such as an empty map, glass and skies. Choose the zip of Kewizzle's original <b>SR1 Map Studio</b> (1.13 or 1.15; 1.15 also has more objects), or the folder you unpacked it to. Map Studio takes what it needs and checks that each file is the right one.{PORTABLE && ' If it finds that zip or folder on this PC when it starts, it does this for you.'}</p>
+        {s.loaded && !status?.ready && <p className="small muted"><b>Don't have it?</b> It contains Saints Row files, so Map Studio can't include it or offer it as a download. It was made by <Kewizzle />: their channel is the place to look or ask.</p>}
         <div className="row wrap">
           <FileButton className="primary sm" accept=".zip" disabled={busy} onFiles={([f]) => load(() => importDataPackZip(f, setProgress))}>Choose zip…</FileButton>
           <FileButton className="sm" directory disabled={busy} onFiles={(f) => load(() => importDataPackFiles(f, setProgress))}>Choose folder…</FileButton>
@@ -86,7 +101,7 @@ export default function Connect() {
           <div className={'callout ' + (report.mismatched.length ? 'warn' : 'ok')}>
             <div className="col">
               <span>Loaded {report.added.length} files.</span>
-              {report.mismatched.length > 0 && <span className="small">{report.mismatched.length} files didn't match the package's published list and were skipped: {report.mismatched.join(', ')}</span>}
+              {report.mismatched.length > 0 && <span className="small">{report.mismatched.length} files weren't the original files and were skipped: {report.mismatched.join(', ')}</span>}
             </div>
           </div>
         )}

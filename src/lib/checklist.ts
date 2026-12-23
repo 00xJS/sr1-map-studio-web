@@ -50,7 +50,7 @@ export function mapChecklist(p: Project, dataPack: boolean | null): CheckItem[] 
   const modes = p.settings.modes
   const add = (c: CheckItem) => items.push(c)
 
-  if (dataPack === false) add({ id: 'pack', state: 'needed', text: 'One-time setup: load your data pack so maps can be built', fix: { kind: 'setup' }, action: 'Set up' })
+  if (dataPack === false) add({ id: 'pack', state: 'needed', text: "One-time setup: load the data pack, from Kewizzle's original SR1 Map Studio, so this map can go in your game", fix: { kind: 'setup' }, action: 'Set up' })
 
   add(p.scene_items.length
     ? { id: 'ground', state: 'done', text: 'Ground to stand on' }
