@@ -7,13 +7,13 @@ import { openDb } from '../db'
 import { gamePack } from '../gameFiles'
 import { cityModules, groups } from './cityModules'
 import { markCorrections } from './labels'
-import { mergeCandidates, type Candidate, type GameObjectEntry, type MapSummary } from './indexer'
-import type { CityCut, CityMap, CityTile, ObjectResult, PackSource, Reply, Request } from './worker'
+import type { Candidate, GameObjectEntry, MapSummary } from './indexer'
+import type { ChunkJob, ChunkRead, CityCut, CityMap, CityTile, ObjectResult, PackSource, Reply, Request } from './worker'
 import type { Hole, Rect } from '../city/city'
 import type { Floor } from '../mission/floors'
 import type { Room, RoomAsk } from '../mission/room'
 import type { TextureDirectory } from './textures'
-import { textureUses, type TextureChunk, type TextureLibrary } from './textureUse'
+import type { TextureChunk, TextureLibrary } from './textureUse'
 
 /** Bump when the index changes shape or rules: the next visit rebuilds it. */
 export const INDEX_VERSION = 19
@@ -52,33 +52,43 @@ export class NeedGameFolder extends Error {
 
 // ---------------- the worker ----------------
 
-let worker: Worker | null = null
-let nextId = 1
-const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; onChunk?: (m: Extract<Reply, { type: 'chunk' }>) => void; onProgress?: (done: number, total: number) => void }>()
-
-function getWorker(): Worker {
-  if (worker) return worker
-  worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
-  worker.onmessage = (e: MessageEvent<Reply>) => {
-    const m = e.data
-    const p = pending.get(m.id)
-    if (!p) return
-    if ('type' in m) { if (m.type === 'chunk') p.onChunk?.(m); else p.onProgress?.(m.done, m.total); return }
-    pending.delete(m.id)
-    if (m.ok) p.resolve(m.value)
-    else p.reject(new Error(m.error))
-  }
-  return worker
-}
-
 type Body = Request extends infer R ? (R extends Request ? Omit<R, 'id'> : never) : never
-function call<T>(msg: Body, onChunk?: (m: Extract<Reply, { type: 'chunk' }>) => void, onProgress?: (done: number, total: number) => void): Promise<T> {
-  const id = nextId++
-  return new Promise<T>((resolve, reject) => {
-    pending.set(id, { resolve, reject, onChunk, onProgress })
-    getWorker().postMessage({ ...msg, id })
-  })
+interface Line { call<T>(msg: Body, onProgress?: (done: number, total: number) => void): Promise<T>; end(): void }
+
+/** A worker of worker.ts's kind, started when it is first asked something. */
+function line(): Line {
+  let worker: Worker | null = null, nextId = 1
+  const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; onProgress?: (done: number, total: number) => void }>()
+  const start = () => {
+    const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+    w.onmessage = (e: MessageEvent<Reply>) => {
+      const m = e.data
+      const p = pending.get(m.id)
+      if (!p) return
+      if ('type' in m) { p.onProgress?.(m.done, m.total); return }
+      pending.delete(m.id)
+      if (m.ok) p.resolve(m.value)
+      else p.reject(new Error(m.error))
+    }
+    // It stopped altogether (out of memory, or it never loaded): what was asked won't be answered.
+    w.onerror = (e) => { const all = [...pending.values()]; pending.clear(); all.forEach((p) => p.reject(new Error(e.message || 'Reading the game stopped.'))) }
+    return w
+  }
+  return {
+    call: (msg, onProgress) => new Promise((resolve, reject) => {
+      const id = nextId++
+      pending.set(id, { resolve, reject, onProgress })
+      ;(worker ??= start()).postMessage({ ...msg, id })
+    }),
+    end() { worker?.terminate(); worker = null },
+  }
 }
+
+/** The one that stays: pictures, placing and the city. */
+const { call } = line()
+
+/** How many chunks are read at once: half the PC's threads, fewer when it is short of memory. */
+export const readersFor = (threads: number, memoryGB: number) => Math.max(1, Math.min(6, Math.floor(threads / 2), memoryGB < 8 ? 2 : 6))
 
 // ---------------- the player's packfiles ----------------
 
@@ -87,10 +97,12 @@ let devSources: Record<string, PackSource> | null = null
 export function setDevPackfiles(sources: Record<string, PackSource>) { devSources = sources; connected = null; useGameObjects.setState({ connected: false }) }
 
 let connected: Promise<string> | null = null
+/** What connect() opened, for the index's own workers. */
+let sources: Record<string, PackSource> = {}
 
 /** The packfiles' identity: names, sizes and dates, so a changed install rebuilds the index. */
 const signature = (packs: Record<string, PackSource>) => Object.entries(packs).sort(([a], [b]) => a.localeCompare(b))
-  .map(([n, f]) => `${n}:${f instanceof File ? f.size + ':' + f.lastModified : f.size}`).join('|')
+  .map(([n, f]) => `${n}:${'lastModified' in f ? f.size + ':' + f.lastModified : f.size}`).join('|')
 
 /**
  * Opens the library's packfiles in the worker (once per tab). `ask` lets the browser ask for the game folder
@@ -104,6 +116,7 @@ export function connect(ask: boolean): Promise<string> {
     else for (const [k, file] of Object.entries(PACK_FILES)) { const f = await gamePack(file, ask && !Object.keys(packs).length); if (f) packs[k] = f }
     if (!NEEDED.every((k) => packs[k])) throw new NeedGameFolder()
     await call({ type: 'open', packs })
+    sources = packs
     if (texDir) await call({ type: 'texdir', dir: texDir })
     useGameObjects.setState({ connected: true })
     return signature(packs)
@@ -135,6 +148,38 @@ export async function loadIndex(): Promise<GameObjectEntry[] | null> {
   } catch { /* storage blocked: build it in memory */ }
   useGameObjects.setState({ status: 'idle' })
   return null
+}
+
+/**
+ * Reads every chunk not `kept` from before, several at once, and puts the library together; `onRead` gets each new one.
+ * The biggest go first, so no worker is left with a long one at the end.
+ */
+async function readLibrary(kept: Map<string, Candidate[]>, pictures: Map<string, TextureChunk>, onProgress: (done: number, total: number) => void, onRead: (key: string, r: ChunkRead) => void) {
+  const jobs = await call<ChunkJob[]>({ type: 'jobs' }), keyOf = (j: ChunkJob) => j.pack + '/' + j.chunk
+  const todo = jobs.filter((j) => !kept.has(keyOf(j))).sort((a, b) => b.size - a.size)
+  const failed: string[] = []
+  let done = jobs.length - todo.length
+  onProgress(done, jobs.length)
+  const merger = line()
+  const readers = Array.from({ length: Math.min(todo.length, readersFor(navigator.hardwareConcurrency || 4, (navigator as { deviceMemory?: number }).deviceMemory ?? 8)) }, line)
+  try {
+    for (const j of jobs) { const c = kept.get(keyOf(j)); if (c) await merger.call({ type: 'give', key: keyOf(j), candidates: c, textures: pictures.get(keyOf(j)) }) }
+    const dir = call<TextureDirectory>({ type: 'directory' })
+    dir.catch(() => {})
+    await Promise.all(readers.map(async (r) => {
+      await r.call({ type: 'open', packs: sources })
+      for (let j = todo.shift(); j; j = todo.shift()) {
+        const read = await r.call<ChunkRead>({ type: 'chunk', pack: j.pack, chunk: j.chunk })
+        if (read.error) failed.push(read.error)
+        else onRead(keyOf(j), read)
+        await merger.call({ type: 'give', key: keyOf(j), candidates: read.candidates, textures: read.textures })
+        onProgress(++done, jobs.length)
+      }
+      r.end()
+    }))
+    const { entries, textures } = await merger.call<{ entries: GameObjectEntry[]; textures: TextureLibrary }>({ type: 'merge', order: jobs.map(keyOf) })
+    return { entries, textures, failed: failed.sort(), total: jobs.length, dir: await dir }
+  } finally { merger.end(); readers.forEach((r) => r.end()) }
 }
 
 let building: Promise<GameObjectEntry[]> | null = null
@@ -170,20 +215,14 @@ export function buildIndex(ask: boolean, force = false): Promise<GameObjectEntry
           }
         })
       } catch { /* storage blocked */ }
-      const found = new Map(kept)
-      const result = await call<{ total: number; failed: string[]; texDir: TextureDirectory }>({ type: 'index', skip: [...kept.keys()] }, (m) => {
-        found.set(m.key, m.candidates)
-        if (m.textures) pictures.set(m.key, m.textures)
-        if (m.summary) summaries.set(m.key, m.summary)
-        useGameObjects.setState({ progress: { done: m.done, total: m.total } })
-        void meta('readwrite').then((s) => s.put({ sig, version: INDEX_VERSION, candidates: m.candidates, textures: m.textures, summary: m.summary }, CHUNK_PREFIX + m.key)).catch(() => {})
+      const { entries, textures, failed, total, dir } = await readLibrary(kept, pictures, (done, all) => useGameObjects.setState({ progress: { done, total: all } }), (key, r) => {
+        if (r.summary) summaries.set(key, r.summary)
+        void meta('readwrite').then((s) => s.put({ sig, version: INDEX_VERSION, candidates: r.candidates, textures: r.textures, summary: r.summary }, CHUNK_PREFIX + key)).catch(() => {})
       })
-      const entries = mergeCandidates([...found.values()].flat())
-      // (After the merge: identify() remembers its answer, and only the merge knows which building a piece is for.)
-      const textures = textureUses(pictures.values(), entries)
-      texDir = result.texDir
+      texDir = dir
+      await call({ type: 'texdir', dir })
       const maps = [...summaries.values()].sort((a, b) => a.chunk.localeCompare(b.chunk))
-      const rec: StoredIndex = { version: INDEX_VERSION, sig, entries, textures, texDir, builtAt: new Date().toISOString(), ms: Math.round(performance.now() - t0), chunks: result.total, failed: result.failed, maps }
+      const rec: StoredIndex = { version: INDEX_VERSION, sig, entries, textures, texDir, builtAt: new Date().toISOString(), ms: Math.round(performance.now() - t0), chunks: total, failed, maps }
       try {
         const store = await meta('readwrite')
         await req(store.put(rec, INDEX_KEY))
@@ -249,7 +288,7 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
 // ---------------- the city (see ../city) ----------------
 
 /** Reads every city chunk for the top-down map (the game files must be open: connect first). */
-export const workerCityMap = (onProgress: (done: number, total: number) => void) => call<CityMap>({ type: 'cityMap' }, undefined, onProgress)
+export const workerCityMap = (onProgress: (done: number, total: number) => void) => call<CityMap>({ type: 'cityMap' }, onProgress)
 export const workerCityCut = (rect: Rect, stems: string[], texSize: number) => call<CityCut>({ type: 'cityCut', rect, stems, texSize })
 export const workerCityScan = (rect: Rect, stems: string[]) => call<Hole[]>({ type: 'cityScan', rect, stems })
 /** The different pictures a cut of the area would bring (name, width, height, alpha): for its texture budget. */

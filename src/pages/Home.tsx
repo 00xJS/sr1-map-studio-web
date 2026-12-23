@@ -168,7 +168,7 @@ export default function Home() {
             <button className="primary big" onClick={() => setPicking('first')}>Make your first map</button>
             <Link to="/maps" className="btn big">Browse {SAMPLES.length} sample maps</Link>
           </div>
-          <span className="small faint">Your maps save {KEPT_IN}{accountsEnabled ? ', and you can sync them to your account' : ''}.{PORTABLE && <> No internet needed. <Link to="/about#portable">How the portable version works</Link></>}</span>
+          <span className="small faint">Your maps save {KEPT_IN}{accountsEnabled ? ', and you can sync them to your account' : ''}.{PORTABLE && <> No internet needed. <Link to="/about#desktop">How the desktop version works</Link></>}</span>
         </div>
         <div className={'home-reel' + (live ? ' live' : '')}>
           <img src={`/samples/${reel.id}.webp`} alt={`${reel.name}, a sample map`} />

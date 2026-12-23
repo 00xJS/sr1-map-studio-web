@@ -3,8 +3,9 @@
 // map" in the Start a map dialog (SamplePicker.tsx).
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileButton, infoDialog, toastError } from '../ui'
-import { openMapFiles } from '../lib/mapFolder/store'
+import { FileButton, Modal, infoDialog, toastError } from '../ui'
+import { openInstalled, openMapFiles } from '../lib/mapFolder/store'
+import { foundGame, installedMaps } from '../lib/launcherGame'
 import './start.css'
 
 const PROJECT_FILES = '.zip,.json,.obj,.mtl,.glb,.gltf,.fbx,.png,.jpg,.jpeg,.tga,.bmp,.dds'
@@ -24,11 +25,36 @@ export async function importProject(files: File[]): Promise<string> {
   return r.projectId
 }
 
-/** The menu: a button that opens the four ways in. */
+/** The maps in the game the desktop version found, to open one without looking for its folder. */
+function InstalledMaps({ onClose }: { onClose: () => void }) {
+  const [names, setNames] = useState<string[] | null>(null)
+  const [busy, setBusy] = useState('')
+  useEffect(() => { installedMaps().then(setNames, (e) => { toastError(e); setNames([]) }) }, [])
+  const open = (n: string) => { setBusy(n); openInstalled(n).then(onClose, (e) => { toastError(e); setBusy('') }) }
+  return (
+    <Modal title="Open a map from your game" onClose={onClose}>
+      <div className="col" style={{ gap: 6 }}>
+        {!names ? <span className="muted">Looking…</span> : !names.length ? <span className="muted">There are no maps in your game yet.</span>
+          : names.map((n) => <button key={n} className="sm" style={{ justifyContent: 'flex-start' }} disabled={!!busy} onClick={() => open(n)}>{busy === n ? 'Opening…' : n}</button>)}
+      </div>
+    </Modal>
+  )
+}
+
+/** Whether the game was found on this PC (the desktop version). */
+function useFoundGame() {
+  const [has, setHas] = useState(false)
+  useEffect(() => { void foundGame().then((g) => setHas(!!g?.maps)) }, [])
+  return has
+}
+
+/** The menu: a button that opens the ways in. */
 export function OpenOrImport({ className = 'sm', label = 'Open or import…' }: { className?: string; label?: string }) {
   const nav = useNavigate()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [installed, setInstalled] = useState(false)
+  const inGame = useFoundGame()
   const wrap = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!open) return
@@ -47,6 +73,7 @@ export function OpenOrImport({ className = 'sm', label = 'Open or import…' }: 
       {open && (
         <div className="menu open-menu" role="menu">
           <span className="menu-head small faint">A finished game map</span>
+          {inGame && <button className="menu-item" role="menuitem" onClick={() => { setOpen(false); setInstalled(true) }}>From my game…</button>}
           <FileButton className="menu-item" directory onFiles={game} title="A finished map from SaintsReborn/dist/maps (the folder with bundle_info.xtbl and levels/): edit it and export it again, or add the game's sky to it">Game map folder…</FileButton>
           <FileButton className="menu-item" accept=".zip" onFiles={game} title="A zip of a finished map folder">Game map zip…</FileButton>
           <hr />
@@ -55,6 +82,7 @@ export function OpenOrImport({ className = 'sm', label = 'Open or import…' }: 
           <FileButton className="menu-item" directory onFiles={project} title="Pick the folder that holds a desktop .sr1map.json and its files">Desktop project folder…</FileButton>
         </div>
       )}
+      {installed && <InstalledMaps onClose={() => setInstalled(false)} />}
     </span>
   )
 }

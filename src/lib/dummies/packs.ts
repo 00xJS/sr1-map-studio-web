@@ -11,7 +11,7 @@ import type { BakeReply, BakeRequest } from './worker'
 export interface GameSource { key: string; files: Map<string, Blob> }
 
 const sourceKey = (files: Map<string, Blob>) =>
-  [...files].map(([n, f]) => `${n}:${f.size}:${f instanceof File ? f.lastModified : 0}`).sort().join('|')
+  [...files].map(([n, f]) => `${n}:${f.size}:${'lastModified' in f ? f.lastModified : 0}`).sort().join('|')
 
 export const gameSource = (files: Map<string, Blob>): GameSource => ({ key: sourceKey(files), files })
 

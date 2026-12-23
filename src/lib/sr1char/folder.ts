@@ -6,6 +6,7 @@
 import { db } from '../db'
 import { openVpp, type Vpp } from './vpp'
 import { SETUP_CHANGED } from '../setupEvents'
+import { chooseGame, foundGame, foundPacks } from '../launcherGame'
 // The model builder needs three.js: loaded when a player is built, not with every page that reads game files.
 import type { PlayerModel } from './player'
 
@@ -80,6 +81,8 @@ async function permitted(h: Handle, ask: boolean): Promise<boolean> {
 
 /** The remembered game folder's name, and whether it can be read without asking. */
 export async function rememberedGameFolder(): Promise<{ name: string; ready: boolean } | null> {
+  const found = await foundGame()
+  if (found?.folder) return { name: found.folder, ready: true }
   const h = await db.getMeta<Handle>(KEY).catch(() => undefined)
   if (!h) return null
   return { name: h.name, ready: await permitted(h, false).catch(() => false) }
@@ -110,6 +113,7 @@ function filesOf(h: Handle) {
 
 /** Picks the game folder (needs a click) and remembers it, once it holds the game's packfiles; its name, or null if cancelled. */
 export async function pickGameFolder(): Promise<string | null> {
+  if (await foundGame()) return await chooseGame() ? (await foundGame())?.folder ?? null : null
   let h: Handle
   try { h = await (window as any).showDirectoryPicker({ id: 'saintsreborn-game', mode: 'read' }) as Handle }
   catch (e) { if ((e as Error).name === 'AbortError') return null; throw e }
@@ -126,6 +130,10 @@ export async function pickGameFolder(): Promise<string | null> {
  * Null when there is no folder (or the user cancelled).
  */
 export async function gameFolderFiles(names: string[], ask: boolean): Promise<Map<string, File> | null> {
+  if (await foundGame()) {
+    const here = await foundPacks(names)
+    return here ?? (ask && await chooseGame() ? foundPacks(names) : null)
+  }
   let h = await db.getMeta<Handle>(KEY).catch(() => undefined)
   if (h && !(await permitted(h, ask).catch(() => false))) h = undefined
   if (!h) {
@@ -144,6 +152,8 @@ export async function gameFolderFiles(names: string[], ask: boolean): Promise<Ma
 
 /** Builds the character from the remembered folder. `ask` lets the browser prompt (needs a click). */
 export async function loadFromRememberedFolder(ask: boolean): Promise<PlayerModel | null> {
+  const found = await foundGame()
+  if (found?.folder) return loadPlayer((await foundPacks(PACKFILES))!, found.folder)
   const h = await db.getMeta<Handle>(KEY).catch(() => undefined)
   if (!h || !(await permitted(h, ask).catch(() => false))) return null
   return loadPlayer(await findInHandle(h), h.name)
@@ -151,6 +161,7 @@ export async function loadFromRememberedFolder(ask: boolean): Promise<PlayerMode
 
 /** Asks for the game folder (File System Access API), remembers it and builds the character. Null if cancelled. */
 export async function chooseGameFolder(): Promise<PlayerModel | null> {
+  if (await foundGame()) return await chooseGame() ? loadFromRememberedFolder(false) : null
   let h: Handle
   try { h = await (window as any).showDirectoryPicker({ id: 'saintsreborn-game', mode: 'read' }) as Handle }
   catch (e) { if ((e as Error).name === 'AbortError') return null; throw e }
