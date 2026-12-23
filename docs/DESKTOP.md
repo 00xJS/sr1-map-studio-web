@@ -64,9 +64,10 @@ against the SHA-256 GitHub gives, and swaps the program's files when Map Studio 
 swapped, the ones before it go back, and an update cut off halfway is put right at the next start. `data/` is never
 touched.
 
-`.github/workflows/desktop.yml` publishes those releases. Every push to `main` (other than documents) that passes the
-type check and the tests becomes a public release. Its version is `package.json`'s first two numbers and the number
-of commits, so each is newer than the last. To pause that, disable the workflow on GitHub.
+`.github/workflows/desktop.yml` publishes those releases, only when someone presses **Run workflow** on the
+repository's Actions page (branch `main`). What is on `main` then becomes a public release, if it passes the type check
+and the tests. Its version is `package.json`'s first two numbers and the number of commits, so each is newer than the
+last.
 
 ## What goes in the zip
 

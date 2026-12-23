@@ -87,9 +87,10 @@ and one click undoes them. It runs on NVIDIA's free AI models with your own free
 ## Or run it on your PC
 
 There's a desktop version for Windows: the same Map Studio in a folder, with nothing to install and no internet
-needed. Get the newest zip from [Releases](https://github.com/00xJS/sr1-map-studio-web/releases), unzip it and open
-`SR1 Map Studio.exe`. It finds your Saints Reborn folder by itself, updates from its **Settings** page, and lets an AI
-app on your PC, like Claude, build maps while you watch. [How it works](docs/DESKTOP.md).
+needed. It finds your Saints Reborn folder by itself, updates from its **Settings** page, and lets an AI app on your PC,
+like Claude, build maps while you watch. The first download isn't out yet: it will be under
+[Releases](https://github.com/00xJS/sr1-map-studio-web/releases). Until then you can
+[build it yourself](docs/DESKTOP.md).
 
 ## Ready to play
 

@@ -1,11 +1,8 @@
-# Publishes the desktop version (docs/DESKTOP.md): every change to main that passes the checks becomes a release, which
-# is what the program's "Check for updates" button finds.
+# Publishes the desktop version (docs/DESKTOP.md) when someone presses "Run workflow" on GitHub: main as it is then
+# becomes a release, if it passes the checks, which is what the program's "Check for updates" button finds.
 name: Desktop version
 
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
 permissions: {}
