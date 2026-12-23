@@ -10,7 +10,7 @@ import { newMission } from '../../src/lib/mission/model'
 import { proofMission } from '../../src/lib/mission/proof'
 
 const s = vi.hoisted(() => ({ missions: [] as any[], floors: vi.fn(), room: vi.fn(), at: 0, y: null as number | null, zip: vi.fn() }))
-vi.mock('../../src/lib/db', () => ({ db: { getMeta: async () => s.missions, setMeta: async (_: string, v: any[]) => { s.missions = v } }, requestPersistence: async () => true }))
+vi.mock('../../src/lib/db', () => ({ db: { getMeta: async () => s.missions, updateMeta: async (_: string, f: (now: any[], binned: boolean) => any[]) => { s.missions = f(s.missions, false) } }, requestPersistence: async () => true }))
 vi.mock('../../src/lib/exporter', () => ({ downloadBlob: s.zip }))
 vi.mock('../../src/lib/gameObjects/client', () => ({
   loadCityMap: async () => ({ summaries: [] }), connectCity: async () => {}, buildCityMap: async () => null, workerCityFloors: s.floors, workerCityRoom: s.room, useGameObjects: (f: any) => f({ connected: true }), NeedGameFolder: class extends Error {},

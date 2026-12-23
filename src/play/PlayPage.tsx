@@ -416,7 +416,7 @@ function PlayView({ project, mapKey, shared, back, token, start: startLink }: So
               Plays in your browser: no game needed.</p>
             <div className="row between small">
               <Link to={back.to}>{back.label}</Link>
-              {startLink && <Link to={startLink} className="btn sm" title="Keeps it in My maps and opens it in the editor">Start this map</Link>}
+              {startLink && <Link to={startLink} className="btn sm" title="Keeps it in My work and opens it in the editor">Start this map</Link>}
               {token && <button className="sm quiet" onClick={() => setReporting(true)}>Report this map</button>}
             </div>
           </div>

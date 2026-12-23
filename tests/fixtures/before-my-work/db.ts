@@ -1,0 +1,137 @@
+// src/lib/db.ts exactly as it was at ce51e42, before folders and Recently deleted: tests/myWork.test.ts makes a database
+// with it, and runs it beside today's code as an older tab. Not to be changed.
+// Local storage in IndexedDB: projects, content-addressed file blobs and the
+// user's data pack. Nothing here leaves the device unless the user signs in
+// and syncs (see backend/).
+import type { Project } from '../../../src/lib/project'
+
+const DB_NAME = 'sr1-map-studio'
+const DB_VERSION = 1
+
+export interface ProjectRecord {
+  id: string
+  name: string
+  updated_at: string
+  project: Project
+  thumbnail?: Blob
+  /** The thumbnail was drawn while the map showed something from the player's game: it never leaves this device. */
+  thumb_game?: boolean
+  cloud?: { synced_at: string; remote_updated_at: string }
+}
+export interface BlobRecord { hash: string; blob: Blob; size: number }
+export interface DataPackRecord { path: string; blob: Blob; sha256: string }
+
+let dbPromise: Promise<IDBDatabase> | null = null
+
+export function openDb(name = DB_NAME): Promise<IDBDatabase> {
+  if (name === DB_NAME && dbPromise) return dbPromise
+  const p = new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(name, DB_VERSION)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs', { keyPath: 'hash' })
+      if (!db.objectStoreNames.contains('datapack')) db.createObjectStore('datapack', { keyPath: 'path' })
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta')
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  if (name === DB_NAME) {
+    dbPromise = p
+    // A failed opening isn't kept: the next ask tries again.
+    p.catch(() => { if (dbPromise === p) dbPromise = null })
+  }
+  return p
+}
+
+function wrap<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+async function store(name: string, mode: IDBTransactionMode = 'readonly') {
+  const db = await openDb()
+  return db.transaction(name, mode).objectStore(name)
+}
+
+export const db = {
+  async listProjects(): Promise<Omit<ProjectRecord, 'project'>[]> {
+    const all: ProjectRecord[] = await wrap((await store('projects')).getAll())
+    return all
+      .map(({ project: _p, ...rest }) => rest)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  },
+  async getProject(id: string): Promise<ProjectRecord | undefined> {
+    return wrap((await store('projects')).get(id))
+  },
+  async putProject(rec: ProjectRecord) {
+    await wrap((await store('projects', 'readwrite')).put(rec))
+  },
+  /**
+   * Saves a map the editor has open, unless its record on disk is no longer the one saved at `expected` (another tab
+   * saved it since): then nothing is written and it returns false. Read and written in one go, so two tabs saving at
+   * once can't both pass. `make` gets the record as it is now (undefined: none, and it's written).
+   */
+  async putProjectIf(id: string, expected: string | undefined, make: (now: ProjectRecord | undefined) => ProjectRecord): Promise<boolean> {
+    const s = await store('projects', 'readwrite')
+    const now: ProjectRecord | undefined = await wrap(s.get(id))
+    if (now && expected !== undefined && now.updated_at !== expected) return false
+    // Full storage may only show when the write is committed, after the put itself went well.
+    const kept = new Promise<void>((resolve, reject) => {
+      s.transaction.oncomplete = () => resolve()
+      s.transaction.onabort = () => reject(s.transaction.error ?? new Error('The browser did not keep the map.'))
+    })
+    await Promise.all([wrap(s.put(make(now))), kept])
+    return true
+  },
+  async deleteProject(id: string) {
+    await wrap((await store('projects', 'readwrite')).delete(id))
+    await wrap((await store('meta', 'readwrite')).delete('versions:' + id)) // saved versions (lib/versions.ts)
+  },
+  async getBlob(hash: string): Promise<Blob | undefined> {
+    const r: BlobRecord | undefined = await wrap((await store('blobs')).get(hash))
+    return r?.blob
+  },
+  async hasBlob(hash: string): Promise<boolean> {
+    return (await wrap((await store('blobs')).getKey(hash))) !== undefined
+  },
+  async putBlob(hash: string, blob: Blob) {
+    await wrap((await store('blobs', 'readwrite')).put({ hash, blob, size: blob.size } satisfies BlobRecord))
+  },
+  async deleteBlob(hash: string) {
+    await wrap((await store('blobs', 'readwrite')).delete(hash))
+  },
+  async getDataPackFile(path: string): Promise<DataPackRecord | undefined> {
+    return wrap((await store('datapack')).get(path))
+  },
+  async listDataPack(): Promise<string[]> {
+    return (await wrap((await store('datapack')).getAllKeys())) as string[]
+  },
+  async putDataPackFiles(files: DataPackRecord[]) {
+    const s = await store('datapack', 'readwrite')
+    await Promise.all(files.map((f) => wrap(s.put(f))))
+  },
+  async clearDataPack() {
+    await wrap((await store('datapack', 'readwrite')).clear())
+  },
+  async getMeta<T>(key: string): Promise<T | undefined> {
+    return wrap((await store('meta')).get(key))
+  },
+  async setMeta(key: string, value: unknown) {
+    await wrap((await store('meta', 'readwrite')).put(value, key))
+  },
+}
+
+export async function sha256(data: ArrayBuffer | Blob): Promise<string> {
+  const buf = data instanceof Blob ? await data.arrayBuffer() : data
+  const digest = await crypto.subtle.digest('SHA-256', buf)
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Ask the browser not to evict our storage under pressure. */
+export async function requestPersistence(): Promise<boolean> {
+  try { return (await navigator.storage?.persist?.()) ?? false } catch { return false }
+}

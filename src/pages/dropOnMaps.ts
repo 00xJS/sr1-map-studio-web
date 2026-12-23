@@ -3,8 +3,8 @@ import { openMapDrop, openMapFiles } from '../lib/mapFolder/store'
 import { importProject } from './OpenOrImport'
 
 /**
- * What was dropped on My maps: a finished map (its folder or zip) gets the "Open a map" dialog; a Map Studio backup or
- * a desktop project's files are imported, and the new map's id comes back to open.
+ * What was dropped on My work: a finished map (its folder or zip) gets the "Open a map" dialog; a Map Studio backup or
+ * a desktop project's files are imported, and the new map's id comes back to open (none for a backup of everything).
  */
 export async function dropOnMaps(dt: DataTransfer): Promise<string | null> {
   const files = Array.from(dt.files)
@@ -14,7 +14,8 @@ export async function dropOnMaps(dt: DataTransfer): Promise<string | null> {
   if (!files.some((f) => /\.zip$/i.test(f.name))) throw new Error('Drop a map folder, a zip of one or a Map Studio backup here.')
   // A backup is a zip too: what is in it tells.
   const { isProjectZip } = await import('../lib/projectFiles')
-  if (await isProjectZip(files[0])) return importProject(files)
+  const { isBackup } = await import('../lib/backup')
+  if ((await isProjectZip(files[0])) || (await isBackup(files[0]))) return importProject(files)
   await openMapFiles(files)
   return null
 }

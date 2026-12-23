@@ -99,8 +99,7 @@ function CloudSaves() {
   const remove = (p: CloudProjectMeta) => run(async () => {
     if (!(await confirmDialog('Delete cloud save?', `"${p.name}" is removed from the cloud. A copy on this device, if there is one, is kept.`, { confirm: 'Delete', danger: true }))) return
     await b!.deleteCloudProject(p.id)
-    const local = await db.getProject(p.id)
-    if (local?.cloud) await db.putProject({ ...local, cloud: undefined })
+    await db.setCloud(p.id, undefined)
     await load()
   })
   return (

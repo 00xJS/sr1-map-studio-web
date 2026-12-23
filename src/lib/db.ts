@@ -43,7 +43,7 @@ export function openDb(name = DB_NAME): Promise<IDBDatabase> {
   return p
 }
 
-function wrap<T>(req: IDBRequest<T>): Promise<T> {
+export function wrap<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
@@ -54,6 +54,37 @@ async function store(name: string, mode: IDBTransactionMode = 'readonly') {
   const db = await openDb()
   return db.transaction(name, mode).objectStore(name)
 }
+
+export type StoreName = 'projects' | 'blobs' | 'datapack' | 'meta'
+
+/**
+ * Reads and writes in one go: everything `f` does is kept, or (when it throws, or the browser refuses) nothing is.
+ * `f` may wait only for the stores it is handed.
+ */
+export async function change<T>(names: StoreName[], f: (at: (name: StoreName) => IDBObjectStore) => Promise<T>): Promise<T> {
+  const t = (await openDb()).transaction(names, 'readwrite')
+  // Full storage may only show when the write is committed, after the puts themselves went well.
+  const kept = new Promise<void>((resolve, reject) => {
+    t.oncomplete = () => resolve()
+    t.onabort = () => reject(t.error ?? new Error('The browser did not keep the change.'))
+  })
+  kept.catch(() => {})
+  let out: T
+  try { out = await f((n) => t.objectStore(n)) } catch (e) { try { t.abort() } catch { /* it already ended */ } throw e }
+  await kept
+  return out
+}
+
+// ---------------- Recently deleted: where it is kept (lib/myWork.ts does the rest) ----------------
+// In the 'meta' store under 'bin:<kind>:<id>:<when>', so the database keeps its version: a tab still running the site
+// from before there was a bin goes on working, and so does an older desktop version with the same data.
+
+export type WorkKind = 'map' | 'mission'
+const binPrefix = (kind: WorkKind, id: string) => `bin:${kind}:${encodeURIComponent(id)}:`
+export const binKey = (kind: WorkKind, id: string, at: string) => binPrefix(kind, id) + at
+export const startsWith = (prefix: string) => IDBKeyRange.bound(prefix, prefix + '\uffff')
+/** Whether something is in Recently deleted, asked inside a transaction. */
+export const inBin = async (meta: IDBObjectStore, kind: WorkKind, id: string) => (await wrap(meta.getKey(startsWith(binPrefix(kind, id))))) !== undefined
 
 export const db = {
   async listProjects(): Promise<Omit<ProjectRecord, 'project'>[]> {
@@ -71,12 +102,21 @@ export const db = {
   /**
    * Saves a map the editor has open, unless its record on disk is no longer the one saved at `expected` (another tab
    * saved it since): then nothing is written and it returns false. Read and written in one go, so two tabs saving at
-   * once can't both pass. `make` gets the record as it is now (undefined: none, and it's written).
+   * once can't both pass. `make` gets the record as it is now (undefined: none, and it's written). A map in Recently
+   * deleted isn't written either: it comes back when the player puts it back, not because a tab still has it open.
    */
   async putProjectIf(id: string, expected: string | undefined, make: (now: ProjectRecord | undefined) => ProjectRecord): Promise<boolean> {
     const s = await store('projects', 'readwrite')
     const now: ProjectRecord | undefined = await wrap(s.get(id))
     if (now && expected !== undefined && now.updated_at !== expected) return false
+    if (!now) {
+      return change(['projects', 'meta'], async (at) => {
+        const again: ProjectRecord | undefined = await wrap(at('projects').get(id))
+        if (again ? expected !== undefined && again.updated_at !== expected : await inBin(at('meta'), 'map', id)) return false
+        await wrap(at('projects').put(make(again)))
+        return true
+      })
+    }
     // Full storage may only show when the write is committed, after the put itself went well.
     const kept = new Promise<void>((resolve, reject) => {
       s.transaction.oncomplete = () => resolve()
@@ -85,6 +125,25 @@ export const db = {
     await Promise.all([wrap(s.put(make(now))), kept])
     return true
   },
+  /** Whether a map or mission is in Recently deleted. */
+  async binned(kind: WorkKind, id: string): Promise<boolean> {
+    return inBin(await store('meta'), kind, id)
+  },
+  /**
+   * Notes on a map which cloud save it matches (undefined: none any more), wherever it is now: one deleted while it
+   * was being sent stays in Recently deleted, and one that is gone stays gone.
+   */
+  async setCloud(id: string, cloud: ProjectRecord['cloud']) {
+    await change(['projects', 'meta'], async (at) => {
+      const live: ProjectRecord | undefined = await wrap(at('projects').get(id))
+      if (live) { await wrap(at('projects').put({ ...live, cloud })); return }
+      for (const key of await wrap(at('meta').getAllKeys(startsWith(binPrefix('map', id))))) {
+        const e: { record: ProjectRecord } = await wrap(at('meta').get(key))
+        await wrap(at('meta').put({ ...e, record: { ...e.record, cloud } }, key))
+      }
+    })
+  },
+  /** Deletes a map for good, past Recently deleted (a player's Delete goes through lib/myWork.ts). */
   async deleteProject(id: string) {
     await wrap((await store('projects', 'readwrite')).delete(id))
     await wrap((await store('meta', 'readwrite')).delete('versions:' + id)) // saved versions (lib/versions.ts)
@@ -120,6 +179,13 @@ export const db = {
   },
   async setMeta(key: string, value: unknown) {
     await wrap((await store('meta', 'readwrite')).put(value, key))
+  },
+  /** Changes what is kept under a key, read and written in one go. `binned`: whether `of` is in Recently deleted. */
+  async updateMeta<T>(key: string, f: (now: T | undefined, binned: boolean) => T, of?: { kind: WorkKind; id: string }) {
+    await change(['meta'], async (at) => {
+      const now: T | undefined = await wrap(at('meta').get(key))
+      await wrap(at('meta').put(f(now, !!of && await inBin(at('meta'), of.kind, of.id)), key))
+    })
   },
 }
 

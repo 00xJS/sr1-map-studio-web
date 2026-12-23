@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { accountsEnabled, useUser, type CloudProjectMeta } from '../lib/backend'
 import { db } from '../lib/db'
 import { fmtBytes } from '../lib/files'
+import { listBin } from '../lib/myWork'
 import { hasUnsyncedChanges, listCloudProjects, pullProject, syncMyPrefabs } from '../lib/sync'
 import { confirmDialog, infoDialog, timeAgo, toastError, useBusy } from '../ui'
 
@@ -26,22 +27,24 @@ export async function openCloudProject(meta: CloudProjectMeta, navigate: (to: st
   navigate(`/editor/${res.id}`)
 }
 
-export function CloudSection() {
+/** `bin`: how many things are in Recently deleted; the list is read again when that changes. */
+export function CloudSection({ bin }: { bin: number }) {
   const user = useUser()
   const navigate = useNavigate()
   const [items, setItems] = useState<CloudProjectMeta[]>([])
   const [run, busy] = useBusy()
 
+  useEffect(() => { if (user) void syncMyPrefabs() }, [user?.id])
   useEffect(() => {
     if (!user) { setItems([]); return }
-    void syncMyPrefabs()
     let live = true
-    Promise.all([listCloudProjects(), db.listProjects()]).then(([cloud, local]) => {
-      const here = new Set(local.map((p) => p.id))
+    // One in Recently deleted is listed there: its cloud copy isn't offered as if it were somewhere else's.
+    Promise.all([listCloudProjects(), db.listProjects(), listBin()]).then(([cloud, local, deleted]) => {
+      const here = new Set([...local, ...deleted].map((p) => p.id))
       if (live) setItems(cloud.filter((p) => !here.has(p.id)))
     }, (e) => live && toastError(e))
     return () => { live = false }
-  }, [user?.id])
+  }, [user?.id, bin])
 
   if (!accountsEnabled || !user || items.length === 0) return null
   return (

@@ -1,0 +1,33 @@
+/* My work (MyWork.tsx): maps and missions together, folders, Recently deleted. */
+.work { min-width: 0; }
+.work-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.work-bar > input[type='search'] { flex: 1 1 180px; min-width: 0; }
+.work-bar > select { flex: 0 1 180px; min-width: 0; }
+.work-kinds { display: flex; }
+.work-kinds a { padding: 6px 12px; border: 1px solid var(--line-strong); color: var(--text-muted); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.work-kinds a + a { border-left: 0; }
+.work-kinds a:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.work-kinds a:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.work-kinds a:hover { background: var(--bg-hover); color: var(--text); text-decoration: none; }
+.work-kinds a[aria-current] { background: var(--accent-soft); color: var(--accent-text); }
+
+.work .map-card .mission-face { font-size: var(--fs-lg); font-weight: 700; color: var(--text-muted); }
+.work .map-card .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.work .map-card .acts select { flex: 1 1 130px; min-width: 0; max-width: 170px; padding: 4px 6px; font-size: var(--fs-sm); }
+
+.work-bin { border-top: 1px solid var(--line); padding-top: 12px; }
+.work-bin > summary { cursor: pointer; font-weight: 600; color: var(--text-muted); }
+.work-bin ul { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; }
+.work-bin li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.work-bin .thumb { width: 88px; aspect-ratio: 16 / 10; flex: none; border-radius: var(--radius-sm); overflow: hidden; display: grid; place-items: center; background: linear-gradient(135deg, var(--grad-from), var(--bg-deep)); font-size: var(--fs-xs); color: var(--text-muted); text-align: center; }
+.work-bin .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.work-bin .what { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+
+.folder-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.folder-rows li, .folder-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.folder-rows input, .folder-new input { flex: 1 1 160px; min-width: 0; }
+
+@media (max-width: 600px) {
+  .work-bar > .work-kinds, .work-bar > input[type='search'], .work-bar > select { flex: 1 1 100%; }
+  .work-kinds a { flex: 1 1 auto; text-align: center; }
+}

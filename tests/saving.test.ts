@@ -3,8 +3,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveNow, saveOnLeave, savesDone, unsavedHere, useEditor } from '../src/editor/store'
-import { keepThis, takeOther } from '../src/editor/SaveNotice'
+import { keepThis, putItBack, takeOther } from '../src/editor/SaveNotice'
 import { db } from '../src/lib/db'
+import { deleteForGood, listBin, moveToBin, putBackById } from '../src/lib/myWork'
 import { autoVersion, listVersions } from '../src/lib/versions'
 import { newMarker, newProject, type Project } from '../src/lib/project'
 
@@ -144,6 +145,51 @@ describe('the same map in two tabs', () => {
     st().open(rec.project, rec.updated_at)
     rename('More')
     expect(await saveNow()).toBe(true)
+  })
+})
+
+describe('a map deleted while it is open', () => {
+  it("isn't saved again until it is put back, and then with what was changed here", async () => {
+    const p = await openMap()
+    await moveToBin('map', p.id)
+    rename('Mine')
+    expect(await saveNow()).toBe(false)
+    expect([st().saveProblem, unsavedHere(), await db.getProject(p.id)]).toEqual(['deleted', true, undefined])
+    expect(await saveNow(true)).toBe(false)
+    await putItBack()
+    expect([await onDisk(p.id), st().saveProblem, st().saveState, await listBin()]).toEqual(['Mine', null, 'saved', []])
+  })
+
+  it('says so at once, and carries on when it is put back in the other tab', async () => {
+    vi.stubGlobal('window', globalThis)
+    const p = await openMap()
+    await moveToBin('map', p.id)
+    await vi.waitFor(() => expect(st().saveProblem).toBe('deleted'))
+    rename('Mine')
+    await putBackById('map', p.id)
+    await vi.waitFor(async () => expect([st().saveProblem, await onDisk(p.id)]).toEqual([null, 'Mine']))
+    vi.unstubAllGlobals()
+  })
+
+  it('left while it is in Recently deleted keeps the changes as a version', async () => {
+    const p = await openMap()
+    await moveToBin('map', p.id)
+    rename('Mine')
+    await saveNow()
+    saveOnLeave()
+    st().close()
+    await savesDone()
+    expect((await listBin()).map((e) => e.name)).toEqual(['Start'])
+    expect((await listVersions(p.id)).map((v) => v.project.name)).toEqual(['Mine'])
+  })
+
+  it('deleted for good meanwhile, it can still be kept from here', async () => {
+    const p = await openMap()
+    await deleteForGood([(await moveToBin('map', p.id))!])
+    rename('Mine')
+    st().set({ saveProblem: 'deleted' })
+    await putItBack()
+    expect(await onDisk(p.id)).toBe('Mine')
   })
 })
 

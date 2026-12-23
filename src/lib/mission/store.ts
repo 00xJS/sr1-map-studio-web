@@ -1,23 +1,18 @@
-// Missions saved on this device (one list in the "meta" store: they're a few kilobytes each).
+// Missions saved on this device (one list in the "meta" store: they're a few kilobytes each). Deleting one moves it to
+// Recently deleted (lib/myWork.ts).
 import { db } from '../db'
+import { isMission, MISSIONS } from '../myWork'
 import { readMission, type Mission } from './model'
 
-const KEY = 'missions'
-
 export async function listMissions(): Promise<Mission[]> {
-  const raw = (await db.getMeta<unknown[]>(KEY)) ?? []
+  const raw = (await db.getMeta<unknown[]>(MISSIONS)) ?? []
   return raw.flatMap((m) => { try { return [readMission(m)] } catch { return [] } }).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 }
 export const getMission = async (id: string) => (await listMissions()).find((m) => m.id === id)
 
-// What can't be read (saved by a newer version) is kept as it is. One write at a time: two quick saves would each
-// start from the same list.
-let last: Promise<unknown> = Promise.resolve()
-const unread = (raw: unknown[]) => raw.filter((m) => { try { readMission(m); return false } catch { return true } })
-const change = (f: (all: Mission[]) => Mission[]) => {
-  const p = last.then(async () => db.setMeta(KEY, [...f(await listMissions()), ...unread((await db.getMeta<unknown[]>(KEY)) ?? [])]))
-  last = p.catch(() => {})
-  return p
-}
-export const saveMission = (m: Mission) => change((all) => [m, ...all.filter((o) => o.id !== m.id)])
-export const deleteMission = (id: string) => change((all) => all.filter((o) => o.id !== id))
+/** Saves a mission, and keeps what can't be read (saved by a newer version) as it is. Not one in Recently deleted, which only comes back when the player puts it back. */
+export const saveMission = (m: Mission) => db.updateMeta<unknown[]>(MISSIONS, (all = [], binned) => {
+  const others = all.filter((o) => !isMission(o, m.id))
+  if (binned && others.length === all.length) throw new Error('This mission is in Recently deleted, so changes to it aren\'t saved. Put it back on My work first.')
+  return [m, ...others]
+}, { kind: 'mission', id: m.id })

@@ -25,21 +25,27 @@ export function withoutGamePictures(p: Project): Project {
 }
 
 /**
- * A backup zip. `thumbGame`: the thumbnail was drawn while the map showed something from the player's game. Pictures
- * of the view that show game data stay on this device, like the game's objects.
+ * What a backup keeps of a map: the project, the hashes of its files that travel, and its picture. `thumbGame`: the
+ * thumbnail was drawn while the map showed something from the player's game. Pictures of the view that show game data
+ * stay on this device, like the game's objects.
  */
-export async function exportProjectZip(source: Project, thumbnail?: Blob, thumbGame = false): Promise<Blob> {
+export function backupParts(source: Project, thumbnail?: Blob, thumbGame = false): { project: Project; files: string[]; thumbnail?: Blob } {
   const project = withoutGamePictures(source)
-  const entries: Record<string, Uint8Array> = { 'project.json': strToU8(JSON.stringify(project, null, 1)) }
   // Objects from the player's game travel as where they came from, never as files (see gameObjects/policy.ts).
   const fromGame = gameObjectPaths(project)
-  for (const path of referencedPaths(project)) {
-    const ref = project.files[path]
-    if (!ref || fromGame.has(path)) continue
-    const blob = await db.getBlob(ref.hash)
-    if (blob) entries[`files/${ref.hash}`] = new Uint8Array(await blob.arrayBuffer())
+  const files = referencedPaths(project).flatMap((path) => (project.files[path] && !fromGame.has(path) ? [project.files[path].hash] : []))
+  return { project, files: [...new Set(files)], ...(thumbnail && !thumbGame && !showsGameData(source) ? { thumbnail } : {}) }
+}
+
+/** A backup zip of one map (lib/backup.ts makes one of everything). */
+export async function exportProjectZip(source: Project, thumbnail?: Blob, thumbGame = false): Promise<Blob> {
+  const kept = backupParts(source, thumbnail, thumbGame)
+  const entries: Record<string, Uint8Array> = { 'project.json': strToU8(JSON.stringify(kept.project, null, 1)) }
+  for (const hash of kept.files) {
+    const blob = await db.getBlob(hash)
+    if (blob) entries[`files/${hash}`] = new Uint8Array(await blob.arrayBuffer())
   }
-  if (thumbnail && !thumbGame && !showsGameData(source)) entries['thumbnail.webp'] = new Uint8Array(await thumbnail.arrayBuffer())
+  if (kept.thumbnail) entries['thumbnail.webp'] = new Uint8Array(await kept.thumbnail.arrayBuffer())
   return new Blob([zipSync(entries, { level: 6 })], { type: 'application/zip' })
 }
 
@@ -61,7 +67,8 @@ export async function importProjectZip(file: File): Promise<string> {
     const hash = await sha256(blob)
     if (hash === name.slice(6)) await db.putBlob(hash, blob)
   }
-  if (await db.getProject(project.id)) project.id = uid()
+  // (One in Recently deleted keeps its id for when it is put back.)
+  if ((await db.getProject(project.id)) || (await db.binned('map', project.id))) project.id = uid()
   const thumb = zip['thumbnail.webp'] ? new Blob([zip['thumbnail.webp']], { type: 'image/webp' }) : undefined
   await db.putProject({ id: project.id, name: project.name, updated_at: new Date().toISOString(), project, thumbnail: thumb })
   return project.id

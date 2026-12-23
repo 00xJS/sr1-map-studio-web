@@ -3,7 +3,7 @@
 import { CRASHED } from '../lib/py'
 
 const KNOWN: [RegExp, string][] = [
-  [/not on this device yet/i, 'Some of this map\'s files are only on the computer it was made on. Open it there and take a backup (My maps, Backup), or delete the objects that use the files below.'],
+  [/not on this device yet/i, 'Some of this map\'s files are only on the computer it was made on. Open it there and take a backup (My work, Backup), or delete the objects that use the files below.'],
   [/MemoryError|out of memory|fatally failed|memory access out of bounds/i, 'The map needs more memory than this browser tab can have. Close other tabs and reload this page, then try again. If it still fails, use fewer or smaller textures.'],
   [/QuotaExceeded|disk is full|not enough space|no space/i, 'There is no room left to write the map. Free some space on the drive the game is on, then try again.'],
   [/NotAllowedError|permission|not allowed by the user agent/i, 'The browser wasn\'t allowed to write to the game\'s folder. Try again and choose Allow, or pick the folder again with Different folder.'],

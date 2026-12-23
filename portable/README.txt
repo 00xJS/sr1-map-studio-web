@@ -39,10 +39,11 @@ YOUR MAPS
 ---------
 Your maps are in the "data" folder next to the program. If you delete that
 folder, you delete your maps. For a safe copy of one map, press Backup on
-My maps.
+My work. For a copy of everything, press "Back up everything..." there.
 
 Moving a map to or from the online version (sr1-mapstudio.netlify.app):
-press Backup on one side, and "Open or import..." on the other.
+press Backup on one side, and "Open or import..." on the other. A backup of
+everything goes the same way, with all your maps and missions in one file.
 
 
 BUILD WITH AN AI APP

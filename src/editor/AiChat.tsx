@@ -22,6 +22,7 @@ import { buildReview, isCritiqueRequest, planFromAction, planSample } from '../l
 import { factsText, gatherFacts } from '../lib/mapFacts'
 import { queueEdits } from '../lib/pendingEdits'
 import { db, requestPersistence } from '../lib/db'
+import { nameApart } from '../lib/myWork'
 
 const IDEAS = ['Add more cover in the middle', 'Put two sniper rifles up high', 'Paint the walls red brick', 'Make a new rainy rooftop map for 8 players']
 
@@ -108,10 +109,11 @@ export function AiChat({ onClose }: { onClose: () => void }) {
     const { buildFrom } = await import('../lib/samples')
     const sample = planSample(plan)
     const p = await buildFrom({ ...sample, name: plan.options.name || sample.name }, (t) => patch(id, { note: t }))
+    await nameApart(p)
     await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
     void requestPersistence()
     if (plan.then.length) queueEdits(p.id, { actions: plan.then, label: 'AI: extras for ' + p.name, openChat: true })
-    patch(id, { pending: false, text: `${plan.reply || 'Here is your new map.'} Opened “${p.name}”; your other map is saved in My maps.`, note: `${plan.city ? `whole ${plan.city}` : `${plan.options.setting}, ${plan.options.layout}, ${plan.options.players} players, ${plan.options.density}`}${plan.then.length ? ` · ${plan.then.length} extra edit${plan.then.length === 1 ? '' : 's'} to come` : ''}` })
+    patch(id, { pending: false, text: `${plan.reply || 'Here is your new map.'} Opened “${p.name}”; your other map is saved in My work.`, note: `${plan.city ? `whole ${plan.city}` : `${plan.options.setting}, ${plan.options.layout}, ${plan.options.players} players, ${plan.options.density}`}${plan.then.length ? ` · ${plan.then.length} extra edit${plan.then.length === 1 ? '' : 's'} to come` : ''}` })
     if (useEditor.getState().saveState === 'unsaved') await saveNow()
     nav('/editor/' + p.id)
   }

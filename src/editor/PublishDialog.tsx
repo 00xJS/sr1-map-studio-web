@@ -141,7 +141,7 @@ export function PublishDialog({ projectId, onClose }: { projectId: string; onClo
         <div className="callout bad"><div className="col">
           <b>Not Showcase-ready yet</b>
           <ul className="problem-list">{plan.blockers.map((p, i) => <li key={i}>{p}</li>)}</ul>
-          <span className="small muted">You can still share it with <b>Backup</b> on My maps.</span>
+          <span className="small muted">You can still share it with <b>Backup</b> on My work.</span>
         </div></div>
       )}
       {plan && !plan.blockers.length && <div className="callout ok"><p className="small">Everything in this map is made from Map Studio's own textures, shapes and prefabs.</p></div>}

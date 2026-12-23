@@ -21,7 +21,9 @@ import {
 import { charLabel, extraName, firstPart, pinsOf, roomAsk, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
 import { roomKey, SIGHT, type Room, type RoomAsk } from '../lib/mission/room'
 import { getMission, listMissions, saveMission } from '../lib/mission/store'
+import { db } from '../lib/db'
 import { WeaponPicks } from '../WeaponPicks'
+import { InBin } from './InBin'
 import { Check, Field, NumberInput, Status, toast, toastError } from '../ui'
 
 /** What the next click on the map puts down. */
@@ -104,9 +106,10 @@ export default function MissionEditor() {
   const [find, setFind] = useState('')
   const past = useRef<Mission[]>([])
   const [undos, setUndos] = useState(0)
+  const [binned, setBinned] = useState(false)
 
   useEffect(() => {
-    getMission(id).then((x) => setM(x ?? null)).catch((e) => { setM(null); toastError(e) })
+    getMission(id).then(async (x) => { setBinned(!x && (await db.binned('mission', id))); setM(x ?? null) }).catch((e) => { setM(null); toastError(e) })
     listMissions().then(setOthers).catch(() => {})
     loadCityMap().then(setMap).catch(() => setMap(null))
   }, [id])
@@ -270,6 +273,7 @@ export default function MissionEditor() {
   }, [pins, m, sel, tool])
 
   if (m === undefined || map === undefined) return <div className="page"><p className="muted">Loading…</p></div>
+  if (m === null && binned) return <InBin kind="mission" id={id} />
   if (m === null) return <div className="page"><h1>Mission not found</h1><p>It may have been deleted, or made on another device. <Link to="/missions">Back to missions</Link></p></div>
 
   const iconOf = (i: number) => pins.find((p) => p.target.at === 'step' && p.target.step === i)?.icon

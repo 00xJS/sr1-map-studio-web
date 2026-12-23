@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { NoFolders, canReadGame } from './NeedsSetup'
 import { useOpenWhenDone } from './useOpenWhenDone'
 import { db, requestPersistence } from '../lib/db'
+import { nameApart } from '../lib/myWork'
 import { downloadBlob } from '../lib/exporter'
 import { buildCityMap, connectCity, loadCityMap, NeedGameFolder, workerCityScan, workerCityTextures } from '../lib/gameObjects/client'
 import { SAFE_PEG_MB, TEMPLATE_PEG_BYTES, pictureBytes } from '../lib/textureBudget'
@@ -90,6 +91,7 @@ export default function City() {
   const start = () => sel && map && run('Starting…', async () => {
     await connectCity(true, map)
     const p = await cityProject(sel, map, setProgress)
+    await nameApart(p)
     await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
     void requestPersistence()
     openWhenDone('/editor/' + p.id + '?first=1', p.name)

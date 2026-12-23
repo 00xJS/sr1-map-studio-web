@@ -7,8 +7,8 @@ import { LOOKS, newMission, newStep, readMission, SLOTS } from '../src/lib/missi
 import { missionLua } from '../src/lib/mission/mod'
 
 const meta = new Map<string, unknown>()
-vi.mock('../src/lib/db', () => ({ db: { getMeta: async (k: string) => meta.get(k), setMeta: async (k: string, v: unknown) => { meta.set(k, structuredClone(v)) } } }))
-const { listMissions, saveMission, deleteMission } = await import('../src/lib/mission/store')
+vi.mock('../src/lib/db', () => ({ db: { getMeta: async (k: string) => meta.get(k), updateMeta: async (k: string, f: (now: unknown, binned: boolean) => unknown) => { meta.set(k, structuredClone(f(meta.get(k), false))) } } }))
+const { listMissions, saveMission } = await import('../src/lib/mission/store')
 beforeEach(() => meta.clear())
 
 /** The mod's answers with these missions in it: the gang by name, or 'game' where the game answers itself. */
@@ -65,7 +65,6 @@ it("keeps a saved mission it can't read", async () => {
   await saveMission(a)
   expect((await listMissions()).map((m) => m.name)).toEqual(['A'])
   await saveMission({ ...a, name: 'B' })
-  await deleteMission(a.id)
-  expect(await listMissions()).toEqual([])
-  expect(meta.get('missions')).toEqual([newer])
+  expect((await listMissions()).map((m) => m.name)).toEqual(['B'])
+  expect(meta.get('missions')).toContainEqual(newer)
 })
