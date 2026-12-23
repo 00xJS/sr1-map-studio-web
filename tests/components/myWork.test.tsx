@@ -2,7 +2,7 @@
 /// <reference types="vite/client" />
 // My work's page: both kinds in one list, search, folders, Recently deleted, and what is read out for its pictures.
 import 'fake-indexeddb/auto'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -14,6 +14,7 @@ import { newMission } from '../../src/lib/mission/model'
 import { saveMission } from '../../src/lib/mission/store'
 import { readFolders } from '../../src/lib/myWork'
 import { newProject } from '../../src/lib/project'
+import { useSetupStore } from '../../src/lib/setup'
 import { Dialogs, Toasts } from '../../src/ui'
 
 const map = async (name: string) => { const p = newProject(name); await db.putProject({ id: p.id, name, updated_at: p.updated_at, project: p }); return p }
@@ -90,4 +91,13 @@ it('keeps Recently deleted in reach when nothing else is left', async () => {
   fireEvent.click(within(card('Only one')).getByRole('button', { name: 'Delete' }))
   expect(await screen.findByRole('button', { name: 'Put back Only one' })).toBeTruthy()
   expect(screen.getByText('No maps or missions yet.')).toBeTruthy()
+})
+
+it('tells a new player what they need first, until the data pack is loaded', async () => {
+  await change(['projects', 'meta'], async (at) => { await wrap(at('projects').clear()); await wrap(at('meta').clear()) })
+  site()
+  const link = await screen.findByRole('link', { name: 'See what you need.' })
+  expect(link.getAttribute('href')).toBe('/connect')
+  act(() => useSetupStore.setState({ loaded: true, datapack: { ready: true } as never }))
+  expect(screen.queryByRole('link', { name: 'See what you need.' })).toBeNull()
 })

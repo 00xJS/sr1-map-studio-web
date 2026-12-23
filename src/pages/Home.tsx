@@ -12,7 +12,7 @@ import { dropOnMaps } from './dropOnMaps'
 import { useOpenWhenDone } from './useOpenWhenDone'
 import { MyWork, useWork } from './MyWork'
 import { OpenOrImport } from './OpenOrImport'
-import { NeedsSetup } from './NeedsSetup'
+import { NeedsSetup, useHasSetup } from './NeedsSetup'
 // The Start a map dialog is light, so it opens at once; each way's choices (which need every prefab) load when picked.
 import { SamplePicker } from './SamplePicker'
 import './home.css'
@@ -60,6 +60,7 @@ export default function Home() {
   const openWhenDone = useOpenWhenDone()
   const { work, failed, refresh } = useWork()
   const [params] = useSearchParams()
+  const hasPack = useHasSetup('datapack')
   const [picking, setPicking] = useState<null | 'first' | 'any'>(null)
   const [progress, setProgress] = useState<string | null>(null)
   const [reel] = useState(reelSample)
@@ -115,7 +116,7 @@ export default function Home() {
         <div className="home-hero-text">
           <span className="section-title">Saints Row 1 multiplayer map editor</span>
           <h1>Build <b>Saints Row 1</b> maps {PORTABLE ? 'on your PC' : 'in your browser'}</h1>
-          <p>Generate a map in seconds, walk it at player height, then press Play to drop it into your game. Free and open source, and there's nothing to install.</p>
+          <p>Generate a map in seconds, walk it at player height, then press Install in game to drop it into your game. Free and open source, and there's nothing to install.</p>
           <div className="row wrap">
             <button className="primary big" onClick={() => setPicking('first')}>Make your first map</button>
             <Link to="/maps" className="btn big">Browse {SAMPLES.length} sample maps</Link>
@@ -145,7 +146,7 @@ export default function Home() {
           </li>
           <li>
             <span className="step-num">3</span>
-            <div className="col"><b>Play <span className="faint small">· 15 s</span></b><span className="small muted">Press <b>▶ Install in game</b>: the map is built in your browser and installed into Saints Reborn.</span></div>
+            <div className="col"><b>Install in game <span className="faint small">· 15 s</span></b><span className="small muted">Press <b>▶ Install in game</b>: the map is built in your browser and installed into Saints Reborn.</span>{!hasPack && <span className="small">First time? <Link to="/connect">See what you need.</Link></span>}</div>
           </li>
         </ol>
       </section>
