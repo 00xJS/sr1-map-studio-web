@@ -205,7 +205,8 @@ export function missionScript(m: Mission, from = 0): string {
     } else if (st.kind === 'lose') {
       fn(`clear${i}`, '', [m.noPolice && 'notoriety_set_max("police", 0)', stopClock])
       fn(`step${i}`, '', [
-        ...say, m.noPolice && 'notoriety_set_max("police", 5)', `notoriety_set("police", ${st.stars})`, 'delay(1)',
+        // Near the top of its star: at the bottom of it the game takes it off again after six seconds, wherever the player is.
+        ...say, m.noPolice && 'notoriety_set_max("police", 5)', `notoriety_set("police", ${st.stars < 5 ? st.stars + 0.9 : 5})`, 'delay(1)',
         'while (notoriety_get("police") >= 1) do', `\tdelay(${LOOK})`, 'end', done, `${p}_clear${i}()`,
       ])
     } else if (st.kind === 'pickup') {
