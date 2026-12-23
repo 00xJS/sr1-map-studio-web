@@ -1,0 +1,5 @@
+/* The health score as a grade: in the wizard (MapWizard.tsx) and in Install in game (HealthPanel.tsx HealthLine). */
+.grade { padding: 1px 7px; border-radius: 4px; background: var(--bg-input); }
+.grade-A, .grade-B { color: var(--ok, #6c6); }
+.grade-C { color: var(--warn, #e0b050); }
+.grade-D, .grade-E { color: var(--bad, #e06060); }

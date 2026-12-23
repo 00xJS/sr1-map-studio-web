@@ -101,15 +101,15 @@ export function findStairs(tris: Float32Array, flags?: Uint8Array): StairRun[] {
   }
   const runs = flights(risers)
   // Single steps: not part of any run of steps (even one left alone, a bench or a casing), nor the side of one.
+  const areas = chains.get(risers)!.map((c) => ({
+    u: c[0].up, r0: c[0].r - 1.5, r1: c[c.length - 1].r + TOP_DEPTH + 1.5,
+    t0: Math.min(...c.map((q) => q.t0)) - 1.5, t1: Math.max(...c.map((q) => q.t1)) + 1.5,
+  }))
   const besideRun = (r: Riser) => {
-    // The riser's middle in the world: along its own rise, and across.
-    const tm = (r.t0 + r.t1) / 2
-    const x = r.up[0] * r.r - r.up[1] * tm, z = r.up[1] * r.r + r.up[0] * tm
-    return chains.get(risers)!.some((c) => {
-      const u = c[0].up
+    const [x, z] = middle(r)
+    return areas.some(({ u, r0, r1, t0, t1 }) => {
       const along = x * u[0] + z * u[1], across = -x * u[1] + z * u[0]
-      const t0 = Math.min(...c.map((q) => q.t0)), t1 = Math.max(...c.map((q) => q.t1))
-      return along >= c[0].r - 1.5 && along <= c[c.length - 1].r + TOP_DEPTH + 1.5 && across >= t0 - 1.5 && across <= t1 + 1.5
+      return along >= r0 && along <= r1 && across >= t0 && across <= t1
     })
   }
   return [...runs, ...risers.filter((r) => !inFlight.has(r) && !besideRun(r)).flatMap((r) => singleSteps(r, floorAt))]
@@ -172,11 +172,22 @@ export function findRisers(tris: Float32Array, fl: Uint8Array, bvh = new Bvh(tri
   }
 
   // 2. One riser per step: triangles of the same face (same way, place and heights) side by side are merged.
+  // (Looked up by distance and height, a merge distance to a cell: a city has tens of thousands of them.)
   const risers: Riser[] = []
+  const JOIN = 0.06
+  const cells = new Map<string, number[]>()
   for (const a of raw.sort((x, y) => x.t0 - y.t0)) {
-    const b = risers.find((q) => q.up[0] * a.up[0] + q.up[1] * a.up[1] > 0.995 && Math.abs(q.r - a.r) < 0.06
-      && Math.abs(q.yb - a.yb) < 0.06 && Math.abs(q.yt - a.yt) < 0.06 && a.t0 <= q.t1 + 0.15 && a.t1 >= q.t0 - 0.15)
-    if (b) { b.t0 = Math.min(b.t0, a.t0); b.t1 = Math.max(b.t1, a.t1) } else risers.push({ ...a, up: [...a.up] })
+    const cr = Math.floor(a.r / JOIN), cy = Math.floor(a.yt / JOIN)
+    let first = Infinity
+    for (let i = cr - 1; i <= cr + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (const k of cells.get(i + ',' + j) ?? []) {
+      const q = risers[k]
+      if (k < first && q.up[0] * a.up[0] + q.up[1] * a.up[1] > 0.995 && Math.abs(q.r - a.r) < JOIN
+        && Math.abs(q.yb - a.yb) < JOIN && Math.abs(q.yt - a.yt) < JOIN && a.t0 <= q.t1 + 0.15 && a.t1 >= q.t0 - 0.15) first = k
+    }
+    if (first < Infinity) { const b = risers[first]; b.t0 = Math.min(b.t0, a.t0); b.t1 = Math.max(b.t1, a.t1); continue }
+    const at = cr + ',' + cy, list = cells.get(at)
+    if (list) list.push(risers.length); else cells.set(at, [risers.length])
+    risers.push({ ...a, up: [...a.up] })
   }
 
   return risers
@@ -189,22 +200,28 @@ const chains = new WeakMap<Riser[], Riser[][]>()
 
 function flights(risers: Riser[]): StairRun[] {
   const overlap = (a: Riser, b: Riser) => Math.min(a.t1, b.t1) - Math.max(a.t0, b.t0)
+  // By the height each starts at: only those starting where a riser ends can carry it on.
+  const LEVEL = 0.1
+  const levels = new Map<number, number[]>()
+  risers.forEach((b, j) => { const k = Math.floor(b.yb / LEVEL), list = levels.get(k); if (list) list.push(j); else levels.set(k, [j]) })
   const next = risers.map((a) => {
     const [ax, az] = middle(a)
+    const k = Math.floor(a.yt / LEVEL)
     let best = -1, bestD = Infinity
-    risers.forEach((b, j) => {
+    for (let l = k - 2; l <= k + 2; l++) for (const j of levels.get(l) ?? []) {
+      const b = risers[j]
       const dot = a.up[0] * b.up[0] + a.up[1] * b.up[1]
       // (A face too narrow to walk up, the side of a step or a bit of trim, never carries a flight on.)
-      if (b === a || dot < TURN_DOT || b.t1 - b.t0 < MIN_WIDTH) return
-      if (Math.abs(b.yb - a.yt) > 0.1) return
+      if (b === a || dot < TURN_DOT || b.t1 - b.t0 < MIN_WIDTH) continue
+      if (Math.abs(b.yb - a.yt) > 0.1) continue
       // How far on it is up the stairs, and how far to the side.
       const [bx, bz] = middle(b)
       const d = (bx - ax) * a.up[0] + (bz - az) * a.up[1], side = Math.abs(-(bx - ax) * a.up[1] + (bz - az) * a.up[0])
-      if (d < MIN_TREAD || d > Math.max(MAX_TREAD, 3 * (a.yt - a.yb))) return
+      if (d < MIN_TREAD || d > Math.max(MAX_TREAD, 3 * (a.yt - a.yb))) continue
       // Straight on: side by side with it. Turning (a curved stair): its middle within the step's width.
-      if (dot >= 0.99 ? overlap(a, b) < 0.5 * Math.min(a.t1 - a.t0, b.t1 - b.t0) : side > Math.max(a.t1 - a.t0, b.t1 - b.t0) / 2) return
-      if (d < bestD) { bestD = d; best = j }
-    })
+      if (dot >= 0.99 ? overlap(a, b) < 0.5 * Math.min(a.t1 - a.t0, b.t1 - b.t0) : side > Math.max(a.t1 - a.t0, b.t1 - b.t0) / 2) continue
+      if (d < bestD || (d === bestD && j < best)) { bestD = d; best = j }
+    }
     return best
   })
   const hasPrev = new Set(next.filter((j) => j >= 0))

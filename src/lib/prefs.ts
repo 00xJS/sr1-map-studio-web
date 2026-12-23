@@ -1,7 +1,7 @@
 // What the player chose on the Settings page, for the website and the desktop version alike: the one place these
 // choices are read, checked and kept.
 //
-//   Reading one:   prefs().players                   anywhere (also outside React, in a worker or a test)
+//   Reading one:   prefs().players                   anywhere on a page (a worker can't read them: it only sees DEFAULTS)
 //                  usePrefs((s) => s.players)        in a component, which then follows changes
 //   Changing one:  setPrefs({ players: 8 })          applied at once, in every open tab, and remembered
 //

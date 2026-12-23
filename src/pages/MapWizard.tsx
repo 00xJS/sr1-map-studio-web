@@ -1,7 +1,8 @@
 // "Generate" in the Start a map dialog: pick a setting, a layout, how many players and how busy, see it drawn and
 // checked, reroll until you like it. Each map is built in a worker (wizardClient.ts) and checked the way the editor
 // checks it (wizardPreview.ts); one that scores under the bar is quietly tried again with other seeds, and the best
-// of them is shown, with its score as a grade.
+// of them is shown, with its score as a grade. The map created is the very one in the picture: Create waits for its
+// picture. Every map shown can be stepped back to, and the ones you like kept (wizardHistory.ts).
 import { useEffect, useRef, useState } from 'react'
 import { DENSITY, LAYOUTS, SETTINGS, busyLabel, busyOf, densityFor, newSeed, type WizardLayout, type WizardOptions, type WizardSetting } from '../lib/mapWizard'
 import { mapSize } from '../lib/sampleScale'
@@ -11,9 +12,13 @@ import { gamePiecesSuit } from '../lib/gameObjects/wizardPieces'
 import { useGameSource, type GameSource } from './BuildWith'
 import { Choice, toastError } from '../ui'
 import type { Preview } from '../lib/wizardPreview'
-import { PASS, TRIES, grade, isSuperseded, wizardBuild, type CityInfo, type GameLibrary } from '../lib/wizardClient'
+import { PASS, TRIES, isSuperseded, wizardBuild, type Built, type CityInfo, type GameLibrary } from '../lib/wizardClient'
 import { choicesKey, gateScore, newGate, scoreGate, type Gate } from '../lib/wizardGate'
+import { emptyHistory, gateFor, isGame, isKept, keep, letGo, readKept, remember, shownKey, step, writeKept, type History, type Kept, type Shown } from '../lib/wizardHistory'
+import { grade, moreFindings, scoreWords, spawnWords } from '../lib/healthWords'
 import { FooterActions } from './FooterActions'
+import './score.css'
+import './wizard.css'
 
 const PLAYERS = [4, 6, 8, 10, 12]
 const GROUND_COLORS: Record<string, string> = {
@@ -84,25 +89,54 @@ function libraryOf(src: GameSource): GameLibrary | null {
   return { key: `${k}:${src.version}:${version}`, entries: src.entries, textures: src.textures, labels: src.labels, labelsVersion: src.version, cityLabels: { groups, modules } }
 }
 
-/** The choices made so far, kept while the site is open: going back or closing the dialog doesn't lose them. */
-let kept: { o: WizardOptions; name: string } | null = null
+/** The choices made so far and the maps shown, kept while the site is open: going back or closing the dialog doesn't lose them. */
+let left: { o: WizardOptions; name: string } | null = null
+let shownBefore: History = emptyHistory
 
-export function MapWizard({ busy, progress = null, footer = null, onCreate, initial, game = false }: { busy: boolean; progress?: string | null; footer?: HTMLElement | null; onCreate: (s: Sample) => void; initial?: WizardOptions; game?: boolean }) {
-  const [o, setO] = useState<WizardOptions>(() => initial ?? kept?.o ?? { setting: 'downtown', layout: 'blocks', players: 10, density: 'normal', seed: newSeed() })
-  const [name, setName] = useState((initial ? initial.name : kept?.name) ?? '')
-  useEffect(() => { kept = { o, name } }, [o, name])
+/** A map on its way to the screen: the choices it is for, and what came of them. */
+interface Showing extends Built { o: WizardOptions; key: string }
+
+/**
+ * The picture and checks of a map (wizardPreview.ts). The last picture stays up while the next is drawn, marked `old`:
+ * nothing else about it is kept. `again` starts it over (the game files were just opened).
+ */
+function usePreview(built: Showing | null, again: number, onDone: (b: Showing, health: number | null) => void): (Preview & { old: boolean }) | null {
+  const [seen, setSeen] = useState<{ of: Sample; p: Preview } | null>(null)
+  const done = useRef(onDone)
+  done.current = onDone
+  useEffect(() => {
+    if (!built) return
+    let stop: (() => void) | null = null, gone = false, told = false
+    const update = (p: Preview) => {
+      // (Until its own picture is drawn, the last one stays; where none can be drawn, its checks alone.)
+      const mine = !!p.angle || p.stage === 'done'
+      setSeen((q) => ({ of: mine ? built.sample : q?.of ?? built.sample, p: mine ? p : { ...p, angle: q?.p.angle, top: q?.p.top } }))
+      if (p.stage === 'done' && !told) { told = true; done.current(built, p.health ?? null) }
+    }
+    // A moment's pause, so dragging the busy slider doesn't start a preview per step.
+    const t = setTimeout(() => void import('../lib/wizardPreview').then((m) => { if (!gone) stop = m.previewMap(built.sample, update, built.input) }), 350)
+    return () => { gone = true; clearTimeout(t); stop?.() }
+  }, [built, again])
+  if (!seen) return null
+  // Another map is on its way: the picture is still the last one's.
+  return seen.of === built?.sample ? { ...seen.p, old: false } : { angle: seen.p.angle, top: seen.p.top, stage: 'shells', models: [0, 0], old: true }
+}
+
+export function MapWizard({ busy, progress = null, done, footer = null, onCreate, onPieces, initial, game = false }: { busy: boolean; progress?: string | null; done?: number; footer?: HTMLElement | null; onCreate: (s: Sample) => void; onPieces?: (game: boolean) => void; initial?: WizardOptions; game?: boolean }) {
+  const [o, setO] = useState<WizardOptions>(() => initial ?? left?.o ?? { setting: 'downtown', layout: 'blocks', players: 10, density: 'normal', seed: newSeed() })
+  const [name, setName] = useState((initial ? initial.name : left?.name) ?? '')
+  useEffect(() => { if (!busy) left = { o, name } }, [o, name, busy])
   // Game pieces (chosen at the top of the dialog, BuildWith.tsx): the player's library and their labels for it.
   const src = useGameSource()
   const gameOn = game && !!src.entries && gamePiecesSuit(o.setting)
   const lib = gameOn ? libraryOf(src) : null
+  const pieces = lib?.key ?? 'site'
   // The choices a score is about (wizardGate.ts): new ones, or other pieces, start the gate again from the seed showing.
-  const key = choicesKey(o, lib?.key ?? 'site')
+  const key = choicesKey(o, pieces)
   const [gate, setGate] = useState<Gate>(() => newGate(key, o.seed))
   if (gate.key !== key) setGate(newGate(key, o.seed))
-  const set = (patch: Partial<WizardOptions>) => setO((x) => ({ ...x, ...patch }))
-  const reroll = () => { const seed = newSeed(); setGate(newGate(key, seed)); set({ seed }) }
   // Built in the worker; the last map stays up until the next one is in.
-  const [built, setBuilt] = useState<{ o: WizardOptions; key: string; sample: Sample; city?: CityInfo } | null>(null)
+  const [built, setBuilt] = useState<Showing | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let live = true
@@ -110,29 +144,82 @@ export function MapWizard({ busy, progress = null, footer = null, onCreate, init
     wizardBuild(o, lib).then((r) => { if (live) setBuilt({ o, key, ...r }) }, (e) => { if (live && !isSuperseded(e)) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
   }, [o, lib?.key])
-  /** The check's score for the map showing: under the bar, the next seed; after the last, the best of them. Ignored unless it is for what is showing now. */
-  const scored = (forKey: string, seed: number, health: number | null) => {
-    if (forKey !== key || seed !== o.seed) return
-    const r = scoreGate(gate, forKey, seed, health)
+  /** The check's score for the map showing: under the bar, the next seed; after the last, the best of them. Ignored unless it is for what is showing now, and once that is being created. */
+  const scored = (b: Showing, health: number | null) => {
+    if (busy || b.key !== key || b.o.seed !== o.seed) return
+    const r = scoreGate(gate, b.key, b.o.seed, health)
     if (r.gate !== gate) setGate(r.gate)
     if (r.next !== null) setO((x) => ({ ...x, seed: r.next! }))
   }
-  const sample = built?.sample, city = built?.city
+  const [again, setAgain] = useState(0)
+  const seen = usePreview(built, again, scored)
+  // What is created: the map in the picture. One with game models is ready once they are in and it is finished on
+  // them (without the game files open, or if its checks couldn't run, once its boxes are drawn: it is finished as it is built).
+  const current = !!built && built.o === o && built.key === key
+  // (From the moment another is asked for, the picture up is the last one's.)
+  const p = seen && { ...seen, old: seen.old || !current }
+  const made = built && p && !p.old && (p.angle || p.stage === 'done') ? p.map ?? (p.needFolder || p.error ? built.sample : null) : null
+  const sample = (p && !p.old && p.map) || built?.sample, city = built?.city
   const create = async () => {
-    if (!sample) return
+    if (!made) return
+    note()
     // Placing the models needs the game files open (the browser may ask for the folder once).
     if (city) try { await connect(true) } catch (e) { toastError(e instanceof NeedGameFolder ? new Error('Choose your Saints Reborn folder so the wizard can bring in the models from your game.') : e); return }
-    kept = null
-    onCreate({ ...sample, name: name.trim() || sample.name, ...(city?.used && city.problems.length ? { problems: city.problems } : {}) })
+    // No more seeds: this is the one.
+    setGate((g) => ({ ...g, done: true }))
+    left = null
+    onCreate({ ...made, name: name.trim() || made.name, ...(city?.used && city.problems.length ? { problems: city.problems } : {}) })
   }
-  const current = !!built && built.o === o && built.key === key
   const searching = !gate.done && gate.scores.length > 0 ? gate.scores.length : 0
+
+  // ---- the maps shown so far, and the ones kept.
+  const [history, setHistory] = useState<History>(shownBefore)
+  const [kept, setKept] = useState<Kept[]>(readKept)
+  useEffect(() => { shownBefore = history }, [history])
+  const now: Shown = { o, pieces, health: gateScore(gate, key, o.seed) ?? (p && !p.old ? p.health : undefined) }
+  /** The history with the map on screen in it. */
+  const noted = () => (made ? remember(history, now) : history)
+  const note = () => setHistory(noted())
+  const settled = gate.done && !!made
+  useEffect(() => {
+    if (!settled) return
+    note()
+    // One kept before it was scored gets its score.
+    const k = kept.find((x) => shownKey(x) === shownKey(now))
+    if (k && now.health !== undefined && k.health !== now.health) saveKept(kept.map((x) => (x === k ? { ...k, ...now } : x)))
+  }, [settled, key, o.seed, now.health])
+  const saveKept = (list: Kept[]) => { setKept(list); writeKept(list) }
+  const set = (patch: Partial<WizardOptions>) => { note(); setO((x) => ({ ...x, ...patch })) }
+  const reroll = () => { note(); const seed = newSeed(); setGate(newGate(key, seed)); setO((x) => ({ ...x, seed })) }
+  /** Shows a map again as it was: its choices, its seed and what it was built from. */
+  const goTo = (s: Shown) => {
+    const wants = isGame(s)
+    // (The cyber grid has only the site's pieces, whatever is chosen.)
+    if (wants !== game && (wants || gamePiecesSuit(s.o.setting))) onPieces?.(wants)
+    setGate(gateFor(s, wants ? libraryOf(src)?.key ?? 'game' : 'site'))
+    setO({ ...s.o })
+  }
+  const canShow = (s: Shown) => !isGame(s) || !!src.entries
+  const move = (by: number) => {
+    const h = noted(), here = h.list[h.at]
+    // A map not finished yet isn't one of them: back from it is the last one that is.
+    const r = step(h, by < 0 && here && shownKey(here) !== shownKey(now) ? 0 : by)
+    if (r) { setHistory(r.history); goTo(r.to) }
+  }
+  const onIt = !!history.list[history.at] && shownKey(history.list[history.at]) === shownKey(now)
+  const place = onIt ? history.at : history.list.length
+  const keepNow = async () => {
+    if (isKept(kept, now)) { saveKept(letGo(kept, now)); return }
+    // The game's models stay out of what the browser keeps for the site.
+    const pic = !lib && p?.angle ? await smallPicture(p.angle).catch(() => undefined) : undefined
+    setKept((list) => { const next = keep(list, { ...now, name: name.trim() || (sample?.name ?? 'Map'), pic }); writeKept(next); return next })
+  }
   const level = busyOf(o)
   const size = sample && mapSize(sample)
   const count = (...t: string[]) => (sample ? sample.markers.filter(([m]) => t.includes(m)).length : 0)
   return (
     <div className="wizard">
-      <div className="col" style={{ gap: 12, flex: '1 1 300px', minWidth: 0 }}>
+      <fieldset className="wizard-set col" disabled={busy} style={{ gap: 12, flex: '1 1 300px', minWidth: 0 }}>
         <div className="col" style={{ gap: 6 }}>
           <span className="section-title">Setting</span>
           <div className="row wrap">
@@ -176,9 +263,34 @@ export function MapWizard({ busy, progress = null, footer = null, onCreate, init
           <span className="section-title">Name</span>
           <input value={name} placeholder={sample?.name ?? `${SETTINGS[o.setting].label} ${LAYOUTS[o.layout].label}`} onChange={(e) => setName(e.target.value)} maxLength={40} />
         </label>
-      </div>
+        {kept.length > 0 && (
+          <div className="col" style={{ gap: 6 }}>
+            <span className="section-title">Maps you kept <span className="faint">{kept.length}</span></span>
+            <ul className="kept-maps">
+              {kept.map((k) => (
+                <li key={shownKey(k)} className={shownKey(k) === shownKey(now) ? 'on' : undefined}>
+                  <button className="kept-map" disabled={!canShow(k)} onClick={() => { note(); goTo(k) }} aria-current={shownKey(k) === shownKey(now) || undefined}
+                    title={canShow(k) ? `Show ${k.name} again` : 'Load your game library to see this one: it is built from Game pieces'}>
+                    {k.pic ? <img src={k.pic} alt="" /> : <span className="kept-icon" aria-hidden>{SETTINGS[k.o.setting]?.icon}</span>}
+                    <span className="kept-name">{k.name}</span>
+                    <span className="faint">{k.health !== undefined ? scoreWords(k.health) : 'Not checked yet'}</span>
+                  </button>
+                  <button className="kept-off" aria-label={`Let go of ${k.name}`} title="Let go of it" onClick={() => saveKept(letGo(kept, k))}>×</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </fieldset>
       <div className="col" style={{ gap: 6, flex: '1 1 300px', alignItems: 'stretch', minWidth: 0 }}>
-        {sample && built ? <MapPreview sample={sample} seed={built.o.seed} forKey={built.key} progress={progress} searching={searching} gate={gate} onScored={scored} /> : <div className="sk" style={{ aspectRatio: '1' }} aria-busy="true" />}
+        {sample && built ? <MapPreview p={p} health={now.health} progress={progress} done={done} searching={searching} gate={gate} onAgain={() => setAgain((n) => n + 1)} /> : <div className="sk" style={{ aspectRatio: '1' }} aria-busy="true" />}
+        <div className="row wrap wizard-steps">
+          <button className="sm" disabled={busy || place < 1} onClick={() => move(-1)} title="The map shown before this one">← Previous</button>
+          <button className="sm" disabled={busy || !onIt || place >= history.list.length - 1} onClick={() => move(1)} title="The map shown after this one">Next →</button>
+          {history.list.length > 1 && onIt && <span className="faint small">{place + 1} of {history.list.length}</span>}
+          <span className="grow" />
+          <button className={'sm' + (isKept(kept, now) ? ' on' : '')} aria-pressed={isKept(kept, now)} disabled={busy || !made} onClick={() => void keepNow()} title="Keep this map in the wizard, to come back to it any time in this browser">{isKept(kept, now) ? '★ Kept' : '☆ Keep'}</button>
+        </div>
         {error && <span className="small warn">The wizard couldn't build this one ({error}). Reroll for another.</span>}
         {sample ? <Sketch s={sample} /> : <div className="sk" style={{ aspectRatio: '1', maxWidth: 420 }} />}
         {size && (
@@ -193,7 +305,7 @@ export function MapWizard({ busy, progress = null, footer = null, onCreate, init
       </div>
       <FooterActions footer={footer}>
         <button onClick={reroll} disabled={busy} title="Same choices, a different map">🎲 Reroll</button>
-        <button className="primary" disabled={busy || !current} onClick={() => void create()}>Create this map</button>
+        <button className="primary" disabled={busy || !made} title={made ? 'Makes the map in the picture' : "Waits for this map's own picture"} onClick={() => void create()}>Create this map</button>
       </FooterActions>
     </div>
   )
@@ -241,15 +353,20 @@ function LeftOut({ list }: { list: { name: string; why: string }[] }) {
   )
 }
 
-/**
- * What the map's own checks found that nobody has to deal with, in a line. Invisible walls always go at export. Steep
- * stairs get their ramps as the map opens only when it has models from the game (startBuild.ts `checks`); on the
- * site's pieces they are the Check tab's Fix all.
- */
-export function putRight(stairs = 0, walls = 0, game = false): string {
-  const steep = stairs === 1 ? '1 steep staircase' : `${stairs} steep stairs`
-  const done = [stairs && game && `${stairs === 1 ? 'a ramp' : 'ramps'} on ${steep}`, walls && `${walls} invisible wall${walls === 1 ? '' : 's'} removed`].filter(Boolean)
-  return [done.length && `Fixed for you: ${done.join(', ')}.`, stairs && !game && `${steep}: Fix all in the Check tab adds ramps.`].filter(Boolean).join(' ')
+/** What was put right in the map before it was shown, in a line: ramps over its steep stairs, and the invisible walls the export always leaves out. */
+export function putRight(stairs = 0, walls = 0): string {
+  const done = [stairs && `${stairs === 1 ? 'a ramp on 1 steep staircase' : `ramps on ${stairs} steep stairs`}`, walls && `${walls} invisible wall${walls === 1 ? '' : 's'} removed`].filter(Boolean)
+  return done.length ? `Fixed for you: ${done.join(', ')}.` : ''
+}
+
+/** A picture small enough to keep with a map's choices (a few KB). */
+async function smallPicture(url: string): Promise<string> {
+  const img = await createImageBitmap(await (await fetch(url)).blob())
+  const c = document.createElement('canvas')
+  c.width = c.height = 128
+  c.getContext('2d')!.drawImage(img, 0, 0, 128, 128)
+  img.close()
+  return c.toDataURL('image/webp', 0.8)
 }
 
 /** How far the preview has got, 0..1, for its bar. */
@@ -257,64 +374,53 @@ const stageDone = (p: Preview | null) => !p ? 0.05 : p.stage === 'shells' ? 0.15
 
 /**
  * The map as it will be built, at a 3/4 angle and from above: the site's shapes and the game models' boxes first,
- * then each game model as it comes in, then the checks the editor runs once it is open (wizardPreview.ts). Its
- * health goes to `onScored` for the quality gate; while the map is being built, its progress is drawn over it.
+ * then each game model as it comes in, then the checks the editor runs once it is open (usePreview). The last map's
+ * picture is dimmed until this one's is drawn; while the map is being built, its progress is drawn over it.
  */
-function MapPreview({ sample, seed, forKey, progress, searching, gate, onScored }: { sample: Sample; seed: number; forKey: string; progress: string | null; searching: number; gate: Gate; onScored: (key: string, seed: number, health: number | null) => void }) {
-  const [p, setP] = useState<Preview | null>(null)
-  const [tries, setTries] = useState(0)
-  const report = useRef(onScored)
-  report.current = onScored
-  useEffect(() => {
-    let stop: (() => void) | null = null, gone = false, told = false
-    // The last pictures stay up until the new ones come; its checks don't.
-    setP((q) => q && { angle: q.angle, top: q.top, stage: 'shells', models: [0, 0] })
-    const update = (q: Preview) => {
-      setP(q)
-      if (q.stage === 'done' && !told) { told = true; report.current(forKey, seed, q.health ?? null) }
-    }
-    // A moment's pause, so dragging the busy slider doesn't start a preview per step.
-    const t = setTimeout(() => void import('../lib/wizardPreview').then((m) => { if (!gone) stop = m.previewMap(sample, update) }), 350)
-    return () => { gone = true; clearTimeout(t); stop?.() }
-  }, [sample, tries])
+function MapPreview({ p, health, progress, done, searching, gate, onAgain }: { p: (Preview & { old: boolean }) | null; health?: number; progress: string | null; done?: number; searching: number; gate: Gate; onAgain: () => void }) {
   const openFolder = async () => {
-    try { await connect(true); setTries((n) => n + 1) } catch (e) { toastError(e instanceof NeedGameFolder ? new Error('Choose your Saints Reborn folder to see the models from your game.') : e) }
+    try { await connect(true); onAgain() } catch (e) { toastError(e instanceof NeedGameFolder ? new Error('Choose your Saints Reborn folder to see the models from your game.') : e) }
   }
-  const status = !p ? 'Drawing…'
+  const status = !p || p.old ? 'Drawing…'
     : p.stage === 'shells' ? 'Drawing the shapes…'
       : p.stage === 'models' ? `Bringing in models from your game (${p.models[0]}/${p.models[1]})…`
         : p.stage === 'checks' ? 'Checking it the way the editor will…' : ''
-  const shown = gateScore(gate, forKey, seed) ?? p?.health
-  const fixes = p ? putRight(p.stairs, p.walls, sample.parts.some((x) => x.game)) : ''
-  const tried = gate.done && gate.key === forKey && gate.scores.length > 1 ? gate.scores.length : 0
+  const fixes = p && !p.old ? putRight(p.stairs, p.walls) : ''
+  const tried = gate.done && gate.scores.length > 1 ? gate.scores.length : 0
+  const says = p && !p.old ? [...(p.spawns ? [spawnWords(p.spawns)] : []), ...moreFindings(p.findings ?? []).slice(0, 1)] : []
   return (
     <div className="col" style={{ gap: 6 }}>
       <div className="preview-box">
-        {p?.angle ? <img src={p.angle} alt="The map at a 3/4 angle" className="preview-angle" /> : <div className="sk preview-fill" />}
-        {p?.top && <img src={p.top} alt="The map from above" title="From above" className="preview-top" />}
+        {p?.angle ? <img src={p.angle} alt={p.old ? 'The map before this one' : 'The map at a 3/4 angle'} className={'preview-angle' + (p.old ? ' preview-old' : '')} /> : <div className="sk preview-fill" />}
+        {p?.top && <img src={p.top} alt={p.old ? '' : 'The map from above'} title={p.old ? undefined : 'From above'} className={'preview-top' + (p.old ? ' preview-old' : '')} />}
         {!progress && (status || searching > 0) && (
           <div className="preview-bar">
             <span className="small">{searching ? `Scored ${gate.scores[searching - 1][1]}, under ${PASS}: trying another seed (${searching + 1} of ${TRIES})…` : status}</span>
-            <div className="progress determinate"><div style={{ width: `${Math.round(stageDone(p) * 100)}%` }} /></div>
+            <div className="progress determinate"><div style={{ width: `${Math.round(stageDone(p?.old ? null : p) * 100)}%` }} /></div>
           </div>
         )}
-        {progress && (
-          <div className="preview-building" role="status">
-            <span className="small">{progress}</span>
-            <div className="progress"><div /></div>
-          </div>
-        )}
+        {progress && <Building text={progress} done={done} />}
       </div>
       {p?.needFolder && <span className="small faint">The game models show as boxes until this tab can read your game files: <button className="link small" onClick={() => void openFolder()}>choose your Saints Reborn folder</button>.</span>}
-      {shown !== undefined && (
+      {health !== undefined && (
         <span className="small">
-          <b className={'grade grade-' + grade(shown)} title={`Health ${shown}/100 on the editor's health check`}>Grade {grade(shown)} · {shown}/100</b>
+          <b className={'grade grade-' + grade(health)} title={`Health ${health}/100, the same as on the editor's Check tab`}>{scoreWords(health)}</b>
           {tried > 0 && <span className="faint"> · the best of {tried} seeds</span>}
-          {p?.findings?.length ? <span className="faint"> · {p.findings.join(' ')}</span> : null}
+          {says.length > 0 && <span className="faint"> · {says.join(' ')}</span>}
         </span>
       )}
       {fixes && <span className="small faint">{fixes}</span>}
       {p?.error && <span className="small faint">The checks couldn't run here ({p.error}); they run again once the map is open.</span>}
+    </div>
+  )
+}
+
+/** A build's progress over a map's picture: what it is doing, and how far it has got when that is known. */
+export function Building({ text, done }: { text: string; done?: number }) {
+  return (
+    <div className="preview-building" role="status">
+      <span className="small">{text}</span>
+      {done === undefined ? <div className="progress"><div /></div> : <div className="progress determinate"><div style={{ width: `${Math.round(done * 100)}%` }} /></div>}
     </div>
   )
 }

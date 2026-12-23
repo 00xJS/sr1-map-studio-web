@@ -1,6 +1,6 @@
 import { db, requestPersistence } from '../lib/db'
 import { nameApart } from '../lib/myWork'
-import { buildFrom, buildSample } from '../lib/samples'
+import { buildMap } from '../lib/buildMap'
 import { queueEdits } from '../lib/pendingEdits'
 import { NeedGameFolder, connect } from '../lib/gameObjects/client'
 
@@ -17,10 +17,7 @@ export async function startFromSample(id: string, compact: boolean, onProgress?:
   if (game) {
     try { await connect(true) } catch (e) { throw e instanceof NeedGameFolder ? new Error('Choose your Saints Reborn folder so the models can come in from your game.') : e }
   }
-  const p = game ? await buildFrom(game, onProgress) : await buildSample(id, onProgress, { compact })
-  // The same spawn and weapon fix as the Start a map dialog's (startBuild.ts).
-  const { fixSpawnsBeforeOpen } = await import('./startBuild')
-  await fixSpawnsBeforeOpen(p, !!game, onProgress)
+  const p = await buildMap({ sample: game ?? id, small: compact }, onProgress)
   await nameApart(p)
   await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
   if (game) queueEdits(p.id, { actions: [], label: 'Game pieces', checks: true })

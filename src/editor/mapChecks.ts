@@ -5,6 +5,7 @@ import { editJob, isCurrent, mapRun, useEditor } from './store'
 import { addStairRamps, solidTriangles } from './stairActions'
 import { runHealthCheck, useHealth } from './health'
 import { findSlivers } from '../lib/invisibleWalls'
+import { scoreWords, spawnCounts, spawnWords } from '../lib/healthWords'
 import { toast, toastError } from '../ui'
 
 /** Runs the checks on the open map; `found`: what the wizard noted while building it. Returns the summary's lines. */
@@ -24,7 +25,7 @@ export async function runMapChecks(found: string[] = []): Promise<string[]> {
   const report = useHealth.getState().report
   const removed = useEditor.getState().project?.settings.remove_invisible_walls !== false
   const lines = [
-    report ? `Health ${report.score}/100${report.findings[0] ? `: ${report.findings[0]}` : ''} (Check tab: Sight lines shows it on the map).` : 'The health check didn\'t finish (Check tab → Check again).',
+    report ? `${scoreWords(report.score)}. ${spawnWords(spawnCounts(report))} (Check tab: Sight lines shows it on the map).` : 'The health check didn\'t finish (Check tab → Check again).',
     ...(ramps ? [`${ramps} flight${ramps === 1 ? '' : 's'} of stairs too tall to run up got invisible ramps.`] : []),
     ...(walls?.count ? [`${walls.count} invisible wall${walls.count === 1 ? '' : 's'} (paper-thin triangles in the models): ${removed ? 'left out of the collision at export' : 'kept at export, as Remove invisible walls is off'}.`] : []),
     ...found,

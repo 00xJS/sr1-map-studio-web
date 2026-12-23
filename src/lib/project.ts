@@ -278,8 +278,11 @@ export function newProject(name?: string): Project {
 
 /** A new map the player starts here (not one opened or imported), as their Settings page says new maps begin: its
  *  weather, and who made it. How many players and what to build with are asked before there is a map (prefs.ts). */
-export function startProject(name = 'Untitled map'): Project {
-  const p = newProject(name), { clearWeather, playerName } = prefs()
+export const startProject = (name = 'Untitled map'): Project => startedHere(newProject(name))
+
+/** Those choices put on a map just made. A map built in a worker (buildMap.ts) gets them on the page: a worker can't read them. */
+export function startedHere(p: Project): Project {
+  const { clearWeather, playerName } = prefs()
   p.settings.always_clear_weather = clearWeather
   if (playerName.trim()) p.author = playerName.trim()
   return p
