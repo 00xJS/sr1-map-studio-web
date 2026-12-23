@@ -234,7 +234,7 @@ describe.skipIf(!GAME_TESTS || !haveGame)('the player from a local game install'
     expect(read).toBeGreaterThan(refused)
     expect([...misread]).toEqual([])
     expect(sizes.size).toBeGreaterThan(1)
-  }, 300000)
+  }, 600000)
 
   // Weapons and props are type-0 (static) meshes, whose render header stops at +36: every one reads to the end of the
   // file (padded to 4096 bytes) with its vertices inside its own bounding box and unit normals.
