@@ -9,7 +9,7 @@
 // an account show the site's own picture.
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { saveOrThrow, useEditor } from '../editor/store'
+import { saveNow, useEditor } from '../editor/store'
 import { useUser } from '../lib/backend'
 import { fmtBytes } from '../lib/files'
 import { Check, Field, Modal, confirmDialog, toast, toastError } from '../ui'
@@ -41,7 +41,7 @@ export function ShareDialog({ projectId, onClose }: { projectId: string; onClose
   useEffect(() => {
     let live = true
     ;(async () => {
-      await saveOrThrow()
+      await saveNow()
       const p = useEditor.getState().project
       if (!p) return
       const result = await planShare(p, { title: p.name, onProgress: (t) => live && setStatus(t) })
