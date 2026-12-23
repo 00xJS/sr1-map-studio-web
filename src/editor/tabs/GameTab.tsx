@@ -7,6 +7,7 @@ import { getViewer } from '../Viewport'
 import { More } from '../More'
 import { GameFilesButton } from '../RetailMarkerFields'
 import { WeaponPicks } from '../../WeaponPicks'
+import { ModDownload } from '../../ModDownload'
 import { Check, Field, FileButton, NumberInput, Status, infoDialog, toastError } from '../../ui'
 import { statusSentence, triedInGame } from '../../lib/featureStatus'
 import { minimapMode, minimapPad } from '../../lib/minimap'
@@ -112,6 +113,7 @@ export function StartingWeapons() {
       <span className="faint small">{chosen.length
         ? "Players get these each time they spawn, with ammo, the first one in hand. It needs the SR1 Map Studio mod in the host's game: without it they get the game's own weapons. Weapons the host turns on in the lobby are given instead of these."
         : 'Players spawn with what the game gives in each mode. Choosing your own needs the SR1 Map Studio mod in the host\'s game.'}</span>
+      {chosen.length > 0 && <ModDownload />}
     </div>
   )
 }

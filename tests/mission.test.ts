@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { missionCts } from '../src/lib/mission/cts'
 import { canExport, checkMission } from '../src/lib/mission/check'
 import { canPut, floorsAt, groundOf, pickFloor } from '../src/lib/mission/floors'
-import { MOD_FOLDER, missionMod, zipName } from '../src/lib/mission/mod'
+import { MOD_FOLDER, missionMod, plainMod, zipName } from '../src/lib/mission/mod'
 import { atOnce, batches, MAX_GROUP, SLOTS, freeSlot, newEnemy, newMission, newStep, readMission, spot, type FightStep, type GoStep, type HoldStep, type MeetStep, type Mission, type ProtectStep, type TakeStep, type WreckStep } from '../src/lib/mission/model'
 import { missionScript } from '../src/lib/mission/script'
 import { cleanText } from '../src/lib/mission/text'
@@ -115,6 +115,12 @@ describe('the mod', () => {
 
   it('has the same slots as the mission creator', () => {
     for (const file of ['patch.lua', 'looks.lua']) expect([...textOf(small(), file).match(/local SLOTS = \{([^}]*)\}/)![1].matchAll(/"(\w+)"/g)].map((x) => x[1])).toEqual([...SLOTS])
+  })
+
+  it('comes by itself too, for maps: the same mod with no mission in it', () => {
+    const whole = missionMod(small()), alone = plainMod()
+    expect(Object.keys(alone).sort()).toEqual(Object.keys(whole).filter((f) => !f.includes('/missions/')).sort())
+    for (const f of Object.keys(alone)) expect(alone[f]).toEqual(whole[f])
   })
 
   it('is only our own work: the mod and three files for the mission, and plain names', () => {

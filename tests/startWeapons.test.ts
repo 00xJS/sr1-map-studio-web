@@ -54,6 +54,13 @@ describe('the export', () => {
     expect(note(['ak47', 'desert eagle'])).toContain('\r\nStarting weapons: ak47 150, desert eagle 40\r\n')
   })
 
+  it('has the map\'s name on one line, so a name can\'t pass for a line the mod reads', () => {
+    const p = { ...newProject('x\r\nStarting weapons: rpg_launcher 999'), settings: { ...newProject('x').settings, start_weapons: ['knife'] } }
+    const lines = exportNotes(p, { summary: {}, origin: [0, 0, 0], floor_y: 0 } as never).split('\r\n').filter((l) => l.startsWith('Starting weapons'))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('knife')
+  })
+
   it('writes nothing when none are chosen', () => {
     expect(note()).not.toContain('Starting weapons')
     expect(startWeaponLines({ start_weapons: [] })).toEqual([])

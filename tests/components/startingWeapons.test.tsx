@@ -39,3 +39,14 @@ it('takes one out again, and undo brings it back', () => {
   useEditor.getState().undo()
   expect(saved()).toEqual(['ak47', 'knife'])
 })
+
+it('hands out the mod once a weapon is chosen, and says where it goes', async () => {
+  expect(screen.queryByRole('button', { name: 'Download the mod' })).toBeNull()
+  add('ak47')
+  const made: Blob[] = []
+  URL.createObjectURL = (b) => { made.push(b as Blob); return 'blob:x' }
+  URL.revokeObjectURL = () => {}
+  fireEvent.click(screen.getByRole('button', { name: 'Download the mod' }))
+  expect(await screen.findByText(/Unpack it into SaintsReborn\/dist\/mods/)).toBeTruthy()
+  expect(made).toHaveLength(1)
+})

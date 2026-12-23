@@ -202,7 +202,8 @@ export function exportNotes(p: Project, r: ExportResult) {
   const s = r.summary
   return [
     `Exported by SR1 Map Studio (web) on ${new Date().toISOString()}`,
-    `Project: ${p.name}`,
+    // (On one line: the mod reads the lines below by how they begin.)
+    `Project: ${p.name.replace(/[\r\n]+/g, ' ')}`,
     // For the SR1 Map Studio mod's playtest log and for installing over this project's own map without asking.
     ...(r.origin ? exportFactLines({ projectId: p.id, origin: r.origin, worldScale: p.settings.world_scale || 0.5, mirrorX: p.settings.mirror_x, floorY: r.floor_y ?? 0 }) : [`Project id: ${p.id}`]),
     // For the mod too: what players spawn with (game-mod/loadout.lua).
