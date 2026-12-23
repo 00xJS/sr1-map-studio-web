@@ -15,7 +15,7 @@ import { saveCurrentView, useSavedViews } from './savedViews'
 import { Modal, toast } from '../ui'
 import { AI_AVAILABLE } from '../lib/portable'
 import { normalize, prefabEntries } from '../lib/prefabIndex'
-import { isKey, keyLabel } from '../lib/keys'
+import { keyLabel, pressedAction } from '../lib/keys'
 import { scrollHow } from '../lib/prefs'
 
 export interface Command { id: string; label: string; group: 'Actions' | 'Tools' | 'Settings' | 'Keys' | 'Prefabs'; keys?: string; /** The action whose keys those are (lib/keys.ts). */ act?: string; hint?: string; run: () => void }
@@ -139,7 +139,7 @@ export function CommandPalette({ actions }: { actions: PaletteActions }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // (Only with Ctrl: a plain letter is typed in the box.)
-      if ((e.ctrlKey || e.metaKey) && isKey(e, 'palette')) { e.preventDefault(); e.stopPropagation(); toggleOverlay('palette', false) }
+      if ((e.ctrlKey || e.metaKey) && pressedAction(e, ['edit']) === 'palette') { e.preventDefault(); e.stopPropagation(); toggleOverlay('palette', false) }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULTS, PREFS_KEY, TEXT_SCALE, applyLook, cleanPrefs, loadPrefs, prefs, resetPrefs, setPrefs, usePrefs } from '../src/lib/prefs'
-import { newProject, startProject } from '../src/lib/project'
+import { becomeMap, isUntitled, newProject, startProject } from '../src/lib/project'
 import { helpText } from '../src/lib/exporter'
 import { heuristicPlan } from '../src/lib/aiReview'
 import { newMission } from '../src/lib/mission/model'
@@ -107,6 +107,22 @@ describe('new maps', () => {
     expect(helpText('Docks', '', 'Ace')).toBe('Docks: a custom map by Ace, made with SR1 Map Studio.')
     expect(helpText('Docks', '')).toBe('Docks: a custom map made with SR1 Map Studio.')
     expect(helpText('Docks', 'Fight here', 'Ace')).toBe('Fight here')
+  })
+
+  it('begun in an open empty map get the same: weather, name, sky and sound', () => {
+    const open = newProject('Untitled map 2')
+    setPrefs({ clearWeather: false, playerName: 'Some Player' })
+    const sample = startProject('Docks')
+    Object.assign(sample.settings, { sky_texture: '/work/f/x/sky.png', ambience: 'amb_mp_arena', display_name: 'Docks' })
+    sample.files = { '/work/f/x/sky.png': {} as never }
+    becomeMap(open, sample)
+    expect([open.name, open.author, open.settings.always_clear_weather, open.settings.sky_texture, open.settings.ambience, open.settings.display_name]).toEqual(['Docks', 'Some Player', false, '/work/f/x/sky.png', 'amb_mp_arena', 'Docks'])
+    expect(open.files['/work/f/x/sky.png']).toBeTruthy()
+    // What was typed for this map stays.
+    const mine = { ...newProject('My yard'), author: 'Someone' }
+    becomeMap(mine, sample)
+    expect([mine.name, mine.author]).toEqual(['My yard', 'Someone'])
+    expect([isUntitled('Untitled map'), isUntitled('Untitled map 12'), isUntitled('Untitled maple'), isUntitled('Docks 2')]).toEqual([true, true, false, false])
   })
 
   it('from a description are for as many players as chosen, unless it says', () => {

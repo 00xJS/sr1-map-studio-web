@@ -288,6 +288,25 @@ export function startedHere(p: Project): Project {
   return p
 }
 
+/** Still called what a blank map starts as ("Untitled map", or "Untitled map 2" beside another). */
+export const isUntitled = (name: string) => /^Untitled map( \d+)?$/.test(name.trim())
+
+/**
+ * An open map with nothing in it becomes `p`, a map just built from a sample or the wizard: what p was built with
+ * (its sky picture and background sound too) and what the player's new maps start with. A name typed for the map, or
+ * for who made it, stays.
+ */
+export function becomeMap(d: Project, p: Project) {
+  d.scene_items = p.scene_items
+  d.markers = p.markers
+  d.lights = p.lights
+  d.files = { ...d.files, ...p.files }
+  const { modes, base_name, display_name, sky_texture, ambience, always_clear_weather } = p.settings
+  Object.assign(d.settings, { modes, base_name, display_name, always_clear_weather }, sky_texture && { sky_texture }, ambience && { ambience })
+  if (isUntitled(d.name)) d.name = p.name
+  if (!d.author?.trim() && p.author) d.author = p.author
+}
+
 export function newMarker(type: string, position: Vec3 = [0, 0, 0]): Marker {
   const m: Marker = {
     uid: uid(), type, position, yaw: 0, label: '', weapon: 'ak47', vehicle: 'car_2dr_sports03',

@@ -6,7 +6,7 @@ import { Choice, toast } from '../ui'
 import { KEPT_IN, PORTABLE } from '../lib/portable'
 import { coarsePointer, narrowScreen } from '../lib/touch'
 import { checksAtStart, setChecksAtStart } from '../lib/updates'
-import { KEYS, comboLabel, comboOf, isChanged, keyLabel, resetKey, resetKeys, setKey, useKeys, type KeyDef, type KeyGroup } from '../lib/keys'
+import { KEYS, comboLabel, comboOf, heldName, isChanged, keyLabel, resetKey, resetKeys, setKey, useKeys, type KeyDef, type KeyGroup } from '../lib/keys'
 import { NAME_MAX, NUDGE_STEPS, PLAYER_COUNTS, prefs, resetPrefs, setPrefs, systemLessMotion, usePrefs, type Prefs, type TextSize, type ThemeMode } from '../lib/prefs'
 import { THEME_NAMES } from '../ThemeToggle'
 import './settings.css'
@@ -149,6 +149,8 @@ function KeyRow({ d, now, say }: { d: KeyDef; now: { waiting: boolean; say: stri
     let combo = comboOf(e.nativeEvent)
     shift.current = !combo && e.key === 'Shift'
     if (!combo) return
+    // (With Shift, Ctrl or Alt it's refused as it is.)
+    if (d.hold && !/^(ctrl|alt|shift)\+/.test(combo)) combo = heldName(e.nativeEvent)
     if (d.digits) combo = combo.replace(/[1-9]$/, '#')
     take(combo)
   }

@@ -10,7 +10,7 @@
 import { prefs, setPrefs, usePrefs } from './prefs'
 
 /** Where a key counts: in the editor, only while placing a shape, only while drawing a road, or while walking. */
-type Scope = 'edit' | 'shape' | 'road' | 'walk'
+export type Scope = 'edit' | 'shape' | 'road' | 'walk'
 export type KeyGroup = 'Tools' | 'Editing' | 'Map' | 'Camera' | 'Road tool' | 'Walking'
 
 export interface KeyDef {
@@ -134,6 +134,8 @@ export function refusal(id: string, combo: string): string | null {
   if (k === 'shift') return d.hold ? null : 'Shift needs another key with it.'
   if (k.length > 1 && !NAMED.has(k)) return `Your browser or PC uses ${name} itself.`
   if (d.hold && m.length) return 'This one is held down, so it needs a single key.'
+  // Shift turns a symbol into another one (, into <), which would no longer be this key.
+  if (d.hold && (k === 'plus' || (k.length === 1 && !/^[a-z0-9]$/.test(k)))) return 'This one is also used with Shift held, so it needs a letter, a number or a key like Space.'
   if (m.includes('ctrl') && m.includes('alt')) return 'Ctrl and Alt together type letters on many keyboards.'
   if (m.includes('ctrl') ? (m.includes('shift') ? BROWSER_CTRL_SHIFT : BROWSER_CTRL).has(k) : m.includes('alt') && BROWSER_ALT.has(k)) return `Your browser uses ${name} itself.`
   if ((k === 'enter' || k === 'space') && !m.length && d.scope !== 'walk' && d.scope !== 'road') return `${name} presses the button you're on, so it can't be used here.`
@@ -237,6 +239,7 @@ export const resetKeys = () => setPrefs({ keys: {} })
 // ---------------- key presses ----------------
 
 type Press = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey'> & { code?: string; altKey?: boolean }
+const MAC = typeof navigator !== 'undefined' && /^Mac/.test(navigator.platform ?? '')
 const MODIFIERS = new Set(['shift', 'control', 'alt', 'meta', 'altgraph', 'os'])
 
 /** The key itself, without what's held with it. Numbers go by their place on the row, as Shift and Alt change what they type. */
@@ -244,8 +247,8 @@ function keyName(e: Press): string {
   const k = (e.key ?? '').toLowerCase(), code = e.code ?? ''
   if (k === ' ' || k === 'spacebar') return 'space'
   if (k === '+') return 'plus'
-  // Letters by their place where Alt or another alphabet types something else.
-  if (/^Key[A-Z]$/.test(code) && (e.altKey || !/^[ -~]+$/.test(k))) return code[3].toLowerCase()
+  // Letters as typed, or by their place where another alphabet, or Alt on a Mac (œ, @), types something else.
+  if (/^Key[A-Z]$/.test(code) && !/^[a-z]$/.test(k) && (!/^[ -~]+$/.test(k) || (e.altKey && (MAC || k.length > 1)))) return code[3].toLowerCase()
   return k
 }
 
@@ -273,14 +276,27 @@ export function meanings(e: Press): string[] {
 }
 
 /** Whether an action has this key ('alt+3' is one of 'alt+#'). */
-export const hasKey = (id: string, combo: string) => keysNow()[id].some((c) => c === combo || (base(c) === '#' && isDigit(base(combo)) && mods(c).join() === mods(combo).join()))
-/** Whether a press is this action's (one that isn't held). */
-export const isKey = (e: Press, id: string) => meanings(e).some((c) => hasKey(id, c))
+const hasKey = (id: string, combo: string) => keysNow()[id].some((c) => c === combo || (base(c) === '#' && isDigit(base(combo)) && mods(c).join() === mods(combo).join()))
+/**
+ * The one action a press is for (held ones apart: heldAction), of those listening now, the first scope first. Every
+ * handler asks this, so they agree: Shift with a letter is the plain letter's only when nothing listening has the two
+ * together. A press something on the page has used already is for nothing here.
+ */
+export function pressedAction(e: Press & { defaultPrevented?: boolean }, scopes: Scope[]): string | null {
+  if (e.defaultPrevented) return null
+  for (const c of meanings(e)) for (const scope of scopes) {
+    const d = KEYS.find((x) => !x.hold && x.scope === scope && hasKey(x.id, c))
+    if (d) return d.id
+  }
+  return null
+}
+
+/** The key of a press for a held-down action: the same whether or not Shift is down with it (numbers by their place). */
+export const heldName = (e: Press) => ((e.key ?? '').toLowerCase() === 'shift' ? 'shift' : /^Digit([0-9])$/.exec(e.code ?? '')?.[1] ?? keyName(e))
 
 /** The held-down action of a press, whatever is held with it. */
 export function heldAction(e: Press, scope: 'edit' | 'walk'): string | null {
-  const k = (e.key ?? '').toLowerCase() === 'shift' ? 'shift' : /^Digit([0-9])$/.exec(e.code ?? '')?.[1] ?? keyName(e)
-  const map = keysNow()
+  const k = heldName(e), map = keysNow()
   return KEYS.find((d) => d.hold && d.scope === scope && map[d.id].includes(k))?.id ?? null
 }
 

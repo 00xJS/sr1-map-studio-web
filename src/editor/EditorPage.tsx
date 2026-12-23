@@ -28,7 +28,8 @@ import { FLY, keyRow, mainKey, useKeys, withKey } from '../lib/keys'
 import { usePrefs } from '../lib/prefs'
 import * as act from './actions'
 import { db } from '../lib/db'
-import { normalizeProject, type Project } from '../lib/project'
+import { becomeMap, isUntitled, normalizeProject, type Project } from '../lib/project'
+import { nameApart } from '../lib/myWork'
 import { py } from '../lib/py'
 import { accountsEnabled, hubEnabled } from '../lib/backend'
 import { AI_AVAILABLE } from '../lib/portable'
@@ -191,18 +192,11 @@ function Editor() {
     } catch (err) { toastError(err) }
   }
   // The map is empty when the picker is offered, so the sample replaces it (one undo step).
-  const useSample = (p: Project, edits?: PendingEdits) => {
+  const useSample = async (p: Project, edits?: PendingEdits) => {
+    if (isUntitled(project.name)) await nameApart(p)
+    if (useEditor.getState().project?.id !== project.id) return
     if (edits) queueEdits(project.id, edits)
-    useEditor.getState().update('Start from ' + p.name, (d) => {
-      d.scene_items = p.scene_items
-      d.markers = p.markers
-      d.lights = p.lights
-      d.files = { ...d.files, ...p.files }
-      d.settings.modes = p.settings.modes
-      d.settings.base_name = p.settings.base_name
-      d.settings.display_name = p.settings.display_name
-      if (d.name === 'Untitled map') d.name = p.name
-    })
+    useEditor.getState().update('Start from ' + p.name, (d) => becomeMap(d, p))
     useEditor.getState().select(null)
   }
   const actions: PaletteActions = {
