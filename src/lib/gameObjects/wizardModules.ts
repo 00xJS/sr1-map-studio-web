@@ -15,6 +15,7 @@ import { over } from '../sampleScale'
 import type { Vec3 } from '../project'
 import { KEEP_OUT, busyness, busyOf, rng, type Half, type Rng, type WizardOptions, type WizardSetting } from '../mapWizard'
 import { UNITS_PER_M } from '../player'
+import { withNeeds, withoutStrays } from './fit'
 import { cityModules, groups as cityGroups, type CityGroup, type CityModule, type EdgeKind, type ModuleEdge, type ModulePart, type PartLayer, type PlacementRule, type Side } from './cityModules'
 import type { GameObjectEntry } from './indexer'
 import { PAINT_LAYER, identify } from './identity'
@@ -729,8 +730,20 @@ export class GameCity implements CityHooks {
 
   // ---- stand-ins ----
 
+  private readonly wholes = new WeakMap<ModulePart[], ModulePart[]>()
+  /** A module's or group's parts with what they can't stand without, and without those cut off from what they belong to (fit.ts). */
+  private whole(cut: ModulePart[]): ModulePart[] {
+    let w = this.wholes.get(cut)
+    if (!w) {
+      const rule = (e: GameObjectEntry) => this.rule(e)
+      this.wholes.set(cut, w = withoutStrays(withNeeds(cut, this.lib, rule), this.lib, rule))
+    }
+    return w
+  }
+
   /** Stand-ins for a module's or group's parts, its frame's origin at (x, z) turned `rot` (units, degrees), set down on the floor (settle). */
-  standIns(parts: ModulePart[], x: number, z: number, rot: number, from: string): Part[] {
+  standIns(cut: ModulePart[], x: number, z: number, rot: number, from: string): Part[] {
+    const parts = this.whole(cut)
     const placed = parts.map((q) => {
       const [dx, dz] = gamePoint(q.at[0], q.at[2], rot)
       // The box only stands in for the model in the passes that follow; the model itself goes exactly here.

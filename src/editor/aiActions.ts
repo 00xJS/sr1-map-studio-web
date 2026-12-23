@@ -228,6 +228,21 @@ async function applyAiActions(actions: AiAction[], label: string, out: AiResult)
           for (const [x, z, rot] of spots(num(a.x), num(a.z), num(a.turn), a.mirror)) { live(); await placeGameObject(e.id, [x, 0, z], floorAt(x, z), rot, run); out.done++ }
           break
         }
+        case 'add_assembly': {
+          const { addAssembly } = await import('./assemblyActions')
+          live()
+          const add = quiet(addAssembly, 'addAssembly')
+          for (const [x, z, rot] of spots(num(a.x), num(a.z), num(a.turn), a.mirror)) { live(); await add(String(a.id), x, z, floorAt(x, z), rot, run); out.done++ }
+          break
+        }
+        case 'join_game_object': {
+          const i = item(a.index)
+          if (i === null) { skipped.push(`no object ${a.index}`); break }
+          const { joinObject } = await import('./assemblyActions')
+          live()
+          await quiet(joinObject, 'joinObject')(i, String(a.id), Math.max(0, Math.round(num(a.spot))), run); out.done++
+          break
+        }
         case 'add_shape': {
           if (!SHAPE_PRESETS[a.shape]) { skipped.push(`unknown shape "${a.shape}"`); break }
           const size = Array.isArray(a.size) && a.size.length === 3 ? a.size.map((v) => num(v, 1)) as Vec3 : undefined

@@ -6,10 +6,12 @@
 // Compressed and condensed packfiles (preload.vpp_xbox2) hold one zlib stream for all entries: it is inflated in
 // chunks only as far as the entry asked for, keeping just that entry's bytes.
 import { Inflate, Unzlib, inflateSync } from 'fflate'
+import { part } from '../launcher'
 
 const up = (x: number) => (x + 2047) & ~2047
 
-export type VppSource = Blob | Uint8Array
+/** A file, its bytes, or where the desktop version's program reads it from (lib/launcher.ts LauncherFile, also as a worker gets one). */
+export type VppSource = Blob | Uint8Array | { url: string; size: number }
 
 interface Entry { name: string; at: number; size: number; ssize: number }
 
@@ -25,6 +27,7 @@ export interface Vpp {
 
 async function readRange(src: VppSource, start: number, end: number): Promise<Uint8Array> {
   if (src instanceof Uint8Array) return src.subarray(start, end)
+  if ('url' in src) return new Uint8Array(await part(src.url, start, Math.min(end, src.size)).arrayBuffer())
   return new Uint8Array(await src.slice(start, end).arrayBuffer())
 }
 

@@ -1,5 +1,5 @@
-SR1 MAP STUDIO, PORTABLE VERSION
-================================
+SR1 MAP STUDIO, DESKTOP VERSION
+===============================
 
 Build Saints Row 1 multiplayer maps on your own PC. No install, no account,
 no internet needed.
@@ -22,13 +22,17 @@ window (or Google Chrome, if Edge isn't there).
 
 PUT MAPS IN YOUR GAME
 ---------------------
-This download has no Saints Row files in it. On the Connect page, once:
+This download has no Saints Row files in it. It looks for your Saints Reborn
+folder by itself, so "Install in game" can put maps straight in, and you can
+build with real buildings and props from your own game. It reads your game's
+files and only ever writes in SaintsReborn\dist\maps.
 
-- Data pack: choose your copy of the SR1 Map Studio desktop package (v1.13
-  or v1.15). Maps can't be built for the game without it.
-- Maps folder: choose SaintsReborn\dist\maps, so "Install in game" puts
-  maps straight there. Or download a zip and unpack it there yourself.
-- Game folder (optional): real buildings and props from your own game.
+The Connect page shows what it found. If something is missing there, choose
+it yourself:
+
+- Game folder: your Saints Reborn folder.
+- Data pack: Kewizzle's original SR1 Map Studio package (v1.13 or v1.15).
+  Maps can't be built for the game without it.
 
 
 YOUR MAPS
@@ -41,10 +45,20 @@ Moving a map to or from the online version (sr1-mapstudio.netlify.app):
 press Backup on one side, and "Open or import..." on the other.
 
 
+BUILD WITH AN AI APP
+--------------------
+Tell an AI app on your PC, like Claude or LM Studio, what map you want and
+watch it get built. Settings shows how to set it up. You can undo everything
+it does.
+
+
 UPDATE
 ------
-Close Map Studio, unzip the new version over the old folder, and let it
-replace the files. Your "data" folder stays as it is.
+Open Settings, press Check for updates, then Download update, then Restart
+and update. Your maps stay as they are.
+
+Or do it by hand: close Map Studio, unzip the new version over the old
+folder, and let it replace the files.
 
 
 REMOVE
@@ -54,15 +68,19 @@ Delete the folder. Nothing is left anywhere else.
 
 PRIVACY
 -------
-Map Studio sends nothing anywhere: your maps and game files stay on your PC.
+Map Studio sends nothing about you or your maps anywhere, and your game files
+stay on your PC. It goes online only to look for and download updates, from
+its GitHub page, when you press the button or turn on checking at start.
+If you use an AI app, that app sees your map, pictures of it and the names of
+your game's models, and may send them to the company that runs it.
 Microsoft Edge, which shows its window, still contacts Microsoft now and
 then when you're online, as it does in any window.
 
 
 ONLY ONLINE
 -----------
-Signing in and cloud saves, play links, the gallery and the AI assistant
-need the online version.
+Signing in and cloud saves, play links, the gallery and the built-in AI
+assistant need the online version.
 
 
 LICENSE

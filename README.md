@@ -57,7 +57,7 @@ drop-offs and lights already placed. Start one and change anything.
 
 Press **🚶 Walk** to drop into your map at player height, starting on a spawn. Walk, run and jump,
 climb the stairs and ramps, and check every sight line before you export. Press **V** to see your
-player from behind. The **free camera** works like the desktop editor: hold the right mouse button
+player from behind. The **free camera** works like Kewizzle's original editor: hold the right mouse button
 to look around and fly with WASD.
 
 Physics props come alive while you walk: shoot them (click), blow them up (right-click or **G**),
@@ -83,6 +83,13 @@ and one click undoes them. It runs on NVIDIA's free AI models with your own free
 [build.nvidia.com](https://build.nvidia.com).
 
 ![The map assistant](docs/screenshots/assistant.jpg)
+
+## Or run it on your PC
+
+There's a desktop version for Windows: the same Map Studio in a folder, with nothing to install and no internet
+needed. Get the newest zip from [Releases](https://github.com/00xJS/sr1-map-studio-web/releases), unzip it and open
+`SR1 Map Studio.exe`. It finds your Saints Reborn folder by itself, updates from its **Settings** page, and lets an AI
+app on your PC, like Claude, build maps while you watch. [How it works](docs/DESKTOP.md).
 
 ## Ready to play
 

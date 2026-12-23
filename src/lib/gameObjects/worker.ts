@@ -5,8 +5,8 @@
 import { openVpp, type Vpp } from '../sr1char/vpp'
 import { readChunk, type Chunk } from './chunk'
 import type { PegImage } from '../sr1char/peg'
-import { indexChunk, type Candidate, isMpChunk, summarizeChunk, type MapSummary } from './indexer'
-import { textureChunk, type TextureChunk } from './textureUse'
+import { indexChunk, mergeCandidates, type Candidate, type GameObjectEntry, isMpChunk, summarizeChunk, type MapSummary } from './indexer'
+import { textureChunk, textureUses, type TextureChunk, type TextureLibrary } from './textureUse'
 import { extractObject, type ObjectMesh } from './extract'
 import { lookTextures } from './material'
 import { ALWAYS_PEGS, INVISIBLE_TEXTURE, chunkPegNames, findShared, findTexture, hasAlpha, indexPeg, shrink, textureDirectory, textureSize, type PegIndex, type TextureDirectory } from './textures'
@@ -25,7 +25,11 @@ export interface ObjectResult { mesh: ObjectMesh; textures: (ObjectTexture | nul
 
 export type Request =
   | { id: number; type: 'open'; packs: Record<string, PackSource> }
-  | { id: number; type: 'index'; skip: string[] }
+  | { id: number; type: 'jobs' }
+  | { id: number; type: 'chunk'; pack: string; chunk: string }
+  | { id: number; type: 'directory' }
+  | { id: number; type: 'give'; key: string; candidates: Candidate[]; textures?: TextureChunk }
+  | { id: number; type: 'merge'; order: string[] }
   | { id: number; type: 'texdir'; dir: TextureDirectory }
   | { id: number; type: 'object'; pack: string; chunk: string; record: number; parts?: number[]; texSize: number; layers?: boolean }
   | { id: number; type: 'cityMap' }
@@ -38,7 +42,6 @@ export type Request =
 export type Reply =
   | { id: number; ok: true; value: unknown }
   | { id: number; ok: false; error: string }
-  | { id: number; type: 'chunk'; key: string; candidates: Candidate[]; textures?: TextureChunk; summary?: MapSummary; done: number; total: number; ms: number }
   | { id: number; type: 'progress'; done: number; total: number }
 
 /** The city map: highest surface per pixel (decimetres, -32768 for nothing), what it is (see Ground), and which chunks cover where. */
@@ -59,18 +62,6 @@ export const INDEX_PACKS = ['sr_city_stream', 'mp_city_stream', 'misc2']
 
 const post = (m: Reply, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer)
 
-/** Byte ranges of a URL, shaped like the Blob slices openVpp reads (development only). */
-function rangeSource(url: string, size: number): Blob {
-  const slice = (a = 0, b = size) => ({
-    async arrayBuffer() {
-      const r = await fetch(url, { headers: { Range: `bytes=${a}-${Math.min(b, size) - 1}` } })
-      if (r.status !== 206 && r.status !== 200) throw new Error('could not read ' + url)
-      return r.arrayBuffer()
-    },
-  })
-  return { size, slice } as unknown as Blob
-}
-
 const vpps = new Map<string, Promise<Vpp>>()
 
 function openPacks(packs: Record<string, PackSource>) {
@@ -79,8 +70,7 @@ function openPacks(packs: Record<string, PackSource>) {
   pegs.clear()
   always = null
   for (const [name, src] of Object.entries(packs)) {
-    const blob = src instanceof Blob ? src : rangeSource(src.url, src.size)
-    const p = openVpp(blob, name + '.vpp_xbox2')
+    const p = openVpp(src, name + '.vpp_xbox2')
     p.catch(() => {})
     vpps.set(name, p)
   }
@@ -180,45 +170,57 @@ function small(img: PegImage, max: number): ObjectTexture {
 }
 
 
-async function index(id: number, skip: Set<string>) {
-  const jobs: [string, string][] = []
-  const named = new Set<string>()
+// ---------------- the index ----------------
+// client.ts shares the chunks out between several of these workers, and has one more put the library together, so
+// neither holds up the page.
+
+/** One chunk of the library to read, and its size in the packfile (the big ones go first). */
+export interface ChunkJob { pack: string; chunk: string; size: number }
+/** What one chunk holds. `error`: it couldn't be read (the library goes on without it). */
+export interface ChunkRead { candidates: Candidate[]; textures?: TextureChunk; summary?: MapSummary; error?: string }
+
+async function chunkJobs(): Promise<ChunkJob[]> {
+  const jobs: ChunkJob[] = [], named = new Set<string>()
   for (const p of INDEX_PACKS) {
     if (!vpps.has(p)) continue
-    const vpp = await pack(p)
-    for (const n of vpp.list()) {
-      const c = n.replace(/\.bbchunk_xbox2$/i, '')
+    for (const { name, size } of (await pack(p)).entries.values()) {
+      const c = name.replace(/\.bbchunk_xbox2$/i, '')
       // misc2 repeats some city chunks: read each once.
-      if (c === n || named.has(c.toLowerCase())) continue
+      if (c === name || named.has(c.toLowerCase())) continue
       named.add(c.toLowerCase())
-      jobs.push([p, c])
+      jobs.push({ pack: p, chunk: c, size })
     }
   }
-  const failed: string[] = []
-  let done = 0
-  for (const [p, c] of jobs) {
-    const key = p + '/' + c
-    done++
-    if (skip.has(key)) continue
-    const t = performance.now()
-    let candidates: Candidate[] = []
-    let summary: MapSummary | undefined, textures: TextureChunk | undefined
-    try {
-      const vpp = await pack(p)
-      const ch = readChunk(await vpp.read(c + '.bbchunk_xbox2'))
-      candidates = indexChunk(ch, p, c)
-      if (isMpChunk(p, c)) summary = summarizeChunk(ch, c)
-      // (What its pictures are for is an extra: the models are good without it.)
-      try { textures = textureChunk(ch) } catch (e) { console.warn(`${key}: picture uses not read`, e) }
-    } catch (e) {
-      failed.push(`${c}: ${(e as Error).message}`)
-    }
-    post({ id, type: 'chunk', key, candidates, textures, summary, done, total: jobs.length, ms: performance.now() - t })
-  }
+  return jobs
+}
+
+async function readOne(p: string, c: string): Promise<ChunkRead> {
+  try {
+    const ch = readChunk(await (await pack(p)).read(c + '.bbchunk_xbox2'))
+    const out: ChunkRead = { candidates: indexChunk(ch, p, c) }
+    if (isMpChunk(p, c)) out.summary = summarizeChunk(ch, c)
+    // (What its pictures are for is an extra: the models are good without it.)
+    try { out.textures = textureChunk(ch) } catch (e) { console.warn(`${p}/${c}: picture uses not read`, e) }
+    return out
+  } catch (e) { return { candidates: [], error: `${c}: ${(e as Error).message}` } }
+}
+
+async function directory(): Promise<TextureDirectory> {
   const opened: [string, Vpp][] = []
   for (const p of INDEX_PACKS) if (vpps.has(p)) opened.push([p, await pack(p)])
-  texDir = await textureDirectory(opened)
-  return { total: jobs.length, failed, texDir }
+  return (texDir = await textureDirectory(opened))
+}
+
+/** Chunks given so far, by key, for merge(). */
+const given = new Map<string, Pick<ChunkRead, 'candidates' | 'textures'>>()
+
+/** The library from every chunk given, in `order` (the packfiles'), so it comes out the same however they were read. */
+function merge(order: string[]): { entries: GameObjectEntry[]; textures: TextureLibrary } {
+  const all = order.flatMap((k) => given.get(k) ?? [])
+  given.clear()
+  const entries = mergeCandidates(all.flatMap((c) => c.candidates))
+  // (After the merge: identify() remembers its answer, and only the merge knows which building a piece is for.)
+  return { entries, textures: textureUses(all.flatMap((c) => c.textures ?? []), entries) }
 }
 
 // ---------------- the city ----------------
@@ -336,7 +338,11 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   try {
     if (m.type === 'open') post({ id: m.id, ok: true, value: openPacks(m.packs) })
     else if (m.type === 'texdir') { texDir = m.dir; post({ id: m.id, ok: true, value: true }) }
-    else if (m.type === 'index') post({ id: m.id, ok: true, value: await index(m.id, new Set(m.skip)) })
+    else if (m.type === 'jobs') post({ id: m.id, ok: true, value: await chunkJobs() })
+    else if (m.type === 'chunk') post({ id: m.id, ok: true, value: await readOne(m.pack, m.chunk) })
+    else if (m.type === 'directory') post({ id: m.id, ok: true, value: await directory() })
+    else if (m.type === 'give') { given.set(m.key, { candidates: m.candidates, textures: m.textures }); post({ id: m.id, ok: true, value: true }) }
+    else if (m.type === 'merge') post({ id: m.id, ok: true, value: merge(m.order) })
     else if (m.type === 'cityMap') {
       const v = await cityMap(m.id)
       post({ id: m.id, ok: true, value: v }, [v.top.buffer, v.kind.buffer])

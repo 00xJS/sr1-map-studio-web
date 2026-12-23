@@ -3,6 +3,7 @@
 import { create } from 'zustand'
 import { toast } from '../../ui'
 import { fromDrop, fromFiles, type MapSource } from './files'
+import { readInstalledMap } from '../launcherGame'
 
 export const useOpenMap = create<{ sources: MapSource[] | null }>(() => ({ sources: null }))
 
@@ -17,6 +18,9 @@ export function showMaps(sources: MapSource[]) {
 
 /** Files from a folder pick or a zip pick. */
 export async function openMapFiles(files: File[]) { showMaps(await fromFiles(files)) }
+
+/** A map installed in the game the desktop version found. */
+export async function openInstalled(name: string) { showMaps([{ name, files: await readInstalledMap(name) }]) }
 
 /** A drop that holds a map folder or zip. */
 export async function openMapDrop(dt: DataTransfer) { showMaps(await fromDrop(dt)) }

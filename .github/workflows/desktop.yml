@@ -1,0 +1,75 @@
+# Publishes the desktop version (docs/DESKTOP.md): every change to main that passes the checks becomes a release, which
+# is what the program's "Check for updates" button finds.
+name: Desktop version
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time and in order, so the newest release is always the newest code.
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  # Runs the npm packages' code, so it can't publish anything.
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version counts every commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run bundle:py
+      - run: npx tsc -b
+      - run: npm test
+      - name: Version
+        id: version
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          echo "version=$base.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+      - run: npm run desktop
+        env:
+          PORTABLE_VERSION: ${{ steps.version.outputs.version }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          path: release/SR1-Map-Studio-desktop-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop
+      - run: |
+          if gh release view "v$VERSION" > /dev/null 2>&1; then echo "v$VERSION is already out."; exit 0; fi
+          gh release create "v$VERSION" "SR1-Map-Studio-desktop-$VERSION.zip" --target "$GITHUB_SHA" --title "SR1 Map Studio $VERSION" --generate-notes

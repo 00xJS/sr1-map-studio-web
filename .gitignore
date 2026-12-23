@@ -16,3 +16,6 @@ release/
 .cache/
 test-results/
 playwright-report/
+
+# The NVIDIA key for scripts/ai-app-test.mjs: never leaves this PC
+.env.nvidia

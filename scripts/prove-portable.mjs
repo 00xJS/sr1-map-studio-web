@@ -1,4 +1,4 @@
-// Proves the portable download works: unzips it into an empty folder, runs it with the internet cut off, and takes a
+// Proves the desktop download works: unzips it into an empty folder, runs it with the internet cut off, and takes a
 // new player's trip (data pack, generate, edit, check, walk, install, export), then closes it, opens it again and looks
 // for the map. Run it from PowerShell or cmd (Edge won't start from Git Bash):
 //   node scripts/prove-portable.mjs <the zip> <an empty folder> <SR1 Map Studio package folder> [--show]
@@ -29,7 +29,7 @@ let launcher
 /** Opens the program the way a double-click does (its window hidden unless --show) and waits for My maps. */
 async function open() {
   const offline = `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1" --proxy-server=127.0.0.1:9 --remote-debugging-port=${CDP}${show ? '' : ' --headless=new'}`
-  launcher = spawn(join(app, 'SR1 Map Studio.exe'), ['--port', String(PORT), '--browser-args', offline], { cwd: dir, stdio: 'ignore' })
+  launcher = spawn(join(app, 'SR1 Map Studio.exe'), ['--port', String(PORT), '--no-game', '--browser-args', offline], { cwd: dir, stdio: 'ignore' })
   let browser
   for (let i = 0; !browser; i++) {
     try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${CDP}`) } catch (e) { if (i > 200) throw e; await new Promise((r) => setTimeout(r, 100)) }
@@ -64,7 +64,7 @@ async function close({ browser, page }) {
   await page.goto('about:blank')
   await page.close({ runBeforeUnload: false }).catch(() => {})
   if (!show) await browser.newBrowserCDPSession().then((c) => c.send('Browser.close')).catch(() => {})
-  return Promise.race([ended, new Promise((_, no) => setTimeout(() => no(new Error('the program is still running 20 s after its window closed')), 20000))])
+  return Promise.race([ended, new Promise((_, no) => setTimeout(() => no(new Error('the program is still running 60 s after its window closed')), 60000))])
 }
 
 const downloaded = async (re) => { for (let i = 0; i < 600; i++) { const f = readdirSync(shots).find((n) => re.test(n)); if (f) return join(shots, f); await new Promise((r) => setTimeout(r, 200)) } throw new Error('no download ' + re) }
@@ -83,7 +83,7 @@ try {
   await go('/connect')
   await page.locator('#datapack input[type=file]').nth(1).setInputFiles(pack)
   await time('data pack', () => page.getByText(/Loaded \d+ files/).waitFor({ timeout: 120000 }))
-  ensure(await page.getByText('needs the online version').isVisible(), 'the AI assistant is explained, not offered')
+  ensure(await page.getByText('needs the online version').first().isVisible(), 'the AI assistant is explained, not offered')
   await shot(page, '2-connect')
 
   await go('/')

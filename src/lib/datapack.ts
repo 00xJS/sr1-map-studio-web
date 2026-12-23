@@ -41,7 +41,7 @@ export async function dataPackStatus(): Promise<DataPackStatus> {
 export const hasGroup = (s: DataPackStatus | null, g: DataPackGroup) => !!s && s.groups[g].have === s.groups[g].total
 
 /** Maps "anything/SR1_Map_Studio_v1.13/native_glass/pane.obj" to "native_glass/pane.obj". */
-function packPath(raw: string): string | null {
+export function packPath(raw: string): string | null {
   const parts = raw.replace(/\\/g, '/').split('/')
   for (let i = 0; i < parts.length; i++) {
     const candidate = parts.slice(i).join('/')

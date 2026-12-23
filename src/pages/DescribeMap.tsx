@@ -15,6 +15,7 @@ import { Sketch } from './MapWizard'
 import { gameCity, useGameSource } from './BuildWith'
 import { FooterActions } from './FooterActions'
 import { AI_AVAILABLE } from '../lib/portable'
+import { Link } from 'react-router-dom'
 
 const EXAMPLES = ['A rainy rooftop map with a central tower for 8 players', 'Tight neon arena for 1v1', 'Paintball field with long lanes, 10 players', 'Docks at night with lots of cover']
 /** Characters: long, imaginative descriptions are welcome; the model reads all of it. */
@@ -76,7 +77,7 @@ export function DescribeMap({ busy, onCreate, onTune, game = false, footer = nul
             ? <><span className="muted small ai-thinking">{thought && thought !== 'Thinking' ? thought : thought ? 'Thinking' : 'Planning your map'}</span><button className="sm" onClick={() => abort.current?.abort()}>Stop</button></>
             : <button className="primary" disabled={!text.trim() || busy} onClick={ask}>{plan ? 'Plan again' : 'Plan my map'}</button>}
           {!AI_AVAILABLE
-            ? <span className="small muted">Your map is planned from the words you use. The AI assistant's smarter plan needs the online version.</span>
+            ? <span className="small muted">Your map is planned from the words you use. For a smarter plan, tell an AI app what you want: set one up in <Link to="/settings">Settings</Link>.</span>
             : hasKey
             ? <button className="link small" onClick={() => setSetup(true)}>AI key and model</button>
             : <span className="small muted">No AI key yet: you'll get a quick guess from your words. <button className="link small" onClick={() => setSetup(true)}>Add your free NVIDIA key</button> for a smarter plan.</span>}
