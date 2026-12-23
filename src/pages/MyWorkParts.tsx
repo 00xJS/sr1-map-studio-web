@@ -74,7 +74,7 @@ export function BackupDialog({ count, onLoaded, onClose }: { count: { maps: numb
       <FileButton accept=".zip" disabled={busy} onFiles={([f]) => load(f)}>Load a backup…</FileButton>
       <button className="primary" disabled={busy || !(count.maps + count.missions)} onClick={make}>Make the backup</button>
     </>}>
-      <p>One file with all your maps and missions, their files, pictures and folders. Keep it somewhere safe, or load it in another browser or the desktop version to have everything there too.</p>
+      <p>One file with all your maps and missions, their files, pictures and folders. Keep it somewhere safe. To have everything in another browser or the desktop version too, choose <b>Open or import…</b> there, then <b>Backup or project file…</b>, and pick this file.</p>
       <p className="muted">Loading a backup adds what isn't here yet. It never changes or removes anything you have.</p>
       <p className="small muted">Not in the backup: Recently deleted, saved versions, My prefabs and your settings. Objects from your game are read from the game again on the other side.</p>
       {busy && <div className="col" role="status"><div className="progress"><div /></div><span className="small muted">{text || 'Working…'}</span></div>}
