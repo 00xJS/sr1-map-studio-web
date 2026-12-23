@@ -25,8 +25,15 @@ make testing maps faster and make them sound right.
 > **Status:** tried in the game on 2026-12-22 and 23 (Windows, Saints Reborn
 > 1.3): missions with every kind of step from marker to end, three missions at
 > once, failing, trying again and playing one again, markers with their own
-> color and logo, and a custom map with its automatic reload. Co-op hasn't been. If something goes wrong, turn on `debug`
-> (see Settings) and look at `mods/wml.log`.
+> color and logo, and a custom map with its automatic reload. Missions
+> were also played in co-op by two players. If something goes wrong, turn on
+> `debug` (see Settings) and look at `mods/wml.log`.
+
+> **Missions in co-op:** everyone needs this mod with the same mission in it.
+> With Saints Reborn 1.3's co-op, what the others shoot, destroy and reach
+> counts, but only the host can pick up an object, meet someone, bring someone
+> along or take the mission's car. Enemies that wait for someone to come near
+> wait for the host too.
 
 ## Install
 
