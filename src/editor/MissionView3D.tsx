@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CityMap } from '../lib/gameObjects/worker'
 import { connectCity, NeedGameFolder, useGameObjects } from '../lib/gameObjects/client'
-import { loadIcon } from '../lib/mission/look'
+import { loadIcon, ownIcon } from '../lib/mission/look'
+import type { OwnMarker } from '../lib/mission/marker'
 import { GROUND_TEXT, tight, type Ground } from '../lib/mission/floors'
 import { sameTarget, type Pin, type Target } from '../lib/mission/pins'
 import type { Room, RoomAsk } from '../lib/mission/room'
@@ -84,7 +85,7 @@ export function MissionView3D(props: {
       </div>
       {failed ? <div className="mission-map-hint">{failed}</div> : placing ? <div className="mission-map-hint" role="status">{placing}{ghost?.turns && ' R turns it.'}{GROUND_TEXT[ground] && <b className={tight(ground) ? 'warn' : 'stop'}> {GROUND_TEXT[ground]}</b>}</div> : play !== null ? (
         <div className="mission-hud" role="status">
-          {shown?.icon && <HudIcon name={shown.icon} />}
+          {shown?.icon && <HudIcon name={shown.icon} own={shown.own} />}
           <span>{play < 0 ? 'The mission starts here.' : texts[play] || '…'}</span>
         </div>
       ) : null}
@@ -106,8 +107,8 @@ export function MissionView3D(props: {
 }
 
 /** One of the game's own map icons, once it has been read. */
-export function HudIcon({ name, size = 22 }: { name: string; size?: number }) {
+export function HudIcon({ name, own, size = 22 }: { name: string; own?: OwnMarker; size?: number }) {
   const [src, setSrc] = useState(''), connected = useGameObjects((s) => s.connected)
-  useEffect(() => { let gone = false; setSrc(''); void loadIcon(name).then((c) => { if (c && !gone) setSrc(c.toDataURL()) }); return () => { gone = true } }, [name, connected])
+  useEffect(() => { let gone = false; setSrc(''); void (own ? Promise.resolve(ownIcon(own)) : loadIcon(name)).then((c) => { if (c && !gone) setSrc(c.toDataURL()) }); return () => { gone = true } }, [name, own, connected])
   return src ? <img src={src} alt="" width={size} height={size} style={{ objectFit: 'contain' }} /> : null
 }

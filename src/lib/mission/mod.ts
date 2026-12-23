@@ -1,12 +1,13 @@
 // The finished mission as a mod for Whompay's Mod Loader. There is one mod for everything Map Studio adds to the game
 // (game-mod/): its patch.lua puts in whatever missions are in its missions folder, one file per slot. So a download is
 // the whole mod with this mission's file in it, and unpacking another mission's over it adds that one. The mission's
-// file holds only our own script, places and text; nothing from the game is in the mod, the install itself isn't
+// file holds only our own script, places and text, and the colour and logo its maker chose; nothing from the game is in the mod, the install itself isn't
 // changed, and taking the file out takes the mission away again (a save that remembers it should still load: the game
 // skips missions it doesn't know).
 import { strToU8, zip as zipAsync } from 'fflate'
 import { statusSentence } from '../featureStatus'
 import { missionCts, startCts } from './cts'
+import { markerLua } from './marker'
 import type { Mission } from './model'
 import { cityScript, missionScript } from './script'
 import { cleanText, missionText } from './text'
@@ -40,10 +41,10 @@ export function missionLua(m: Mission, from = 0): string {
   const text = missionText(m), start = startCts(m)
   const help = `\t<String>\n\t\t<Name>${m.slot.toUpperCase()}</Name>\n\t\t<Texts>\n${text.filter((t) => t.tag).map((t) => `\t\t\t<Text>\n\t\t\t\t<Name>${xmlText(t.tag)}</Name>\n\t\t\t\t<DisplayText>${xmlText(t.key)}</DisplayText>\n\t\t\t\t<Duration>7.0</Duration>\n\t\t\t\t</Text>\n`).join('')}\t\t\t</Texts>\n\t\t</String>\n`
   return `-- The mission "${ascii(m.name)}". ${MARK}
--- Everything below is this mission's own script, places and text: no game files are included.
+-- Everything below is this mission's own script, places, text and marker: no game files are included.
 return {
 name = ${JSON.stringify(ascii(m.name))},
-look = "${m.look}",
+look = "${m.look}",${m.marker ? `\nmarker = ${markerLua(m.marker)},` : ''}
 script = ${long(missionScript(m, from))},
 places = ${long('// ' + MARK + '\n' + missionCts(m, from))},
 city = ${long(cityScript(m))},

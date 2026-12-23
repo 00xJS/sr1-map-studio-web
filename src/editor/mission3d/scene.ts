@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { carObject } from '../../lib/vehicles/render'
 import { loadCar } from '../../lib/vehicles/client'
-import { loadIcon, loadItem, loadMarker, loadPerson, pose, type Motion } from '../../lib/mission/look'
+import { dropOwn, loadIcon, loadItem, loadMarker, loadOwnMarker, loadPerson, ownIcon, pose, type Motion } from '../../lib/mission/look'
 import { canPut, groundOf, tight, type Ground } from '../../lib/mission/floors'
 import { bodyOf, PIN_COLOR, sameTarget, type Pin, type Target } from '../../lib/mission/pins'
 import type { Room, RoomAsk } from '../../lib/mission/room'
@@ -111,7 +111,7 @@ export class MissionScene {
   set(pins: Pin[], selected: Target | null, path: Place[] | null) {
     const seen = new Set<string>()
     for (const pin of pins) {
-      const id = JSON.stringify(pin.target), look = JSON.stringify([pin.kind, pin.model, pin.marker, pin.icon, pin.label, pin.radius, pin.name])
+      const id = JSON.stringify(pin.target), look = JSON.stringify([pin.kind, pin.model, pin.marker, pin.icon, pin.label, pin.radius, pin.name, pin.own])
       seen.add(id)
       let e = this.things.get(id)
       if (e && e.key !== look) { this.remove(id); e = undefined }
@@ -141,7 +141,7 @@ export class MissionScene {
 
   /** What the next click puts down (its spot doesn't matter), or null when nothing is being placed. */
   place(pin: Pin | null) {
-    const key = pin ? JSON.stringify([pin.kind, pin.model, pin.marker, pin.radius]) : ''
+    const key = pin ? JSON.stringify([pin.kind, pin.model, pin.marker, pin.radius, pin.own]) : ''
     if ((this.ghost?.key ?? '') === key) return
     if (this.ghost) { this.drop3D(this.ghost.e); this.scene.remove(this.ghost.ring); this.ghost.ring.geometry.dispose(); (this.ghost.ring.material as THREE.Material).dispose(); this.ghost = null }
     this.ground = 'none'; this.room = null
@@ -220,8 +220,9 @@ export class MissionScene {
     }
     if (pin.model?.kind === 'vehicle') void car(pin.model.id).then((g) => { const c = g && g.clone(); if (c) c.scale.z = -1; swap(c) })
     if (pin.model?.kind === 'item') void loadItem(pin.model.id).then((m) => { const c = m && m.clone(); if (c) { c.position.y = 0.35; c.scale.setScalar(1.5) } swap(c) })
-    if (pin.marker) void loadMarker(pin.marker).then((mk) => {
-      if (!mk || !alive()) return
+    if (pin.marker) void (pin.own ? loadOwnMarker(pin.marker, pin.own) : loadMarker(pin.marker)).then((mk) => {
+      if (!mk) return
+      if (!alive()) { if (pin.own) for (const p of mk.parts) dropOwn(p.mesh); return }
       const over = pin.model ? OVER[kind] : 0
       for (const p of mk.parts) {
         const holder = new THREE.Group(), o = p.mesh.clone()
@@ -231,7 +232,7 @@ export class MissionScene {
         e.spin.push({ o, m: p.motion })
       }
     })
-    if (pin.icon) void loadIcon(pin.icon).then((c) => { if (c && alive()) { const next = this.label(pin.label, color, c); root.remove(e.label); this.free(e.label); next.userData.on = e.label.userData.on; e.label = next; root.add(next) } })
+    if (pin.icon) void (pin.own ? Promise.resolve(ownIcon(pin.own)) : loadIcon(pin.icon)).then((c) => { if (c && alive()) { const next = this.label(pin.label, color, c); root.remove(e.label); this.free(e.label); next.userData.on = e.label.userData.on; e.label = next; root.add(next) } })
     if (pin.radius) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, pin.radius - 0.15), pin.radius, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }))
       ring.position.y = 0.12
@@ -305,6 +306,8 @@ export class MissionScene {
     // The models are shared between everyone who wears them: only the labels are this one's own.
     this.free(e.label)
     if (e.name) this.free(e.name)
+    // A marker of the mission's own is nobody else's either.
+    if (e.pin.own) for (const s of e.spin) dropOwn(s.o)
   }
 
   // ---------------- the mouse ----------------

@@ -18,6 +18,7 @@ function answers(missions: Record<string, string>, names: string[]): string[] {
     FILES = { ${Object.entries(missions).map(([slot, look]) => `["M:/missions/${slot}.lua"] = function() return { look = "${look}" } end`).join(', ')} }
     function loadfile(p) return FILES[p], FILES[p] and nil or "cannot open" end
     MEM = {}
+    io = { open = function() end }
     wml = { mod_folder = "M:", read_u8 = function(a) return MEM[a] or 0 end, hook = function(a, f) HOOK_AT, HOOK = a, f end }
     function gang(name)
       if not HOOK then return "game" end

@@ -1,6 +1,7 @@
 // What would stop a mission working, found before it's exported. 'stop' blocks the export; 'look' is worth a look.
 // The distances come from how the game's own missions are laid out, not from a tested limit.
-import { atOnce, ENEMY_WEAPONS, gangOf, hasCrew, lastBring, MAX_CROWD, MAX_GROUP, MAX_PARTY, MAX_STEPS, stepCentre, stepLabel, stepSpots, type Mission, type Spot } from './model'
+import { atOnce, ENEMY_WEAPONS, gangOf, hasCrew, lastBring, MAX_CROWD, MAX_GROUP, MAX_PARTY, MAX_STEPS, SLOTS, stepCentre, stepLabel, stepSpots, type Mission, type Spot } from './model'
+import { rgbOf } from './marker'
 import { SEA } from './floors'
 import { pinsOf, roomAsk } from './pins'
 import type { Room, RoomAsk } from './room'
@@ -19,7 +20,7 @@ const EXTRA = { item: 'object', vehicle: 'parked vehicle', person: 'person' }
 const far = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z)
 
 /** `room`: what is known about the room at a place (nothing for one not looked at yet). */
-export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | 'slot'>[] = [], room: (a: RoomAsk) => Room | undefined = () => undefined): MissionIssue[] {
+export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | 'slot' | 'marker'>[] = [], room: (a: RoomAsk) => Room | undefined = () => undefined): MissionIssue[] {
   const out: MissionIssue[] = []
   const stop = (at: MissionIssue['at'], text: string) => out.push({ level: 'stop', at, text })
   const look = (at: MissionIssue['at'], text: string) => out.push({ level: 'look', at, text })
@@ -40,6 +41,12 @@ export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | '
   if (m.steps.length > MAX_STEPS) stop('mission', `At most ${MAX_STEPS} steps.`)
   const same = others.find((o) => o.id !== m.id && o.slot === m.slot)
   if (same) look('mission', `"${same.name}" uses the same slot, so only one of the two can be in the game. Pick another slot under Mission settings.`)
+
+  if (m.marker) {
+    const first = others.find((o) => o.id !== m.id && o.marker && SLOTS.indexOf(o.slot) < SLOTS.indexOf(m.slot))
+    if (first) look('mission', `"${first.name}" has its own marker too. The game's map has room for one icon like that, and that mission's slot comes first. With both in the game, this one shows its gang's icon on the map.`)
+    if (Math.max(...rgbOf(m.marker.color)) < 90) look('mission', "The marker's color is very dark: its light will hardly show.")
+  }
 
   let last: { x: number; z: number } | null = m.start
   const taken = new Set<string>()

@@ -55,7 +55,7 @@ export function applyMod(m: Mission | Mission[], packs: Packs, from = 0): Return
 }
 
 /** The same for a mod's files as they are. */
-export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { packs: Packs; log: string[]; written: string[]; failed: string } {
+export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { packs: Packs; log: string[]; written: string[]; failed: string; notes: string | null } {
   const L = newState()
   const out: Packs = Object.fromEntries(Object.entries(packs).map(([k, v]) => [k, { ...v }]))
   const log: string[] = [], written: string[] = []
@@ -77,15 +77,25 @@ export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { pac
     const path = arg(1), f = mod[path.replace(/^M:\/mods\//, '')], name = to_luastring('@' + path)
     if (!f) { lua.lua_pushnil(L); lua.lua_pushstring(L, to_luastring(`cannot open ${path}`)); return 2 }
     if (lauxlib.luaL_loadbuffer(L, f, f.length, name) !== lua.LUA_OK) { lua.lua_pushnil(L); lua.lua_insert(L, -2); return 2 }
-    lua.lua_pushvalue(L, 3)
-    lua.lua_setupvalue(L, -2, 1)
+    if (lua.lua_gettop(L) > 3) { lua.lua_pushvalue(L, 3); lua.lua_setupvalue(L, -2, 1) }
     return 1
   })
   lua.lua_setglobal(L, to_luastring('loadfile'))
-  run(L, `wml.mod_folder = "M:/mods/${MOD_FOLDER}"`)
+  // The one file patch.lua writes itself: which markers it made.
+  const at = `M:/mods/${MOD_FOLDER}/missions/markers.log`
+  run(L, `
+    NOTES = nil
+    io = { open = function(path, how)
+      if path ~= "${at}" then error("opened " .. path) end
+      if how == "r" and not NOTES then return nil, "not there" end
+      if how == "w" then NOTES = "" end
+      return { write = function(_, ...) NOTES = NOTES .. table.concat({ ... }) end, close = function() end }
+    end }
+    wml.mod_folder = "M:/mods/${MOD_FOLDER}"`)
   let failed = ''
   try { run(L, latin(mod[MOD_FOLDER + '/patch.lua']), 'patch.lua') } catch (e) { failed = (e as Error).message }
-  return { packs: out, log, written, failed }
+  const notes = value(L, 'NOTES')
+  return { packs: out, log, written, failed, notes: notes === 'nil' ? null : notes }
 }
 
 /** What a CTS places, as a Lua table for the stand-in engine. */

@@ -88,6 +88,52 @@ local function refuse(slot, why)
   wml.log("Mission not added (" .. slot .. "): " .. why)
 end
 
+-- What each mission's marker became, for looks.lua to go by when the game runs: "<slot> <effect> <icon or ->". A .log
+-- file, since the loader runs this script again whenever any other file here changes.
+local MARKERS = wml.mod_folder .. "/missions/markers.log"
+local function note_markers(made)
+  local lines = {}
+  for slot, m in pairs(made) do lines[#lines + 1] = slot .. " " .. m.effect .. " " .. (m.icon or "-") end
+  table.sort(lines)
+  if #lines == 0 then
+    -- Nothing to say, and nothing to take back.
+    local f = io.open(MARKERS, "r")
+    if not f then return end
+    f:close()
+  end
+  local f = assert(io.open(MARKERS, "w"))
+  f:write(table.concat(lines, "\n"), "\n")
+  f:close()
+end
+
+-- The markers in a colour of their own. A mission whose marker can't be made keeps its gang's.
+local function own_markers(missions)
+  local with = {}
+  for i, slot in ipairs(SLOTS) do
+    local m = missions[slot]
+    local o = m and m.marker
+    if type(o) == "table" and tonumber(o.r) and tonumber(o.g) and tonumber(o.b) and type(o.icon) == "string"
+      and (o.sign == nil or type(o.sign) == "string") then
+      with[#with + 1] = { number = i, slot = slot, look = m.look, marker = o }
+    end
+  end
+  local made = {}
+  local ok, err = pcall(function()
+    if #with > 0 then made = assert(loadfile(wml.mod_folder .. "/marker.lua"))().make(with, wml.log) end
+    note_markers(made)
+  end)
+  if not ok then
+    wml.log("Missions have their gangs' markers: " .. tostring(err))
+    return
+  end
+  for slot, new in pairs(made) do
+    for _, s in ipairs(new.swaps) do
+      local city, from, to = missions[slot].city, '"' .. s[1] .. '"', '"' .. s[2] .. '"'
+      missions[slot].city = city:gsub(from:gsub("%p", "%%%0"), to)
+    end
+  end
+end
+
 -- The mission in missions/<slot>.lua, or nil. The file is only data: it runs with nothing to call.
 local function read_mission(slot)
   local chunk, err = loadfile(wml.mod_folder .. "/missions/" .. slot .. ".lua", "t", {})
@@ -167,8 +213,12 @@ end
 
 if wml.setting("missions", true) ~= true then return end
 
+local missions = {}
+for _, slot in ipairs(SLOTS) do missions[slot] = read_mission(slot) end
+own_markers(missions)
+
 for _, slot in ipairs(SLOTS) do
-  local m = read_mission(slot)
+  local m = missions[slot]
   if m then
     -- One mission that goes wrong doesn't keep the others out.
     local ok, err = pcall(add, slot, m)
