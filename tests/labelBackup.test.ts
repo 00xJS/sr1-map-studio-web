@@ -5,8 +5,8 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { openDb } from '../src/lib/db'
 import {
-  freeKey, labelSet, loadCityLabels, loadLabels, markOf, matchCity, refreshLabels, replaceLabels, setCityLabels, setLabels, useCityLabels, useGameLabels, useLabelStorage, withCityLabels,
-  type CityLabel, type LabelSet,
+  freeKey, labelSet, loadCityLabels, loadLabels, markCorrections, markOf, matchCity, refreshLabels, replaceLabels, setCityLabels, setLabels, useCityLabels, useGameLabels, useLabelStorage, withCityLabels,
+  type CityLabel, type LabelSet, type PlacementFix,
 } from '../src/lib/gameObjects/labels'
 import { backupCodes, countLabels, lostLabels, notBackedUp, planImport, readBackup, undoImport, writeBackup } from '../src/lib/gameObjects/labelBackup'
 import type { CityGroup, CityModule } from '../src/lib/gameObjects/cityModules'
@@ -124,6 +124,18 @@ describe('importing', () => {
     expect(planImport({ ...none, labels: { a: { ok: true } } }, { ...none, labels: { a: { cover: 0.2 } } }).after.labels!.a).toEqual({ ok: true, cover: 0.2 })
   })
 
+  it('keeps every part of a label the file doesn\'t mention, and "right" unless the file says otherwise', () => {
+    const city = (h: CityLabel, f: CityLabel) => planImport({ ...none, modules: { m: h } }, { ...none, modules: { m: f } })
+    expect(city({ ok: true, name: 'Shop' }, { name: 'Shop' })).toMatchObject({ same: 1, changed: 0 })
+    expect(city({ ok: true }, { note: 'by the docks' }).after.modules!.m).toEqual({ ok: true, note: 'by the docks' })
+    expect(city({ ok: true, name: 'Shop' }, { name: 'Bar' }).after.modules!.m).toEqual({ name: 'Bar' })
+    const place = (h: PlacementFix, f: PlacementFix) => planImport({ ...none, labels: { a: { place: h } } }, { ...none, labels: { a: { place: f } } }).after.labels!.a!.place
+    expect(place({ attach: 'wall', needs: ['x'], mountHeight: 2.5 }, { facing: '+x' })).toEqual({ attach: 'wall', needs: ['x'], mountHeight: 2.5, facing: '+x' })
+    expect(place({ ok: true }, { facing: '+x' })).toEqual({ facing: '+x' })
+    expect(place({ facing: '+x' }, { ok: true })).toEqual({ ok: true })
+    expect(planImport({ ...none, labels: { a: { ok: true, role: 'prop' } } }, { ...none, labels: { a: { role: 'prop', cover: 0.2 } } }).after.labels!.a).toEqual({ ok: true, role: 'prop', cover: 0.2 })
+  })
+
   it('finds the correction made for the same module under another id, and never writes over another module\'s', () => {
     const west = markOf(module('m', 'b', 0, 0))!, east = markOf(module('m', 'b', 300, 0))!
     const here: LabelSet = { ...none, modules: { mb: { ok: true, mark: west }, 'mb-2': { name: 'East', mark: east } } }
@@ -138,6 +150,13 @@ describe('importing', () => {
     const now = { ...none, labels: { ...here.labels, ...plan.after.labels, b: { role: 'ground' } } } as LabelSet
     expect(undoImport(now, plan)).toEqual({ labels: { a: { role: 'skip' }, c: null } })
     expect(undoImport(here, plan)).toEqual({})
+  })
+
+  it('takes a model\'s label and its placement rule back apart, and brings back a label that was reset', () => {
+    const step = { before: { labels: { a: null } }, after: { labels: { a: { ok: true } } } }
+    expect(undoImport({ ...none, labels: { a: { ok: true, place: { attach: 'wall' } } } }, step)).toEqual({ labels: { a: { place: { attach: 'wall' } } } })
+    expect(undoImport({ ...none, labels: { a: { role: 'skip', place: { attach: 'wall' } } } }, step)).toEqual({})
+    expect(undoImport(none, { before: { labels: { a: { role: 'prop' } } }, after: { labels: { a: null } } })).toEqual({ labels: { a: { role: 'prop' } } })
   })
 })
 
@@ -233,6 +252,17 @@ describe('keeping labels in the browser', () => {
     await setLabels({ b: { ok: true } })
     expect(useLabelStorage.getState().failed).toBe(false)
     expect(await get('gameObjects:labels')).toEqual({ a: { ok: true }, b: { ok: true } })
+  })
+
+  it('tells corrections that go by id what they were made for before the library is replaced', async () => {
+    const west = module('mb', 'b', 0, 0), east = module('mb-2', 'b', 300, 0), other = markOf(module('x', 'b', 50, 50))
+    await setCityLabels('modules', { mb: { drop: true }, 'mb-2': { ok: true, mark: other }, gone: { ok: true } })
+    await setCityLabels('groups', { ga: { name: 'Stop' } })
+    await markCorrections({ groups: [group('ga', ['b', 'a'])], modules: [west, east] })
+    const want = { groups: { ga: { name: 'Stop', mark: { parts: ['a', 'b'] } } }, modules: { mb: { drop: true, mark: markOf(west) }, 'mb-2': { ok: true, mark: other }, gone: { ok: true } } }
+    expect(await get('gameObjects:cityLabels')).toEqual(want)
+    // The new library ranks the two the other way round: the correction is still on the west one.
+    expect(matchCity([module('mb', 'b', 300, 0), module('mb-2', 'b', 0, 0)], labelSet().modules).keys.get('mb-2')).toBe('mb')
   })
 
   it('forgets a correction with nothing left in it but what it was for', async () => {

@@ -230,6 +230,24 @@ export function loadCityLabels(): Promise<CityLabels> {
 /** Changes the corrections to some groups or modules (undefined fields are cleared; null removes one) and keeps them. */
 export const setCityLabels = (which: keyof CityLabels, patch: Record<string, CityLabel | null>) => change({ [which]: patch }, true)
 
+/**
+ * Gives corrections made before marks were kept the mark of the group or module they are for, from the library they
+ * were made with: called with the old one when it is about to be replaced, the last time their ids surely fit.
+ */
+export async function markCorrections(old: { groups: Marked[]; modules: Marked[] }) {
+  await loadCityLabels()
+  const patch: LabelPatch = {}
+  for (const which of ['groups', 'modules'] as const) {
+    const byId = new Map(old[which].map((x) => [x.id, x])), labels = useCityLabels.getState()[which]
+    const marks = Object.entries(labels).flatMap(([id, l]) => {
+      const x = l.mark ? undefined : byId.get(id), mark = x && markOf(x)
+      return mark ? [[id, { mark }] as const] : []
+    })
+    if (marks.length) patch[which] = Object.fromEntries(marks)
+  }
+  if (patch.groups || patch.modules) await change(patch, true)
+}
+
 /** A group or module, as far as finding its correction goes. */
 export interface Marked { id: string; parts?: { id: string; at: number[]; layer?: string }[]; source?: { rect: number[] } }
 

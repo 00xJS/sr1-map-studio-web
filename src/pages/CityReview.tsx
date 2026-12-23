@@ -15,9 +15,9 @@ import { placementRule, type Library } from '../lib/gameObjects/placement'
 import { SIDES, OPEN_MAX } from '../lib/gameObjects/sits'
 import {
   fixRule, freeKey, labelSet, loadSavedBackup, markOf, matchCity, refreshLabels, rememberBackup, replaceLabels, setCityLabels, setLabels, useCityLabels, useGameLabels, useLabelStorage, useSavedBackup,
-  type CityLabel, type GameLabel, type LabelPatch, type LabelSet, type PlacementFix,
+  type CityLabel, type GameLabel, type LabelSet, type PlacementFix,
 } from '../lib/gameObjects/labels'
-import { backupCodes, countLabels, lostLabels, MAX_BYTES, notBackedUp, planImport, readBackup, undoImport, writeBackup, type ImportPlan } from '../lib/gameObjects/labelBackup'
+import { backupCodes, countLabels, lostLabels, MAX_BYTES, notBackedUp, planImport, readBackup, undoImport, writeBackup, type ImportPlan, type LabelStep } from '../lib/gameObjects/labelBackup'
 import { sampleGroups, sampleModules } from '../lib/gameObjects/citySamples'
 import { assemble, snapshot, type PlacedPart } from '../lib/gameObjects/compose'
 import { PrefabThumb } from '../editor/PrefabThumb'
@@ -354,9 +354,9 @@ const many = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 
 /**
  * Export and import of everything set by hand (labels for models, corrections to groups and modules) as one file, with
  * what isn't in the last export and what no longer matches the library. `entries`: the library, once it's loaded.
- * `onImport` is given what an import changed as it was before, for the page's own undo.
+ * `onImport` is given what an import changed, as it was and as it is now, for the page's own undo.
  */
-export function LabelBackup({ entries, onImport }: { entries: GameObjectEntry[] | null; onImport?: (before: LabelPatch) => void }) {
+export function LabelBackup({ entries, onImport }: { entries: GameObjectEntry[] | null; onImport?: (step: LabelStep) => void }) {
   const { labels } = useGameLabels()
   const groupLabels = useCityLabels((s) => s.groups), moduleLabels = useCityLabels((s) => s.modules)
   const { saved } = useSavedBackup()
@@ -400,7 +400,7 @@ export function LabelBackup({ entries, onImport }: { entries: GameObjectEntry[] 
         // (As the labels are now: they may have changed while the question was open.)
         plan = planImport(labelSet(), file)
       }
-      onImport?.(plan.before)
+      onImport?.(plan)
       setLast(plan)
       await replaceLabels(plan.after)
       toast(`Imported: ${plan.fresh.toLocaleString()} added, ${plan.changed.toLocaleString()} changed.${left}`, bad ? 'info' : 'ok')
