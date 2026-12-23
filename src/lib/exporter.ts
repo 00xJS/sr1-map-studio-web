@@ -201,7 +201,7 @@ function exportNotes(p: Project, r: ExportResult) {
   return [
     `Exported by SR1 Map Studio (web) on ${new Date().toISOString()}`,
     `Project: ${p.name}`,
-    // For the companion mod's playtest log and for installing over this project's own map without asking.
+    // For the SR1 Map Studio mod's playtest log and for installing over this project's own map without asking.
     ...(r.origin ? exportFactLines({ projectId: p.id, origin: r.origin, worldScale: p.settings.world_scale || 0.5, mirrorX: p.settings.mirror_x, floorY: r.floor_y ?? 0 }) : [`Project id: ${p.id}`]),
     '',
     `Render: ${s.render_triangles?.toLocaleString()} triangles in ${s.render_meshes} mesh(es), ${s.material_batches} material batches`,

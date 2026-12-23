@@ -2,7 +2,7 @@
 
 > **Status (2026-10-27):** phase 2 is built on branch `decoy-dummies` with the recommended choices: body boxes for
 > collision, player decoys plus the NPC list in section 6, a cap of 12, the five hand-set poses, and moving decoys
-> left for a later companion-mod track. Where the code lives is in `docs/DEVELOPING.md` (`src/lib/dummies/`).
+> left for a later track in the SR1 Map Studio mod. Where the code lives is in `docs/DEVELOPING.md` (`src/lib/dummies/`).
 > Nothing is tried in game yet.
 
 Phase 1 findings for a "Dummy" piece: real Saints Row 1 player or character models standing in a map as static,
@@ -164,7 +164,7 @@ The dummy item carries a recipe, `dummy: { model, pose, look, ws }`, like `game_
 | **What happens when a decoy is shot?** | It is static map geometry: no health, no death, no ragdoll. Damage applies only to humans and vehicles (`824470D0`, server-side in MP) (H). The bullet stops on the Flesh-surface collider. Impact effects follow surface type, which may need early surface registration (`surface_registration` feature) (M). Bullet holes may draw on the invisible boxes, a few centimetres off the body (L). Explosions don't move it. Melee passes or stops on the boxes (M). | Shoot, punch and grenade a decoy. Look at impacts, holes, blood, the kill feed and the score. |
 | **Shadows and lighting** | Real players get dynamic lighting and a shadow; map geometry is lit as map geometry (M). | Compare a decoy beside a player at noon. |
 | **Minimap** | Real players may show as blips for teammates; decoys never do (M). | Look at the minimap with a teammate beside a decoy. |
-| **Could moving decoys (real spawned NPCs) work in MP?** | Only through the companion mod. Ambient and spawn-group people are off in MP except Co-op (`824290D0`, `824131F0`); `_npcs.xtbl` is inert (H). A mod can spawn people from the update hook on the server: 12 person-model slots, 32 humans in MP, model references balanced, despawn hook `8244BC40` (H, saints-row-engine rules). NPCs replicate as type 6 objects (create `823A7DB0` carries position, rotation, model name and look) in Protect Tha Pimp and Co-op (H). Whether they replicate in Gangsta Brawl or Big Ass Chains isn't known (M). | A separate companion-mod track, after static decoys are tried: spawn one NPC on the host in Gangsta Brawl and see whether the client sees it. |
+| **Could moving decoys (real spawned NPCs) work in MP?** | Only through the SR1 Map Studio mod (`game-mod/`). Ambient and spawn-group people are off in MP except Co-op (`824290D0`, `824131F0`); `_npcs.xtbl` is inert (H). A mod can spawn people from the update hook on the server: 12 person-model slots, 32 humans in MP, model references balanced, despawn hook `8244BC40` (H, saints-row-engine rules). NPCs replicate as type 6 objects (create `823A7DB0` carries position, rotation, model name and look) in Protect Tha Pimp and Co-op (H). Whether they replicate in Gangsta Brawl or Big Ass Chains isn't known (M). | A separate companion-mod track, after static decoys are tried: spawn one NPC on the host in Gangsta Brawl and see whether the client sees it. |
 
 ## 6. Look options
 
@@ -208,4 +208,4 @@ Later: random faces (morph weights), full outfit editing, all 360 characters.
    shader port and the shared eye and teeth pictures).
 3. **Cap:** 12 per map (recommended), or another number.
 4. **Poses:** the five hand-set poses, or wait for game animations (an `.anim_xbox2` reader first).
-5. **Moving decoys:** a separate companion-mod track later, or not at all.
+5. **Moving decoys:** a separate track in the SR1 Map Studio mod later, or not at all.

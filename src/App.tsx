@@ -9,6 +9,7 @@ import Connect from './pages/Connect'
 import { OpenOrImport } from './pages/OpenOrImport'
 import About from './pages/About'
 import { ThemeToggle } from './ThemeToggle'
+import { PORTABLE, SITE_URL } from './lib/portable'
 
 const Editor = lazy(() => import('./editor/EditorPage'))
 const Hub = lazy(() => import('./pages/Hub'))
@@ -20,6 +21,8 @@ const Gallery = lazy(() => import('./pages/Gallery'))
 const City = lazy(() => import('./pages/City'))
 const GamePiecesCheck = lazy(() => import('./pages/GamePiecesCheck'))
 const AdminLabels = lazy(() => import('./pages/AdminLabels'))
+const Missions = lazy(() => import('./pages/Missions'))
+const MissionEditor = lazy(() => import('./pages/MissionEditor'))
 const OpenMapHost = lazy(() => import('./pages/OpenMapDialog'))
 const Proven = lazy(() => import('./pages/Proven'))
 // Development only: checking the game library's names and roles against pictures.
@@ -42,6 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <NavLink to="/" end>My maps</NavLink>
           <NavLink to="/maps">Map catalog</NavLink>
           <NavLink to="/city" title="The real city from your own game: start a map from it, or scan it for holes">Stilwater</NavLink>
+          <NavLink to="/missions" title="Make a mission for the game's own city">Missions</NavLink>
           {hubEnabled ? <NavLink to="/showcase">Showcase</NavLink> : accountsEnabled && <NavLink to="/gallery" title="Maps to play in the browser, built from the site's own pieces">Gallery</NavLink>}
           <NavLink to="/connect" title="Connect your game: the data pack, your game folder and library, the maps folder and an AI key">Connect</NavLink>
           <NavLink to="/about">About</NavLink>
@@ -56,6 +60,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {children}
       <footer className="site-footer">
         <span>Free and open source. Original SR1 Map Studio by <Kewizzle /> · Rebuilt and expanded for the web by <ZeroXJS /></span>
+        {PORTABLE && <span>Portable version · <Link to="/about#portable">How it works</Link> · <a href={SITE_URL} target="_blank" rel="noreferrer">Online version</a></span>}
         <a href="https://github.com/00xJS/sr1-map-studio-web" target="_blank" rel="noreferrer">Source on GitHub</a>
       </footer>
     </div>
@@ -86,6 +91,8 @@ export default function App() {
           <Route path="/" element={<Shell><Home /></Shell>} />
           <Route path="/maps" element={<Shell><Catalog /></Shell>} />
           <Route path="/city" element={<Shell><ErrorBoundary label="The city page hit an error"><Suspense fallback={null}><City /></Suspense></ErrorBoundary></Shell>} />
+          <Route path="/missions" element={<Shell><ErrorBoundary label="The missions page hit an error"><Suspense fallback={null}><Missions /></Suspense></ErrorBoundary></Shell>} />
+          <Route path="/missions/:id" element={<Shell><ErrorBoundary label="The mission creator hit an error"><Suspense fallback={null}><MissionEditor /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/game-pieces" element={<Shell><ErrorBoundary label="The game pieces page hit an error"><Suspense fallback={null}><GamePiecesCheck /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/admin/labels" element={<Shell><ErrorBoundary label="The labelling desk hit an error"><Suspense fallback={null}><AdminLabels /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/connect" element={<Shell><Connect /></Shell>} />

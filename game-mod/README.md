@@ -1,7 +1,11 @@
-# SR1 Map Studio Companion
+# SR1 Map Studio mod
 
-A mod for the Saints Reborn mod loader (Whompay's Mod Loader) that makes
-testing maps from SR1 Map Studio faster and makes them sound right.
+One mod for the Saints Reborn mod loader (Whompay's Mod Loader) with
+everything SR1 Map Studio adds to the game: your missions, and helpers that
+make testing maps faster and make them sound right.
+
+- **Missions.** The missions you make on SR1 Map Studio's Missions page. Each
+  download is this whole mod with the mission in its `missions` folder.
 
 - **Surface sounds.** Without the mod, every custom map plays as concrete:
   footsteps, bullet impacts and their marks are the same on metal pipes, wood,
@@ -13,21 +17,42 @@ testing maps from SR1 Map Studio faster and makes them sound right.
   the new version a few seconds later, with no need to restart the game.
 - **Playtest log.** Every match you play is recorded to a small file: where
   you went, where you fell, got stuck or the camera was pushed in, and the
-  spots you marked with **End**. SR1 Map Studio reads it to show those spots
-  on the map.
+  spots you marked with **End**.
 
 > **Status: new and not yet tested in game.** If something goes wrong, turn on
 > `debug` (see Settings) and look at `mods/wml.log`.
 
 ## Install
 
-1. Copy the `companion-mod` folder into `SaintsReborn/dist/mods`, with the
-   `playtest` folder in it. You can rename it, for example to
-   `SR1MapStudioCompanion`.
-2. Run `SaintsReborn/dist/WhompaysModLoader.exe`, tick **SR1 Map Studio
-   Companion** and press **Play**.
+1. A mission download from SR1 Map Studio has the mod in it: unpack the zip
+   into `SaintsReborn/dist/mods`. Without a mission, copy this `game-mod`
+   folder there, with the `playtest` folder in it, and name it
+   `SR1MapStudio`.
+2. Run `SaintsReborn/dist/WhompaysModLoader.exe`, tick **SR1 Map Studio** and
+   press **Play**.
+
+If you have the older **SR1 Map Studio Companion** (`companion-mod`), delete
+it: this mod does everything it did. While both are on, the older one looks
+after your maps and `mods/wml.log` says so.
 
 To remove it, untick it in the mod loader or delete the folder.
+
+## Missions
+
+The game has room for three new missions, in three slots. Each one is a
+`missions/<slot>.lua` file, with a `.txt` about it and the mission itself
+(`.sr1mission.json`, which SR1 Map Studio can open).
+
+- **Add another:** unpack its download over this mod and let it replace the
+  files. Missions in other slots stay; one in the same slot is replaced. Your
+  changes to `mod.ini` go back to normal.
+- **Take one away:** delete its files from `missions`. To switch them all off,
+  set `missions = false` in `mod.ini`.
+- **If one doesn't show up:** look in `mods/wml.log` for `Mission not added`,
+  which says why. (`Mission added` is only there the first time you start the
+  game after a change: the mod loader keeps its work for the next starts.)
+
+With no missions there, the mod changes none of the game's files.
 
 ## Testing a map with it
 
@@ -56,9 +81,9 @@ their game doesn't reload with yours.
 ## Playtest log
 
 While you play a multiplayer match (not the lobby), the mod writes
-`playtest/<map>-<date>-<time>.jsonl` in its folder. Each load of the map,
+`playtest/<map>-<date>-<time>.log` in its folder. Each load of the map,
 including a reload, starts a new file. Pausing pauses the recording. The
-newest 20 logs are kept (`playtest_keep`); `playtest/index.txt` lists them,
+newest 20 logs are kept (`playtest_keep`); `playtest/index.log` lists them,
 and older ones are deleted when a new one starts.
 
 Each line is one event, as JSON, with `t` (seconds since the recording
@@ -78,7 +103,7 @@ started), `map`, `pos` (x, y, z in game metres) and `heading`:
 | `end` | The match ended, the map reloaded or you left | `reason` |
 
 Press **End** wherever something is wrong (a wall you can't see, a gap, a bad
-spawn) and SR1 Map Studio shows the spot. The mod only reads the game's
+spawn) and the log has the spot. The mod only reads the game's
 memory; it changes nothing. Turn it off with `playtest_log = false`. Old logs
 can be deleted at any time.
 
@@ -117,6 +142,7 @@ Edit `mod.ini` in the mod's folder:
 
 | Setting | Default | What it does |
 |---|---|---|
+| `missions` | `true` | Put the missions in the `missions` folder into the city. |
 | `surface_fix` | `true` | The surface sounds fix. |
 | `reload_key` | `F7` | Key that reloads the map (`""` = none). On a Mac keyboard hold Fn for the F-keys. |
 | `auto_reload` | `true` | Reload when the map you're playing is installed again. |
@@ -136,6 +162,8 @@ Set `debug = true` in `mod.ini`, play, and open `SaintsReborn/dist/mods/wml.log`
   again with a recent SR1 Map Studio).
 - `auto reload: watching <folder>` shows which folder is watched. If it says
   it can't find the folder, set `watch_folder`.
+- `turn off or delete the old mod` means the older SR1 Map Studio Companion is
+  still on.
 - `Reloading map ...` then `Map ... reloaded in N s` is a good reload.
   Anything else (`did not start loading`, `ended in state ...`) is worth
   reporting, together with the log.

@@ -1,4 +1,4 @@
-// Playtest logs from the companion mod (companion-mod/playtest.lua): one JSON object a line, recorded while the
+// Playtest logs from the SR1 Map Studio mod (game-mod/playtest.lua): one JSON object a line, recorded while the
 // user plays a match, with positions in game metres. Parsed here, and put back into editor coordinates by running
 // the exporter's conversion backwards (sr1_cts.convert_xyz: game = mirror_x((editor - origin) * world_scale), the
 // origin being the base map's centre in x and z and its lowest point in y). The exporter writes that frame into
@@ -85,7 +85,7 @@ function event(o: Record<string, unknown>, line: number): PlaytestEvent | null {
   }
 }
 
-/** Reads a playtest log (.jsonl). Lines it can't read are listed in `skipped`, not thrown. */
+/** Reads a playtest log (.log, one JSON object a line). Lines it can't read are listed in `skipped`, not thrown. */
 export function parsePlaytest(log: string): Playtest {
   const events: PlaytestEvent[] = [], skipped: number[] = []
   log.split(/\r?\n/).forEach((raw, i) => {
@@ -142,7 +142,7 @@ export function playtestPath(log: Playtest, frame = log.start?.frame): Vec3[][] 
 }
 
 // ------------------------------------------------------------ MAP_STUDIO_EXPORT.txt
-// The export note's lines the mod reads (companion-mod/playtest.lua) and the editor reads back (install.ts).
+// The export note's lines the mod reads (game-mod/playtest.lua) and the editor reads back (install.ts).
 
 export interface ExportFacts { projectId: string; origin: Vec3; worldScale: number; mirrorX: boolean; floorY: number }
 

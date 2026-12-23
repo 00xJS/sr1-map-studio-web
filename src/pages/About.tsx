@@ -1,11 +1,23 @@
 import { Link } from 'react-router-dom'
 import { catalogs } from '../lib/catalogs'
 import { Kewizzle, ZeroXJS } from '../ui'
+import { PORTABLE, SITE_URL } from '../lib/portable'
 
 export default function About() {
   return (
     <div className="page page-narrow">
       <h1>About</h1>
+      {PORTABLE && (
+        <div className="card" id="portable">
+          <h3>Portable version</h3>
+          <p className="small">This is the whole of Map Studio running from a folder on your PC. Making, editing, generating, checking and exporting maps all work without internet, and nothing you make leaves this PC.</p>
+          <ul className="small" style={{ margin: '0 0 10px', paddingLeft: 18, display: 'grid', gap: 4 }}>
+            <li><b>Your maps</b> are in the <code>data</code> folder next to the program. Keep that folder when you update or move Map Studio.</li>
+            <li><b>Moving a map</b> to or from the online version: <b>Backup</b> on My maps saves a <code>.sr1map.zip</code>; <b>Open or import…</b> opens it on the other side.</li>
+            <li><b>Only online</b>: signing in and cloud saves, play links, the gallery, and the AI assistant. They're at <a href={SITE_URL} target="_blank" rel="noreferrer">{new URL(SITE_URL).host}</a>.</li>
+          </ul>
+        </div>
+      )}
       <div className="card">
         <p>SR1 Map Studio began as <b>SR1 Map Studio v1.13</b> by <Kewizzle />, the Saints Row 1 / Saints Reborn map editor: Kewizzle had the original idea and wrote the desktop program and the map exporter. <ZeroXJS /> rebuilt it from the ground up for the browser and has taken it much further, working out more of how the game builds its maps along the way.</p>
         <ul className="small" style={{ margin: '0 0 10px', paddingLeft: 18, display: 'grid', gap: 4 }}>

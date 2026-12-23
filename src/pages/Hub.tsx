@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { accountsEnabled, useBackend, type HubMapMeta, type HubSort } from '../lib/backend'
 import { toastError, Avatar, timeAgo } from '../ui'
+import { PORTABLE, SITE_URL } from '../lib/portable'
 import './home.css'
 
 const PAGE_SIZE = 24
@@ -13,6 +14,12 @@ const SORTS: { id: HubSort; label: string }[] = [
 ]
 
 export function AccountsOff() {
+  if (PORTABLE) return (
+    <div className="page page-narrow">
+      <h1>Only online</h1>
+      <p className="muted">Accounts and cloud saves are on the <a href={SITE_URL + '/account'} target="_blank" rel="noreferrer">online version</a>. Here, your maps are saved on this PC. To move one across, use <b>Backup</b> on <Link to="/">My maps</Link> and <b>Open or import…</b> on the other side.</p>
+    </div>
+  )
   return (
     <div className="page page-narrow">
       <div className="callout"><div className="col">

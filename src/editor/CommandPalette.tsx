@@ -13,6 +13,7 @@ import { runHealthCheck } from './health'
 import { alignSelected, distributeSelected } from './ArrangePanel'
 import { saveCurrentView, useSavedViews } from './savedViews'
 import { Modal, toast } from '../ui'
+import { AI_AVAILABLE } from '../lib/portable'
 import { normalize, prefabEntries } from '../lib/prefabIndex'
 
 export interface Command { id: string; label: string; group: 'Actions' | 'Tools' | 'Settings' | 'Keys' | 'Prefabs'; keys?: string; hint?: string; run: () => void }
@@ -58,7 +59,7 @@ function commands(a: PaletteActions): Command[] {
     { id: 'play', label: 'Play in browser', group: 'Actions', run: a.playHere },
     { id: 'install', label: 'Install in game', group: 'Actions', run: a.install },
     { id: 'share', label: 'Share a link', group: 'Actions', run: a.share },
-    { id: 'ai', label: 'Ask AI', group: 'Actions', hint: 'describe a change', run: a.ai },
+    ...(AI_AVAILABLE ? [{ id: 'ai', label: 'Ask AI', group: 'Actions' as const, hint: 'describe a change', run: a.ai }] : []),
     ...(a.publish ? [{ id: 'publish', label: 'Publish to the hub', group: 'Actions' as const, run: a.publish }] : []),
     { id: 'check', label: 'Check my map', group: 'Actions', run: () => { st().set({ tab: 'check' }); void runHealthCheck() } },
     { id: 'undo', label: 'Undo', group: 'Actions', keys: 'Ctrl+Z', run: () => st().undo() },

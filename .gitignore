@@ -12,6 +12,7 @@ __pycache__/
 # Agents' working copies
 .claude/worktrees/
 public/pyodide/
+release/
 .cache/
 test-results/
 playwright-report/

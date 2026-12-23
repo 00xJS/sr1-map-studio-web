@@ -1,4 +1,4 @@
--- SR1 Map Studio Companion - surface sounds fix.
+-- SR1 Map Studio - surface sounds fix.
 --
 -- A texture's surface (what footsteps and bullet impacts sound and look like)
 -- comes from the two letters before the first "." in its name, after a "_":

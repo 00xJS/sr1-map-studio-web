@@ -16,6 +16,7 @@ import { Check, Field, Modal, toast, toastError } from '../ui'
 import { issueText, planShare, type SharePlan } from './makeShare'
 import { SHARE_RULES, packShare, validateShareDoc } from './share'
 import { sharePreview } from './sharePreview'
+import { PORTABLE, SITE_URL } from '../lib/portable'
 import { ShareRejected, createShare, deleteShare, hostedShares, myShares, shareFile, shareUrl, type MyShare } from './shareApi'
 import './play.css'
 
@@ -167,7 +168,7 @@ export function ShareDialog({ projectId, onClose }: { projectId: string; onClose
           )}
           <div className="row wrap">
             <button className={hostedShares ? '' : 'primary'} disabled={blocked || empty} onClick={download}>Download share file (.sr1play)</button>
-            <span className="faint small">{hostedShares ? 'For people you’d rather send a file.' : 'This site has no link server: send the file. They open it at'} {!hostedShares && <a href="/play" target="_blank" rel="noreferrer">{location.host}/play</a>}</span>
+            <span className="faint small">{hostedShares ? 'For people you’d rather send a file.' : PORTABLE ? 'Links need the online version. Send this file instead, and they open it at' : 'This site has no link server: send the file. They open it at'} {!hostedShares && <a href={PORTABLE ? SITE_URL + '/play' : '/play'} target="_blank" rel="noreferrer">{PORTABLE ? new URL(SITE_URL).host : location.host}/play</a>}</span>
           </div>
           {links.length > 0 && (
             <div className="col" style={{ gap: 4 }}>
