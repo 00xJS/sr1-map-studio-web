@@ -52,7 +52,7 @@ const TAB_NAME: Record<SideTab, string> = { build: 'Build', check: 'Check', game
 
 function commands(a: PaletteActions): Command[] {
   const st = useEditor.getState
-  const flip = (k: 'snap' | 'wireframe' | 'freeCam' | 'allSettings' | 'plan' | 'mirror', label: string, keys?: string) => ({ id: 'toggle-' + k, label, group: 'Settings' as const, keys, hint: st()[k] ? 'on' : 'off', run: () => st().set({ [k]: !st()[k] }) })
+  const flip = (k: 'snap' | 'wireframe' | 'freeCam' | 'allSettings' | 'plan' | 'mirror' | 'lightReach', label: string, keys?: string) => ({ id: 'toggle-' + k, label, group: 'Settings' as const, keys, hint: st()[k] ? 'on' : 'off', run: () => st().set({ [k]: !st()[k] }) })
   const several = 'two or more objects picked'
   const out: Command[] = [
     { id: 'walk', label: 'Walk the map', group: 'Actions', hint: 'at player height', run: a.walk },
@@ -60,7 +60,7 @@ function commands(a: PaletteActions): Command[] {
     { id: 'install', label: 'Install in game', group: 'Actions', run: a.install },
     { id: 'share', label: 'Share a link', group: 'Actions', run: a.share },
     ...(AI_AVAILABLE ? [{ id: 'ai', label: 'Ask AI', group: 'Actions' as const, hint: 'describe a change', run: a.ai }] : []),
-    ...(a.publish ? [{ id: 'publish', label: 'Publish to the hub', group: 'Actions' as const, run: a.publish }] : []),
+    ...(a.publish ? [{ id: 'publish', label: 'Publish to the Showcase', group: 'Actions' as const, run: a.publish }] : []),
     { id: 'check', label: 'Check my map', group: 'Actions', run: () => { st().set({ tab: 'check' }); void runHealthCheck() } },
     { id: 'undo', label: 'Undo', group: 'Actions', keys: 'Ctrl+Z', run: () => st().undo() },
     { id: 'redo', label: 'Redo', group: 'Actions', keys: 'Ctrl+Shift+Z', run: () => st().redo() },
@@ -71,7 +71,7 @@ function commands(a: PaletteActions): Command[] {
     { id: 'tour', label: 'Take the tour', group: 'Actions', run: a.tour },
     { id: 'keys', label: 'Keyboard, mouse and touch', group: 'Actions', keys: '?', run: () => toggleOverlay('keys', true) },
     ...TOOL_ENTRIES.map((t): Command => ({ id: 'tool-' + t.id, label: t.label, group: 'Tools', keys: t.key, hint: t.help, run: () => chooseTool(t.id) })),
-    flip('allSettings', 'Show all settings'), flip('snap', 'Snap to the grid'), flip('wireframe', 'Wireframe'), flip('freeCam', 'Free camera'),
+    flip('allSettings', 'Show all settings'), flip('snap', 'Snap to the grid'), flip('wireframe', 'Wireframe'), flip('freeCam', 'Free camera'), flip('lightReach', "Show every light's reach"),
     flip('plan', 'Plan view (from straight above)', 'O'), flip('mirror', 'Mirror mode (edits copied across the middle)', 'Shift+M'),
     { id: 'view-save', label: 'Save this camera view', group: 'Actions', run: () => { const n = saveCurrentView(); if (n) toast(`Saved as ${n}.`, 'ok', 1800) } },
     { id: 'view-list', label: 'Saved camera views', group: 'Actions', keys: 'Alt+1 … 9 or Shift+1 … 9', run: () => useSavedViews.setState({ open: true }) },
@@ -89,7 +89,7 @@ function commands(a: PaletteActions): Command[] {
   const have = new Set(out.map((c) => c.keys).filter(Boolean))
   for (const s of SHORTCUTS) {
     if (have.has(s.keys) || s.group === 'Tools') continue
-    const runs = !!s.run && !s.where && !['Ctrl+C / Ctrl+V', 'Ctrl+K', '?'].includes(s.keys)
+    const runs = !!s.run && !s.where && !['Ctrl+C / Ctrl+V', 'Ctrl+K', '?', 'Arrow keys'].includes(s.keys)
     out.push({
       id: 'key-' + s.group + s.keys + s.what, label: s.what, group: 'Keys', keys: s.keys, hint: s.group,
       run: runs ? () => s.run!({ e: new KeyboardEvent('keydown'), st: st(), mod: true, key: '', typing: false }) : () => toggleOverlay('keys', true),

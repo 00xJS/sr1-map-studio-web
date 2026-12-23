@@ -43,6 +43,8 @@ export function Tour({ onDone }: { onDone: () => void }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // The tour's own keys: the editor's arrow keys would move what's selected too.
+      if (['Escape', 'ArrowRight', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); e.stopPropagation() }
       if (e.key === 'Escape') onDone()
       else if (e.key === 'ArrowRight') next()
       else if (e.key === 'ArrowLeft') setI((x) => Math.max(0, x - 1))

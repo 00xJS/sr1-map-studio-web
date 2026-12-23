@@ -123,7 +123,7 @@ export function DummyFields({ it, index }: { it: SceneItem; index: number }) {
       <span className="section-title">Decoy dummy <Status id="decoy_dummies" /></span>
       <SpecFields spec={d} disabled={busy} onChange={(patch) => run(() => changeDummy(index, patch))} />
       {busy && <span className="faint small">{progress || 'Building…'}</span>}
-      {d.built && !resized && <span className="small muted">From your own game files: in your own exports only. Share links, the Showcase and the hub show a plain stand-in figure.</span>}
+      {d.built && !resized && <span className="small muted">From your own game files: in your own exports only. Share links and the Showcase show a plain stand-in figure.</span>}
       {d.built && resized && (
         <div className="stack">
           <span className="small muted">Made before the map's world scale changed, so it is the wrong size.</span>

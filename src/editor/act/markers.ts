@@ -1,9 +1,9 @@
 // Spawns, markers and lights.
 import { useEditor, currentProject, startRun, stillCurrent, command, type Edits } from '../store'
 import { catalogs } from '../../lib/catalogs'
-import { newLight, newMarker, type Marker, type Vec3 } from '../../lib/project'
+import { newLight, newMarker, uid, type Marker, type Vec3 } from '../../lib/project'
 import { log, update, UserError } from './core'
-import { removeItem } from './objects'
+import { COPY_OFFSET, removeItem } from './objects'
 
 export function addMarker(type: string, position: Vec3, patch: Partial<Marker> = {}) {
   update('Add marker', (d) => {
@@ -47,8 +47,22 @@ export function removeTarget(selection: { kind: 'item' | 'marker' | 'light'; ind
   if (selection.kind === 'item') return removeItem(selection.index)
   const key = selection.kind === 'marker' ? 'markers' : 'lights'
   update('Remove ' + selection.kind, (d) => { d[key].splice(selection.index, 1) })
-  const n = currentProject()![key].length
-  useEditor.getState().select(n ? { kind: selection.kind, index: Math.min(selection.index, n - 1) } : null)
+  useEditor.getState().select(null)
+}
+
+/** Copies a marker or light next to itself, with all its settings, and selects the copy. */
+export function duplicatePlaced(kind: 'marker' | 'light', index: number) {
+  const p = currentProject()
+  const key = kind === 'marker' ? 'markers' : 'lights'
+  const it = p?.[key][index]
+  if (!p || !it) return
+  if (kind === 'light' && p.lights.length >= catalogs.limits.max_lights) throw new UserError(`Use at most ${catalogs.limits.max_lights} point lights per map.`)
+  // A marker in game coordinates is in metres, everything else in editor units.
+  const by = kind === 'marker' && p.settings.marker_game_coords ? COPY_OFFSET * p.settings.world_scale : COPY_OFFSET
+  const copy = { ...structuredClone(it), uid: uid(), position: [it.position[0] + by, it.position[1], it.position[2] + by] as Vec3 }
+  update('Duplicate ' + kind, (d) => { (d[key] as (typeof copy)[]).push(copy) })
+  const at = currentProject()![key].findIndex((x) => x.uid === copy.uid)
+  if (at >= 0) useEditor.getState().select({ kind, index: at })
 }
 
 export function addLight(position: Vec3) {

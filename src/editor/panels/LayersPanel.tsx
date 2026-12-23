@@ -7,7 +7,7 @@ import { Check, Field, toast } from '../../ui'
 import { NO_LAYER, layerList, layerOf } from '../../lib/layers'
 import * as L from '../layerActions'
 
-export function LayersPanel({ compact = false }: { compact?: boolean }) {
+export function LayersPanel() {
   const project = useEditor((s) => s.project)!
   useEditor((s) => s.selection)
   useEditor((s) => s.multi)
@@ -27,7 +27,7 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
   const finish = (from: string) => { L.rename(from, draft); setEditing(null) }
 
   return (
-    <div className="section layers">
+    <div className="section layers" id="layers">
       <div className="row between">
         <span className="section-title">Layers</span>
         <div className="row">
@@ -55,10 +55,10 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
               </span>
             )}
             <button className="sm quiet" onClick={() => L.solo(l.name)} title="Show only this layer (again: show all)">Solo</button>
-            {!compact && l.name && <>
+            {l.name && <>
               <button className="sm quiet" disabled={k === 0} onClick={() => L.reorder(l.name, -1)} title="Move up" aria-label={`Move ${l.name} up`}>↑</button>
               <button className="sm quiet" disabled={k >= named.length - 1} onClick={() => L.reorder(l.name, 1)} title="Move down" aria-label={`Move ${l.name} down`}>↓</button>
-              <button className="sm quiet" onClick={() => L.remove(l.name)} title="Delete the layer (its objects stay, in no layer)" aria-label={`Delete layer ${l.name}`}>✕</button>
+              <button className="sm quiet" onClick={() => L.remove(l.name)} title="Remove the layer (its objects stay, in no layer)" aria-label={`Delete layer ${l.name}`}>✕</button>
             </>}
           </div>
         ))}
@@ -73,11 +73,11 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
           <button className="sm quiet" onClick={() => L.moveTo(chosen, '')} title="Take them out of their layer">No layer</button>
         </div>
       )}
-      {!compact && (
+      {project.scene_items.length > 0 && (
         <>
-          <Check checked={project.export_hidden_layers !== false} onChange={L.setExportHidden}>Export hidden layers too</Check>
+          <Check checked={project.export_hidden_layers !== false} onChange={L.setExportHidden}>Put hidden layers in the game too</Check>
           <p className="faint small">
-            Hidden layers are left out of the view, clicking and the walk-through{project.export_hidden_layers === false ? ', and out of the export' : '; the export still builds them'}.
+            Hidden layers can't be seen, clicked or walked into here{project.export_hidden_layers === false ? ', and stay out of the game' : ', but they are still in the map you install'}.
             {named.length > 0 && <> <button className="link small" onClick={() => sort(true)}>Sort every object again</button> (the ones in layers too).</>}
           </p>
         </>

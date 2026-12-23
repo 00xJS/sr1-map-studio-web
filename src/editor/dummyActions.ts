@@ -17,7 +17,7 @@ export const dummyCount = (p: Pick<Project, 'scene_items'> | null) => p?.scene_i
 /** Different looks among a map's dummies (each costs about 1 MB of the texture budget). */
 export const dummyLooks = (p: Pick<Project, 'scene_items'> | null) => new Set((p?.scene_items ?? []).flatMap((it) => { const d = dummyRefOf(it); return d ? [lookKey(d)] : [] })).size
 
-const builtNote = 'From your own game files: it goes into your own exports; share links, the Showcase and the hub get a plain stand-in figure instead.'
+const builtNote = 'From your own game files: it goes into your own exports; share links and the Showcase get a plain stand-in figure instead.'
 const NO_FOLDER = 'Your game folder is needed to build the dummies: choose it on the Connect page (Chrome or Edge).'
 
 /** Places a dummy standing at `at`. Built from the game when its files can be read, else as the stand-in. */
