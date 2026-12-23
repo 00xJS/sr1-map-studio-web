@@ -162,6 +162,44 @@ describe('gaps, drops and walls', () => {
     expect(high.unreachable.map((u) => u.type)).toEqual(['Weapon pickup'])
   })
 
+  it('a floor standing in the air is found and costs health; one with sides, a ramp or room to walk under is not', () => {
+    const base: MarkerSpec[] = [['Red team spawn', [-24, 0, -24]], ['Blue team spawn', [24, 0, 24]]]
+    const raised = (...parts: Part[]) => { const r = check([ground(), ...parts], base); return { r, list: r.moves.filter((mv) => mv.kind === 'raised-floor') } }
+    // The ground sheet of a Stilwater block, a metre up: pavement nobody can step onto.
+    const sheet = box([24, 0.1, 24], [0, 1.9, 0]), air = raised(sheet)
+    expect(air.list).toHaveLength(1)
+    expect(air.list[0].metres).toBe(1)
+    expect(air.list[0].text).toMatch(/^A floor of about 1\d\d m² stands 1 m in the air, with no ramp or steps onto it/)
+    expect(air.r.findings).toContain(air.list[0].text)
+    expect(air.r.findings.at(-1)).toContain('1 floor standing in the air')
+    // A crate or a stage: its sides show it.
+    expect(raised(box([24, 2, 24], [0, 0, 0])).list).toEqual([])
+    // A deck with a ramp up, one a step high, one to walk under, and one no wider than a table.
+    expect(raised(sheet, box([24, 2, 10], [0, 0, 17], 'ramp')).list).toEqual([])
+    expect(raised(box([24, 0.1, 24], [0, 0.4, 0])).list).toEqual([])
+    expect(raised(box([24, 0.4, 24], [0, 4.4, 0])).list).toEqual([])
+    expect(raised(box([4, 0.1, 12], [0, 1.9, 0])).list).toEqual([])
+  })
+
+  it('does not take a pier over the water or the underside of something solid for one', () => {
+    // (The docks' piers, walked onto from the quay; the core's ring, walked up to by ramps.)
+    for (const id of ['u_docks', 'cy_core']) {
+      const r = analyzeMap(sampleInput(sampleFor(id)), { rayBudget: 1000, trips: 1 })
+      expect(r.moves.filter((mv) => mv.kind === 'raised-floor'), id).toEqual([])
+    }
+  })
+
+  it('takes health off a map with floors in the air, more the bigger they are', () => {
+    // Walls round the spawns, so there is a score to lose.
+    const pen = (s: 1 | -1) => [box([12, 6, 1], [s * 24, 0, s * 17]), box([1, 6, 12], [s * 17, 0, s * 26])]
+    const base: MarkerSpec[] = [['Red team spawn', [-25, 0, -25]], ['Blue team spawn', [25, 0, 25]], ['Weapon pickup', [0, 0, 26], { weapon: 'ak47' }], ['Weapon pickup', [0, 0, -26], { weapon: 'ak47' }]]
+    const score = (...parts: Part[]) => check([ground(), ...pen(1), ...pen(-1), ...parts], base).score
+    const none = score(), small = score(box([10, 0.1, 10], [0, 1.9, 0])), big = score(box([24, 0.1, 24], [0, 1.9, 0]))
+    expect(none).toBeGreaterThan(40)
+    expect(small).toBeLessThanOrEqual(none - 8)
+    expect(big).toBeLessThan(small)
+  })
+
   it('a deck marked climbable: up onto it, and the floor under it still walked to', () => {
     const deck = { ...box([20, 1, 20], [0, 4, 0]), climbable: true }
     const r = check([ground(), deck], [['Shared spawn', [25, 0, 25]], ['Shared spawn', [0, 0, 0]], ['Weapon pickup', [0, 5, 0], { weapon: 'ak47' }]])
