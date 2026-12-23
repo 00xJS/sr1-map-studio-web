@@ -110,7 +110,7 @@ export interface BinItem { key: string; kind: WorkKind; id: string; name: string
 /** Days until something goes for good, rounded up. */
 export const daysLeft = (deletedAt: string, now = Date.now()) => Math.min(BIN_DAYS, Math.max(0, Math.ceil(BIN_DAYS - (now - Date.parse(deletedAt)) / DAY)))
 
-/** Tells this site's other tabs that a map was deleted or put back (editor/store.ts listens; so do tabs from before there was a bin, which then hold their saves until the player chooses). */
+/** Tells this site's other tabs that a map or mission was deleted or put back (editor/store.ts and pages/missionSaves.tsx listen; so do tabs from before there was a bin, which then hold their saves until the player chooses). */
 function tellTabs(id: string, at: string) {
   if (typeof BroadcastChannel !== 'function') return
   const c = new BroadcastChannel('sr1ms.saved')
@@ -138,7 +138,7 @@ export async function moveToBin(kind: WorkKind, id: string): Promise<string | nu
     await wrap(at('meta').put(all.filter((m) => m !== mission), MISSIONS))
     return true
   })
-  if (done && kind === 'map') tellTabs(id, DELETED)
+  if (done) tellTabs(id, DELETED)
   return done ? key : null
 }
 
@@ -154,7 +154,7 @@ const entries = async (): Promise<BinEntry[]> => wrap((await openDb()).transacti
 /** What is in Recently deleted, the newest first. */
 export async function listBin(): Promise<BinItem[]> {
   return (await entries()).map((e) => ({
-    key: e.key, kind: e.kind, id: e.id, name: e.name, deleted_at: e.deleted_at, days: daysLeft(e.deleted_at),
+    key: e.key, kind: e.kind, id: e.id, name: e.name, deleted_at: e.deleted_at, days: Math.max(1, daysLeft(e.deleted_at)), // (Past its days, it still has its last one: sweepBin.)
     ...(e.kind === 'map' ? { thumbnail: e.record.thumbnail, cloud: !!e.record.cloud } : {}),
   })).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at))
 }
@@ -194,7 +194,7 @@ export async function putBack(key: string): Promise<{ kind: WorkKind; id: string
     return { kind: e.kind, id, name, at: e.kind === 'map' ? e.record.updated_at : '' }
   })
   if (!back) return null
-  if (back.kind === 'map') tellTabs(back.id, back.at)
+  tellTabs(back.id, back.at)
   return { kind: back.kind, id: back.id, name: back.name }
 }
 
@@ -203,6 +203,15 @@ export async function putBackById(kind: WorkKind, id: string) {
   const e = (await listBin()).find((x) => x.kind === kind && x.id === id)
   return e ? putBack(e.key) : null
 }
+
+/** Keeps changes to a mission that was deleted while it was open with it in Recently deleted, for when it is put back. False when it isn't there. */
+export const keepInBin = (m: { id: string; name: string }) => change(['meta'], async (at) => {
+  const key = (await wrap(at('meta').getAllKeys(startsWith(binKey('mission', m.id, ''))))).at(-1)
+  if (key === undefined) return false
+  const e: BinEntry = await wrap(at('meta').get(key))
+  await wrap(at('meta').put({ ...e, name: m.name || 'Untitled', mission: m }, key))
+  return true
+})
 
 /** Deletes things in Recently deleted for good. Their files stay: other maps may use the same ones. */
 export async function deleteForGood(keys: string[]) {
@@ -222,8 +231,18 @@ export async function deleteForGood(keys: string[]) {
   }
 }
 
-/** Clears out what has been in Recently deleted for its 30 days. */
+/** When each thing in Recently deleted was first found past its 30 days, by its key there. */
+const PAST = 'bin-past'
+/**
+ * Clears out what has been in Recently deleted for its 30 days, at the earliest a day after it is first found to be:
+ * a clock that is wrong for a while (or was when something was deleted) doesn't empty it on one visit.
+ */
 export async function sweepBin(now = Date.now()) {
-  const old = (await listBin()).filter((e) => daysLeft(e.deleted_at, now) === 0)
-  if (old.length) await deleteForGood(old.map((e) => e.key))
+  const past = (await listBin()).filter((e) => daysLeft(e.deleted_at, now) === 0)
+  const found = (await db.getMeta<Record<string, number>>(PAST)) ?? {}
+  const due = past.filter((e) => now - found[e.key] >= DAY)
+  if (due.length) await deleteForGood(due.map((e) => e.key))
+  // (One found by a clock that ran ahead starts over; one that isn't past its days after all is forgotten.)
+  const next = Object.fromEntries(past.filter((e) => !due.includes(e)).map((e) => [e.key, found[e.key] <= now ? found[e.key] : now]))
+  if (JSON.stringify(next) !== JSON.stringify(found)) await db.setMeta(PAST, next)
 }

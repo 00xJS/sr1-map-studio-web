@@ -191,7 +191,12 @@ describe('Recently deleted', () => {
     const key = (await moveToBin('map', a.id))!, at = Date.parse((await listBin())[0].deleted_at)
     await sweepBin(at + (BIN_DAYS - 0.01) * 864e5)
     expect((await listBin()).length).toBe(1)
-    await sweepBin(at + BIN_DAYS * 864e5)
+    // Found past its days, it has one more: only a sweep a day later takes it.
+    const past = at + BIN_DAYS * 864e5
+    await sweepBin(past)
+    await sweepBin(past + 0.99 * 864e5)
+    expect((await listBin()).length).toBe(1)
+    await sweepBin(past + 864e5)
     expect([await listBin(), await listVersions(a.id), (await readFolders()).of]).toEqual([[], [], { ['map:' + b.id]: f.id }])
     expect(await putBack(key)).toBeNull()
     expect([daysLeft(new Date(0).toISOString(), 864e5 * 28.5), daysLeft(new Date(0).toISOString(), -5e9)]).toEqual([2, 30])
@@ -201,6 +206,32 @@ describe('Recently deleted', () => {
     await db.putProject({ id: b.id, name: 'Roof', updated_at: 'x', project: b })
     await deleteForGood([again])
     expect([await names(), (await listVersions(b.id)).length, (await readFolders()).of['map:' + b.id]]).toEqual([['Roof'], 1, f.id])
+  })
+
+  it("isn't emptied on one visit by a clock that is wrong", async () => {
+    const a = await makeMap('Docks')
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-01-01') })
+    try {
+      // Deleted while the clock was a year behind; then it was put right.
+      await moveToBin('map', a.id)
+      const now = Date.parse('2026-12-23')
+      vi.setSystemTime(now)
+      await sweepBin()
+      expect((await listBin()).map((e) => [e.name, e.days])).toEqual([['Docks', 1]])
+      expect((await putBackById('map', a.id))!.id).toBe(a.id)
+      // One visit with the clock far ahead: forgotten once it is right again.
+      await moveToBin('map', a.id)
+      await sweepBin(now + 400 * 864e5)
+      await sweepBin(now + 864e5)
+      await sweepBin(now + 401 * 864e5)
+      expect((await listBin()).length).toBe(1)
+      // Or put right, but past its days all the same: the last day counts from now.
+      await sweepBin(now + 100 * 864e5)
+      await sweepBin(now + 100.5 * 864e5)
+      expect((await listBin()).length).toBe(1)
+      await sweepBin(now + 101 * 864e5)
+      expect(await listBin()).toEqual([])
+    } finally { vi.useRealTimers() }
   })
 
   it('keeps both when the same map is deleted twice', async () => {
@@ -266,7 +297,7 @@ describe('the backup of everything', () => {
     expect(inside.filter((n) => n.startsWith('files/')).length).toBe(2)
     await wipe()
     const r = await loadBackup(asFile(file))
-    expect(r).toEqual({ maps: 2, missions: 1, same: 0, beside: [], failed: [], badFiles: 0 })
+    expect(r).toEqual({ maps: 2, missions: 1, same: 0, mended: 0, beside: [], failed: [], badFiles: 0 })
     expect(loadedText(r)).toBe('Added 2 maps and 1 mission.')
     const after = await dump()
     // The same but for the cloud mark (it belongs to the browser that synced it) and the folders' own ids.
@@ -340,6 +371,61 @@ describe('the backup of everything', () => {
     vi.restoreAllMocks()
     expect((await db.listProjects()).length).toBe(1)
     expect(await loadBackup(asFile(file))).toMatchObject({ maps: 1, missions: 1, same: 1 })
+  })
+
+  /** The browser takes a file and then drops it as it commits: `why` is what it gives as the reason. */
+  const dropFiles = (why: DOMException | null) => {
+    const real = IDBObjectStore.prototype.put
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...a) {
+      const q = real.apply(this, a), t = this.transaction
+      if (this.name === 'blobs') q.addEventListener('success', () => { if (why) Object.defineProperty(t, 'error', { get: () => why }); t.abort() })
+      return q
+    })
+  }
+  it('adds no map whose files the browser dropped after taking them, and says so', async () => {
+    const a = await makeMap('Docks'), hash = Object.values(a.files)[0].hash
+    const { file } = await makeBackup()
+    for (const [why, says] of [[new DOMException('full', 'QuotaExceededError'), "The browser's storage is full. 0 of the 1"], [null, 'The browser stopped keeping what was loaded. Its storage may be full. 0 of the 1']] as const) {
+      await wipe()
+      dropFiles(why)
+      await expect(db.putBlob(hash, new Blob(['x']))).rejects.toThrow()
+      await expect(loadBackup(asFile(file))).rejects.toThrow(says)
+      vi.restoreAllMocks()
+      expect(await dump()).toEqual({})
+    }
+    expect(await loadBackup(asFile(file))).toMatchObject({ maps: 1, badFiles: 0 })
+    expect(await db.hasBlob(hash)).toBe(true)
+  })
+
+  it('a map the browser drops as it commits is not taken for saved', async () => {
+    const p = newProject('Docks'), real = IDBObjectStore.prototype.put
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...a) { const q = real.apply(this, a); q.addEventListener('success', () => this.transaction.abort()); return q })
+    await expect(db.putProject({ id: p.id, name: p.name, updated_at: '', project: p })).rejects.toThrow('did not keep')
+    await expect(db.setMeta('x', 1)).rejects.toThrow('did not keep')
+    vi.restoreAllMocks()
+    expect(await dump()).toEqual({})
+  })
+
+  it('puts back files that a map already here has lost, and changes nothing else', async () => {
+    const { a } = await fill(), hash = Object.values(a.files)[0].hash
+    const { file } = await makeBackup()
+    await wipe()
+    // Loaded once with that file damaged: the maps are in, without it.
+    const bytes = new Uint8Array(await file.arrayBuffer()), at = Buffer.from(bytes).indexOf('files/' + hash)
+    bytes[at + 6 + 64 + 4] ^= 0xff
+    const damaged = asFile(new Blob([bytes]))
+    expect(await loadBackup(damaged)).toMatchObject({ maps: 2, mended: 0, badFiles: 1 })
+    expect(await db.hasBlob(hash)).toBe(false)
+    const before = await dump()
+    // The damaged one again puts nothing back, and says why; a good one does.
+    expect(await loadBackup(damaged)).toMatchObject({ maps: 0, same: 3, mended: 0, badFiles: 1 })
+    const put = vi.spyOn(db, 'putBlob'), r = await loadBackup(asFile(file))
+    expect(r).toMatchObject({ maps: 0, same: 3, mended: 1, badFiles: 0 })
+    expect(put.mock.calls.map(([h]) => h)).toEqual([hash])
+    expect(loadedText(r)).toBe('3 were already here.\n\n1 file missing from maps already here was put back.')
+    const { ['blobs ' + hash]: back, ...rest } = await dump() as Record<string, any>
+    expect(rest).toEqual(before)
+    expect(back.blob).toContain('v 0 0 0 # Docks')
   })
 
   it("says which files weren't there to back up", async () => {

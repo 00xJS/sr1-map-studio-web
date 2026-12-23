@@ -1,6 +1,6 @@
 // "Back up everything": one file with all the maps and missions, their files, pictures and folders, that another browser
 // or the desktop version loads. Loading only ever adds. By id: what isn't here is added as it was; what is here with
-// the same contents is left alone; what is here but different (or in Recently deleted) stays as it is, and the
+// the same contents is left alone, but for files it has lost, which are put back; what is here but different (or in Recently deleted) stays as it is, and the
 // backup's comes in beside it under an id made from its contents, so loading the same file twice adds nothing twice.
 // Each map goes in whole or not at all, after its files, so a load that stops halfway can just be run again.
 //
@@ -8,7 +8,7 @@
 // its picture, and files/<hash> every file once, whichever maps use it. It is written and read a piece at a time:
 // everything someone made can be more than fits in memory.
 import { inflateSync, strFromU8, strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
-import { change, db, inBin, sha256, wrap, type ProjectRecord, type WorkKind } from './db'
+import { change, db, inBin, isFull, sha256, wrap, type ProjectRecord, type WorkKind } from './db'
 import { editFolders, folderNamed, isMission, MISSIONS, readFolders, thingId } from './myWork'
 import { readMission } from './mission/model'
 import { backupParts, withoutGamePictures } from './projectFiles'
@@ -144,6 +144,8 @@ export interface Loaded {
   missions: number
   /** Already here with the same contents: left as they are. */
   same: number
+  /** Files that had gone missing from maps already here, put back. */
+  mended: number
   /** Here but different: the backup's were added beside them, under these names. */
   beside: string[]
   /** Couldn't be read: damaged, or from a newer version of Map Studio. */
@@ -176,7 +178,6 @@ async function placeFor(kind: WorkKind, id: string, mine: ReturnType<typeof same
 
 const besideName = (name: string, max = 200) => `${name.slice(0, max - 14)} (from backup)`
 const taken = () => new Error('Another tab changed your maps while the backup was loading. Load it again: what is already in is skipped.')
-const isFull = (e: unknown) => e instanceof DOMException && e.name === 'QuotaExceededError'
 
 /** Adds everything in a backup that isn't here yet. Nothing that is here is changed. */
 export async function loadBackup(file: Blob, onProgress?: OnProgress): Promise<Loaded> {
@@ -189,9 +190,23 @@ export async function loadBackup(file: Blob, onProgress?: OnProgress): Promise<L
   if (list?.format !== FORMAT || !Array.isArray(list.maps) || !Array.isArray(list.missions)) throw new Error(DAMAGED)
   if (list.version !== 1) throw new Error('This backup was made by a newer version of Map Studio. Update this one, then load it.')
 
-  const out: Loaded = { maps: 0, missions: 0, same: 0, beside: [], failed: [], badFiles: 0 }
+  const out: Loaded = { maps: 0, missions: 0, same: 0, mended: 0, beside: [], failed: [], badFiles: 0 }
   const folder = (v: unknown) => (typeof v === 'string' && v.trim() ? v : '')
   const file1 = (all: Parameters<Parameters<typeof editFolders>[1]>[0], kind: WorkKind, id: string, name: string) => { if (name) all.of[thingId(kind, id)] = folderNamed(all, name) }
+  const bad = new Set<string>()
+  /** Stores a map's files that aren't on this device, and says how many. */
+  const bringFiles = async (read: Project) => {
+    let n = 0
+    for (const hash of backupParts(read).files) {
+      if (bad.has(hash) || (await db.hasBlob(hash))) continue
+      const data = zip.has(`files/${hash}`) ? await zip.read(`files/${hash}`) : null
+      if (data === null) continue // it was missing where the backup was made too
+      const blob = data && new Blob([data], { type: Object.values(read.files).find((f) => f.hash === hash)?.type ?? '' })
+      if (blob && (await sha256(blob)) === hash) { await db.putBlob(hash, blob); n++ } else bad.add(hash)
+    }
+    out.badFiles = bad.size
+    return n
+  }
   try {
     for (const [i, m] of list.maps.entries()) {
       const label = String(m?.name || 'Untitled map')
@@ -208,17 +223,10 @@ export async function loadBackup(file: Blob, onProgress?: OnProgress): Promise<L
       } catch { out.failed.push(label); continue }
       const id = String(m.id || project.id)
       const to = await placeFor('map', id, mine, async (x) => { const r = await db.getProject(x); return r && withoutGamePictures(r.project) })
-      if (!to) { out.same++; continue }
+      if (!to) { out.mended += await bringFiles(read); out.same++; continue }
       const name = to.beside ? besideName(label) : label
       // The files first: the map is only added once they are in.
-      for (const hash of backupParts(read).files) {
-        if (await db.hasBlob(hash)) continue
-        const data = zip.has(`files/${hash}`) ? await zip.read(`files/${hash}`) : null
-        if (data === null) continue // it was missing where the backup was made too
-        const blob = data && new Blob([data], { type: Object.values(project.files).find((f) => f.hash === hash)?.type ?? '' })
-        if (blob && (await sha256(blob)) === hash) await db.putBlob(hash, blob)
-        else out.badFiles++
-      }
+      await bringFiles(read)
       const picture = m.picture ? await zip.read(String(m.picture)) : undefined
       const record: ProjectRecord = {
         id: to.id, name, updated_at: String(m.updated_at || project.updated_at), project: { ...project, id: to.id, name },
@@ -250,8 +258,9 @@ export async function loadBackup(file: Blob, onProgress?: OnProgress): Promise<L
     const empty = (Array.isArray(list.folders) ? list.folders : []).map(folder).filter(Boolean)
     if (empty.length) await change(['meta'], (at) => editFolders(at('meta'), (all) => { for (const n of empty) folderNamed(all, n) }))
   } catch (e) {
-    if (!isFull(e)) throw e
-    throw new Error(`The browser's storage is full. ${out.maps + out.missions} of the ${list.maps.length + list.missions.length} maps and missions in the backup were added, and nothing that was here changed. Make room, then load it again: what is already in is skipped.`)
+    const full = isFull(e)
+    if (!full) throw e
+    throw new Error(`${full === 'maybe' ? 'The browser stopped keeping what was loaded. Its storage may be full.' : "The browser's storage is full."} ${out.maps + out.missions} of the ${list.maps.length + list.missions.length} maps and missions in the backup were added, and nothing that was here changed. Free some space on this device, then load it again: what is already in is skipped.`)
   }
   return out
 }
@@ -260,8 +269,9 @@ const some = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one
 export const thingsText = (maps: number, missions: number) => [maps && some(maps, 'map'), missions && some(missions, 'mission')].filter(Boolean).join(' and ') || 'nothing'
 /** What a load did, for the player. */
 export const loadedText = (r: Loaded) => [
-  r.maps + r.missions ? `Added ${thingsText(r.maps, r.missions)}.` : 'Nothing new was added.',
-  r.same && `${r.same} ${r.same === 1 ? 'was' : 'were'} already here, and left alone.`,
+  r.maps + r.missions ? `Added ${thingsText(r.maps, r.missions)}.` : !r.mended && 'Nothing new was added.',
+  r.same && `${r.same} ${r.same === 1 ? 'was' : 'were'} already here${r.mended ? '' : ', and left alone'}.`,
+  r.mended && `${some(r.mended, 'file')} missing from maps already here ${r.mended === 1 ? 'was' : 'were'} put back.`,
   r.beside.length && `Different from the one here, so both are kept: ${r.beside.join(', ')}.`,
   r.failed.length && `Couldn't be read, so not added: ${r.failed.join(', ')}.`,
   r.badFiles && `${some(r.badFiles, 'file')} in the backup ${r.badFiles === 1 ? 'was' : 'were'} damaged and left out. The map checks show what is missing.`,
