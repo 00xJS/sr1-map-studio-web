@@ -92,7 +92,9 @@ export interface GoStep extends StepBase {
   /** The id of the step whose vehicle has to be driven here, or whose person has to come; '' for any way of getting there. */
   bring: string
 }
-export interface FightStep extends StepBase { kind: 'fight'; enemies: Enemy[] }
+/** `locals`: the gang that lives there may join in. Not given: its people stay away, or they'd decide the fight themselves. */
+interface CrewBase extends StepBase { enemies: Enemy[]; locals?: boolean }
+export interface FightStep extends CrewBase { kind: 'fight' }
 export interface PickupStep extends StepBase { kind: 'pickup'; item: string; spot: Spot }
 export interface TakeStep extends StepBase {
   kind: 'take'
@@ -102,12 +104,11 @@ export interface TakeStep extends StepBase {
   protect: boolean
 }
 export interface WreckStep extends StepBase { kind: 'wreck'; vehicle: string; spot: Spot }
-export interface HoldStep extends StepBase { kind: 'hold'; seconds: number; enemies: Enemy[] }
-export interface ProtectStep extends StepBase {
+export interface HoldStep extends CrewBase { kind: 'hold'; seconds: number }
+export interface ProtectStep extends CrewBase {
   kind: 'protect'
   friend: Friend
   spot: Spot
-  enemies: Enemy[]
   /** How long; 0: until the attackers are beaten. */
   seconds: number
 }
@@ -312,14 +313,14 @@ export function readMission(raw: unknown): Mission {
   const friend = (v: any): Friend => ({ char: ident(v?.char, 'TS_X_M_Thug1-01'), weapon: v?.weapon === '' ? '' : ident(v?.weapon, 'beretta'), tough: tough(v?.tough, 'tough') })
   const steps = list(m.steps).slice(0, MAX_STEPS).flatMap((s): Step[] => {
     const b = { id: str(s?.id, '', 60) || uid(), text: str(s?.text), timeLimit: num(s?.timeLimit, 0, 0, 3600) }
-    const at = readSpot(s?.spot)
+    const at = readSpot(s?.spot), locals = s?.locals === true ? { locals: true } : {}
     switch (s?.kind) {
-      case 'fight': return [{ ...b, kind: 'fight', enemies: enemies(s.enemies) }]
-      case 'hold': return [{ ...b, kind: 'hold', seconds: num(s.seconds, 60, 5, 3600), enemies: enemies(s.enemies) }]
+      case 'fight': return [{ ...b, kind: 'fight', enemies: enemies(s.enemies), ...locals }]
+      case 'hold': return [{ ...b, kind: 'hold', seconds: num(s.seconds, 60, 5, 3600), enemies: enemies(s.enemies), ...locals }]
       case 'go': return at ? [{ ...b, kind: 'go', spot: at, radius: num(s.radius, 3, 0.5, 50), bring: str(s.bring, '', 60) }] : []
       case 'pickup': return at ? [{ ...b, kind: 'pickup', spot: at, item: ident(s.item, 'keys') }] : []
       case 'take': return at ? [{ ...b, kind: 'take', spot: at, vehicle: ident(s.vehicle, 'car_2dr_standard02'), protect: s.protect !== false }] : []
-      case 'protect': return at ? [{ ...b, kind: 'protect', spot: at, friend: friend(s.friend), enemies: enemies(s.enemies), seconds: num(s.seconds, 0, 0, 3600) }] : []
+      case 'protect': return at ? [{ ...b, kind: 'protect', spot: at, friend: friend(s.friend), enemies: enemies(s.enemies), seconds: num(s.seconds, 0, 0, 3600), ...locals }] : []
       case 'meet': return at ? [{ ...b, kind: 'meet', spot: at, friend: friend(s.friend) }] : []
       case 'lose': return [{ ...b, kind: 'lose', stars: Math.round(num(s.stars, 2, 1, 5)) }]
       case 'wreck': return at ? [{ ...b, kind: 'wreck', spot: at, vehicle: ident(s.vehicle, 'car_4dr_lowrider01') }] : []

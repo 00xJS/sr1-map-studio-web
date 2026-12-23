@@ -1084,6 +1084,7 @@ button.link.why { margin-left: 4px; font-size: var(--fs-xs); }
 .mission-map-tools { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
 .mission-map-hint { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 80px); padding: 6px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.75); color: #fff; font-size: 13px; pointer-events: none; }
 .mission-map-hint .stop { color: #ff8f8f; }
+.mission-map-hint .warn { color: #ffc861; }
 .mission-3d { cursor: grab; outline-offset: -2px; }
 .mission-map-tools button, .mission-play button { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
 .mission-play { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; }

@@ -1,5 +1,6 @@
 // The things a mission places, as pins on the city map: where each is, what it is, and how to change it.
 import { catalogs } from '../catalogs'
+import type { Body, RoomAsk } from './room'
 import { BYSTANDERS, FRIENDS, hasCrew, lookOf, OBJECTS, stepLabel, type Extra, type Friend, type Mission, type Spot } from './model'
 
 /** What a pin (or the panel) points at. `part` is the enemy in a group; -1 the person to protect. */
@@ -18,6 +19,10 @@ export interface Pin { target: Target; spot: Spot; label: string; title: string;
 
 /** The colour of each kind of thing, in both views. */
 export const PIN_COLOR: Record<Pin['kind'], string> = { start: '#ffd84d', place: '#5ac8ff', enemy: '#ff5a5a', friend: '#5dd39e', item: '#6ee787', vehicle: '#c69bff', extra: '#c9c9c9' }
+
+/** What needs room where a pin stands, and the question to ask of the city (null until its height is known). */
+export const bodyOf = (p: Pick<Pin, 'kind' | 'model'>): Body => (p.model?.kind === 'vehicle' ? 'vehicle' : p.kind === 'start' || p.model?.kind === 'person' ? 'person' : 'spot')
+export const roomAsk = (p: Pin): RoomAsk | null => (p.spot.y === null ? null : { x: p.spot.x, y: p.spot.y, z: p.spot.z, yaw: p.spot.yaw, body: bodyOf(p) })
 
 /** The part a step's panel opens on: the person to protect, or the first of everything else. */
 export const firstPart = (m: Mission, step: number) => (m.steps[step]?.kind === 'protect' ? -1 : 0)

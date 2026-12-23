@@ -10,6 +10,7 @@ import { MOD_FOLDER, missionMod, zipName } from '../src/lib/mission/mod'
 import { atOnce, batches, MAX_GROUP, SLOTS, freeSlot, newEnemy, newMission, newStep, readMission, spot, type FightStep, type GoStep, type HoldStep, type MeetStep, type Mission, type ProtectStep, type TakeStep, type WreckStep } from '../src/lib/mission/model'
 import { missionScript } from '../src/lib/mission/script'
 import { cleanText } from '../src/lib/mission/text'
+import { pinsOf, roomAsk } from '../src/lib/mission/pins'
 import { Game, applyFiles, applyMod, everything, fakePacks, fromUtf16, helpText, textOf } from './missionHarness'
 
 const at = (x: number, z: number) => spot(x, z, -4)
@@ -309,6 +310,38 @@ describe('the script', () => {
     expect(timed.wait(8).get('W.result')).toBe('won')
   })
 
+  it('keeps the local gang out of a fight, and always lets it back in', () => {
+    const street = (g: Game) => ['gangs', 'cops', 'scenes', 'people'].map((k) => g.get(`W.street.${k}`)).join(), all = 'true,true,true,true', off = 'false,false,false,true'
+    const m = small(), g = begin(new Game(m))
+    expect([street(g), g.get('W.emptied')]).toEqual([all, '0'])
+    // The fight is 20 m off: whoever is there goes as well.
+    g.goTo(50, 0).wait(3)
+    expect([street(g), g.get('W.emptied')]).toEqual([off, '1'])
+    g.do(`W.kill("${slot}_$c2_1") W.kill("${slot}_$c2_2")`).wait(1)
+    expect([g.get(`${slot}_done`), street(g)]).toEqual(['2', all])
+    // Failing or giving up in the middle of it ends in cleanup.
+    const lost = begin(new Game(m)).goTo(50, 0).wait(3)
+    expect(street(lost)).toBe(off)
+    expect(street(lost.do(`mission_end_failure("${slot}", "${slot}_late")`).wait(1))).toBe(all)
+    // Police that may come still may.
+    expect(street(begin(new Game({ ...m, noPolice: false })).goTo(50, 0).wait(3))).toBe('false,true,false,true')
+    // Far from the fight the street the player is on stays as it is.
+    const away = small()
+    for (const e of (away.steps[1] as FightStep).enemies) e.spot = at(400, 0)
+    const far = begin(new Game(away)).goTo(50, 0).wait(3)
+    expect([street(far), far.get('W.emptied')]).toEqual([off, '0'])
+    for (const kind of ['hold', 'protect'] as const) {
+      const s = newStep(kind, at(20, 0)) as HoldStep | ProtectStep
+      s.enemies = [newEnemy(at(30, 0))]
+      const one = { ...small(), steps: [s] }
+      expect([kind, street(begin(new Game(one)).wait(3))]).toEqual([kind, off])
+      expect([kind, street(begin(new Game({ ...one, steps: [{ ...s, locals: true }] })).wait(3))]).toEqual([kind, all])
+    }
+    const locals = { ...m, steps: m.steps.map((s) => (s.kind === 'fight' ? { ...s, locals: true } : s)) }
+    expect(missionScript(locals)).not.toMatch(/spawn/)
+    expect((readMission(JSON.parse(JSON.stringify(locals))).steps[1] as FightStep).locals).toBe(true)
+  })
+
   it('brings someone along: they follow, must live and must come, and stay where they were brought', () => {
     const m = newMission('Ride')
     m.start = at(0, 0)
@@ -449,6 +482,23 @@ describe('health checks', () => {
   })
 })
 
+describe('room at the places', () => {
+  it('says which place has no room, of everything that stands somewhere', () => {
+    const m = everything(), asks = pinsOf(m).map((p) => roomAsk(p)!)
+    expect(asks.map((a) => a.body).filter((b, i, l) => l.indexOf(b) === i).sort()).toEqual(['person', 'spot', 'vehicle'])
+    const told = (r: 'ok' | 'wall' | 'shell') => checkMission(m, [], () => r).filter((i) => /solid|closed building/.test(i.text))
+    expect(told('ok')).toEqual([])
+    expect(told('wall')).toHaveLength(asks.length)
+    expect(told('shell').every((i) => i.level === 'look')).toBe(true)
+    expect(told('shell')[0]).toEqual({ level: 'look', at: 'start', text: 'The start is inside a closed building: there seems to be no way in or out.' })
+    expect(told('wall').filter((i) => i.extra !== undefined).map((i) => i.extra)).toEqual([0, 1, 2, 3, 4])
+    // Counted from the person to protect: the first enemy is still enemy 1.
+    const p = m.steps.findIndex((s) => s.kind === 'protect')
+    expect(told('wall').filter((i) => i.at === p).map((i) => i.text.split(' is ')[0])).toEqual(['The person', ...[1, 2, 3, 4, 5].map((n) => `The enemy ${n}`)])
+    expect(checkMission(m, [], (a) => (a.body === 'vehicle' ? 'wall' : undefined)).filter((i) => /solid/.test(i.text))).toHaveLength(asks.filter((a) => a.body === 'vehicle').length)
+  })
+})
+
 describe('saved missions', () => {
   it('reads back what it wrote, and nothing it does not know', () => {
     const m = small()
@@ -474,6 +524,7 @@ describe('saved missions', () => {
 describe('floors', () => {
   it('says where something can be put down', () => {
     expect([{ y: 3, steep: false }, { y: null, steep: false }, { y: null, steep: true }, { y: -9, steep: false }, null].map((h) => [groundOf(h), canPut(groundOf(h))])).toEqual([['ok', true], ['far', true], ['steep', false], ['water', false], ['none', false]])
+    expect([canPut('wall'), canPut('shell')]).toEqual([true, true])
   })
   it('takes the street under a bridge, not the bridge', () => {
     expect(pickFloor([{ y: -9, room: 3 }, { y: -4, room: 6 }, { y: 4, room: Infinity }])!.y).toBe(-4)

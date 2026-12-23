@@ -7,7 +7,7 @@ import { HudIcon, MissionView3D } from '../editor/MissionView3D'
 import { catalogs } from '../lib/catalogs'
 import { chunksIn } from '../lib/city/city'
 import { downloadBlob } from '../lib/exporter'
-import { buildCityMap, connectCity, loadCityMap, NeedGameFolder, workerCityFloors } from '../lib/gameObjects/client'
+import { buildCityMap, connectCity, loadCityMap, NeedGameFolder, useGameObjects, workerCityFloors, workerCityRoom } from '../lib/gameObjects/client'
 import type { CityMap } from '../lib/gameObjects/worker'
 import { canExport, checkMission } from '../lib/mission/check'
 import { pickFloor, type Floor } from '../lib/mission/floors'
@@ -16,7 +16,8 @@ import {
   atOnce, BYSTANDERS, COMES, comesOf, ENEMY_WEAPONS, FRIENDS, GANGS, hasCrew, LOOKS, MAX_CROWD, MAX_EXTRAS, MAX_GROUP, MAX_START_WEAPONS, MAX_STEPS, newEnemy, newMission, newStep, OBJECTS, PICKUPS, ROLES, SLOTS, spot, START_WEAPONS, STEP_KINDS, stepCentre, stepLabel, WEAPONS,
   type Comes, type Enemy, type Extra, type Friend, type Look, type Mission, type Slot, type Step, type StepKind, type Toughness,
 } from '../lib/mission/model'
-import { charLabel, extraName, firstPart, pinsOf, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
+import { charLabel, extraName, firstPart, pinsOf, roomAsk, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
+import { roomKey, SIGHT, type Room, type RoomAsk } from '../lib/mission/room'
 import { getMission, listMissions, saveMission } from '../lib/mission/store'
 import { Check, Field, NumberInput, Status, toast, toastError } from '../ui'
 
@@ -156,6 +157,29 @@ export default function MissionEditor() {
   }, [map, readFloors])
   useEffect(() => { void fill() }, [m, fill])
 
+  /** The room at a place, read once; null without the game files (nobody is asked for them just for this). */
+  const roomsRead = useRef(new Map<string, Room>()), [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(roomsRead.current)
+  const readRoom = useCallback(async (a: RoomAsk): Promise<Room | null> => {
+    const k = roomKey(a), known = roomsRead.current.get(k)
+    if (known || !map) return known ?? null
+    try {
+      await connectCity(false, map)
+      const r = await workerCityRoom(a, chunksIn(map.summaries, { x0: a.x - SIGHT, z0: a.z - SIGHT, x1: a.x + SIGHT, z1: a.z + SIGHT }))
+      roomsRead.current.set(k, r)
+      return r
+    } catch { return null }
+  }, [map])
+  // Everything placed is looked at a moment after the last change, one place at a time.
+  const connected = useGameObjects((s) => s.connected)
+  useEffect(() => {
+    let gone = false
+    const t = setTimeout(async () => {
+      const todo = m && !before.current ? pinsOf(m).flatMap((p) => { const a = roomAsk(p); return a && !roomsRead.current.has(roomKey(a)) ? [a] : [] }) : []
+      for (const a of todo) { if (gone || !(await readRoom(a))) break; if (!gone) setRooms(new Map(roomsRead.current)) }
+    }, 300)
+    return () => { gone = true; clearTimeout(t) }
+  }, [m, readRoom, connected])
+
   // The floors at the selected place, for choosing another (a roof, under a bridge).
   const at = m && sel ? spotOf(m, sel) : null
   const selKey = sel ? JSON.stringify(sel) : ''
@@ -192,7 +216,7 @@ export default function MissionEditor() {
     else if (tool.put === 'extra' ? m.extras.length + 1 >= MAX_EXTRAS : tool.put !== 'enemy' || (t.at === 'step' && t.part + 1 >= MAX_CROWD)) setTool(null)
   }
 
-  const issues = useMemo(() => (m ? checkMission(m, others) : []), [m, others])
+  const issues = useMemo(() => (m ? checkMission(m, others, (a) => rooms.get(roomKey(a))) : []), [m, others, rooms])
   const pins = useMemo(() => (m ? pinsOf(m) : []), [m])
   const path = useMemo(() => (m ? [...(m.start ? [m.start] : []), ...m.steps.flatMap((s) => { const c = stepCentre(s); return c ? [c] : [] })] : []), [m])
 
@@ -307,6 +331,8 @@ export default function MissionEditor() {
         <div className="col" style={{ gap: 6 }}>
           <span className="small muted">Enemies ({s.enemies.length} placed, {atOnce(s)} of at most {MAX_GROUP} people at once)</span>
           {s.enemies.map((e, j) => enemyRow(s, i, e, j))}
+          <Check checked={!s.locals} onChange={(away) => setStep(i, (c) => ({ ...c, locals: away ? undefined : true }))}>Keep the local gang out of it</Check>
+          {s.locals && <span className="small muted">Gang members who live there can join in. They shoot at rivals, so the step may win or lose itself.</span>}
           <button className="sm" disabled={s.enemies.length >= MAX_CROWD} onClick={() => setTool({ put: 'enemy', step: i })}>Add enemies on the map</button>
         </div>
       )}
@@ -372,7 +398,7 @@ export default function MissionEditor() {
         {map ? (
           flat
             ? <MissionMap map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} onPlace={(x, z) => place(x, z)} onSelect={setSel} onMove={(t, x, z, done) => move(t, x, z, null, done)} onTurn={turn} />
-            : <MissionView3D map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} texts={m.steps.map((s) => s.text)} ghost={ghost} tally={tally} onPlace={place} onSelect={setSel} onMove={move} onTurn={turn} />
+            : <MissionView3D map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} texts={m.steps.map((s) => s.text)} ghost={ghost} tally={tally} onPlace={place} onSelect={setSel} onMove={move} onTurn={turn} onRoom={readRoom} />
         ) : (
           <div className="card col mission-map" style={{ gap: 10 }}>
             <p>The map is drawn from your own game. Read the city once (about a minute or two); it's kept on this device after that.</p>

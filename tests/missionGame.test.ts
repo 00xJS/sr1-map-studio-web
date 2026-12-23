@@ -6,12 +6,14 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { checkMission } from '../src/lib/mission/check'
 import { floorsAt, pickFloor } from '../src/lib/mission/floors'
+import { roomAt, SIGHT, type Body } from '../src/lib/mission/room'
 import { missionMod } from '../src/lib/mission/mod'
 import { catalogs } from '../src/lib/catalogs'
 import { BYSTANDERS, FRIENDS, OBJECTS, SLOTS, START_WEAPONS, WEAPONS, stepSpots } from '../src/lib/mission/model'
 import { cityScript, missionScript } from '../src/lib/mission/script'
 import { proofMission } from '../src/lib/mission/proof'
 import { readChunk, type Chunk } from '../src/lib/gameObjects/chunk'
+import { isCityChunk } from '../src/lib/city/city'
 import { openVpp, type Vpp } from '../src/lib/sr1char/vpp'
 import { GAME_TESTS } from './testMode'
 import { applyMod, everything, fromUtf16, helpText, latin, type Packs } from './missionHarness'
@@ -110,4 +112,52 @@ describe.skipIf(!GAME_TESTS || !have)('a mission in the real game files', () => 
     const out = process.env.MISSION_OUT
     if (out) for (const [f, data] of Object.entries(missionMod(m))) { mkdirSync(dirname(join(out, f)), { recursive: true }); writeFileSync(join(out, f), data) }
   }, 120000)
+
+  // How often the room check is wrong about places the game's own missions use: every one of them has room. A quarter
+  // of them, or all with MISSION_ALL=1.
+  it("finds room at the places of the game's own missions, and closed buildings elsewhere", async () => {
+    const misc = vpps['misc.vpp_xbox2'], v = await openVpp(await openAsBlob(join(GAME, 'sr_city_stream.vpp_xbox2')), 'city')
+    const navs = new Map<string, { x: number; y: number; z: number; yaw: number }>(), used: [string, Body][] = []
+    for (const f of misc.list().filter((n) => /^((lc|vk|wr|tss)\d+[a-z]?|mission_start)\.cts$/i.test(n))) {
+      const text = latin(await misc.read(f))
+      for (const b of text.split(/(?=\$Navpoint:)/).slice(1)) {
+        const p = /\$Pos:\s*<\s*(\S+)\s+(\S+)\s+(\S+)\s*>/.exec(b), name = /"([^"]+)"/.exec(b)![1].toLowerCase()
+        if (p) navs.set(name, { x: +p[1], y: +p[2], z: +p[3], yaw: +(/\$Orient:\s*\[(\S+?)\]/.exec(b)?.[1] ?? 0) })
+        if (/^mission_start\./i.test(f)) used.push([name, 'person'])
+      }
+      for (const [body, re] of [['person', /\$Human:[\s\S]*?\$Start nav:\s*"([^"]+)"/g], ['vehicle', /\$Vehicle:[\s\S]*?\$Start nav:\s*"([^"]+)"/g]] as const) for (const m of text.matchAll(re)) used.push([m[1].toLowerCase(), body])
+    }
+    const all = used.filter(([n], i) => navs.has(n) && used.findIndex(([o]) => o === n) === i), some = process.env.MISSION_ALL ? all : all.filter((_, i) => i % 4 === 0)
+    // Every piece of the city, with the ground its things cover.
+    const city: { ch: Chunk; x0: number; x1: number; z0: number; z1: number }[] = []
+    for (const f of v.list().filter((n) => /\.bbchunk_xbox2$/i.test(n) && isCityChunk(n.replace(/\..*$/, '')))) {
+      const ch = readChunk(await v.read(f)), b = { ch, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }
+      for (const i of ch.instances) {
+        const m = ch.meshes[i.mesh], [x, , z] = i.position
+        if (!m) continue
+        const r = Math.max(...[0, 1, 2].map((k) => Math.max(Math.abs(m.min[k]), Math.abs(m.max[k])))) * Math.sqrt(3)
+        b.x0 = Math.min(b.x0, x - r); b.x1 = Math.max(b.x1, x + r); b.z0 = Math.min(b.z0, z - r); b.z1 = Math.max(b.z1, z + r)
+      }
+      city.push(b)
+    }
+    const near = (x: number, z: number) => city.filter((c) => c.x0 < x + SIGHT && c.x1 > x - SIGHT && c.z0 < z + SIGHT && c.z1 > z - SIGHT).map((c) => c.ch)
+    const wrong: string[] = []
+    for (const [name, body] of some) {
+      const n = navs.get(name)!, chunks = near(n.x, n.z), floor = floorsAt(chunks, n.x, n.z).find((f) => Math.abs(f.y - n.y) < 1.5), room = roomAt(chunks, { ...n, y: floor?.y ?? n.y, body })
+      if (room !== 'ok') wrong.push(`${name} (${body}): ${room}`)
+    }
+    // The other side: places under a roof all over the city. Many are bridges, awnings and shops; many are closed.
+    let seed = 7, roofed = 0, shells = 0
+    const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let i = 0; i < 1500 && roofed < 60; i++) {
+      const x = -1200 + 2400 * next(), z = -1200 + 2400 * next(), chunks = near(x, z), f = pickFloor(floorsAt(chunks, x, z))
+      if (!f || f.y < -5.6 || f.room === Infinity) continue
+      roofed++
+      if (roomAt(chunks, { x, y: f.y, z, yaw: 0, body: 'spot' }) === 'shell') shells++
+    }
+    console.log(`room: wrong at ${wrong.length} of ${some.length} mission places [${wrong.join('; ')}]; ${shells} of ${roofed} roofed places are closed buildings`)
+    expect(some.length).toBeGreaterThan(200)
+    expect(wrong.length / some.length).toBeLessThan(0.02)
+    expect(shells / roofed).toBeGreaterThan(0.25)
+  }, 240000)
 })

@@ -1,6 +1,7 @@
 // The floors under one point of the city, from the game's own geometry: where someone placed there would stand.
 import { forEachTriangle } from '../city/city'
 import type { Chunk } from '../gameObjects/chunk'
+import type { Room } from './room'
 
 export interface Floor {
   y: number
@@ -41,8 +42,9 @@ export const pickFloor = (floors: Floor[]): Floor | null => floors.find((f) => f
 
 /** The sea's surface (m): places lower than this are under water. */
 export const SEA = -5.6
-/** Whether something can be put down where the mouse is. 'far': only the block picture is there, so the height is looked up after the click. */
-export type Ground = 'ok' | 'far' | 'steep' | 'water' | 'none'
+/** Whether something can be put down where the mouse is. 'far': only the block picture is there, so the height is looked up after the click. 'wall' and 'shell' (room.ts) are known a moment later, and only a warning. */
+export type Ground = 'ok' | 'far' | 'steep' | 'water' | 'none' | Exclude<Room, 'ok'>
 export const groundOf = (hit: { y: number | null; steep: boolean } | null): Ground => (!hit ? 'none' : hit.steep ? 'steep' : hit.y === null ? 'far' : hit.y < SEA ? 'water' : 'ok')
-export const canPut = (g: Ground) => g === 'ok' || g === 'far'
-export const GROUND_TEXT: Record<Ground, string> = { ok: '', far: '', steep: "Too steep: it can't stand there.", water: "Under water: it can't stand there.", none: 'There is nothing to stand on there.' }
+export const tight = (g: Ground) => g === 'wall' || g === 'shell'
+export const canPut = (g: Ground) => g === 'ok' || g === 'far' || tight(g)
+export const GROUND_TEXT: Record<Ground, string> = { ok: '', far: '', steep: "Too steep: it can't stand there.", water: "Under water: it can't stand there.", none: 'There is nothing to stand on there.', wall: 'Too close to something solid: it would be partly inside it.', shell: 'Inside a closed building: there is no way in or out.' }

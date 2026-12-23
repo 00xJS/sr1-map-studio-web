@@ -11,6 +11,7 @@ import { mergeCandidates, type Candidate, type GameObjectEntry, type MapSummary 
 import type { CityCut, CityMap, CityTile, ObjectResult, PackSource, Reply, Request } from './worker'
 import type { Hole, Rect } from '../city/city'
 import type { Floor } from '../mission/floors'
+import type { Room, RoomAsk } from '../mission/room'
 import type { TextureDirectory } from './textures'
 import { textureUses, type TextureChunk, type TextureLibrary } from './textureUse'
 
@@ -257,6 +258,8 @@ export const workerCityTextures = (rect: Rect, stems: string[]) => call<[string,
 export const workerCityTile = (rect: Rect, stems: string[], texSize: number, have: string[]) => call<CityTile>({ type: 'cityTile', rect, stems, texSize, have })
 /** The floors under one point of the city, for standing someone there. */
 export const workerCityFloors = (x: number, z: number, stems: string[]) => call<Floor[]>({ type: 'cityFloors', x, z, stems })
+/** Whether there is room at a place of the city; `stems`: every chunk within SIGHT of it. */
+export const workerCityRoom = (ask: RoomAsk, stems: string[]) => call<Room>({ type: 'cityRoom', ask, stems })
 
 const CITY_KEY = 'city:map'
 // 2: 2 m pixels, triangles filled, and what each pixel is.

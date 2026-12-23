@@ -57,6 +57,14 @@ function teleport(who, nav) local p = W.city.navs[nav] or known("navs", nav, "pl
 function notoriety_set_max(t, n) W.police_max = n end
 function notoriety_reset() W.police_max = nil W.police = 0 end
 W.police = 0
+-- The street: whether the game brings in gang members, cops, street scenes and passers-by, and how often it was emptied.
+W.street, W.emptied = { gangs = true, cops = true, scenes = true, people = true }, 0
+function ambient_gang_spawn_disable() W.street.gangs = false end
+function ambient_gang_spawn_enable() W.street.gangs = true end
+function ambient_cop_spawn_disable() W.street.cops = false end
+function ambient_cop_spawn_enable() W.street.cops = true end
+function special_spawns_enable(v) W.street.scenes = v end
+function spawning_peds(v) W.street.people = v if not v then W.emptied = W.emptied + 1 end end
 function notoriety_set(t, n) W.police = math.min(n, W.police_max or 5) end
 function notoriety_get(t) return math.floor(W.police) end
 

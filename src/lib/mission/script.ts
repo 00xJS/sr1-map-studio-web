@@ -16,6 +16,8 @@ const PLAYER = '"#PLAYER#"'
 const NEAR = 60, ARRIVED = 40
 /** Metres: how close the player comes to someone before they join, and before the attack on someone they protect begins. */
 const MEET = 5, GUARD = 30
+/** Metres: people on the street within this of a fight are sent off when it begins. */
+const STREET = 150
 /** How often the script looks at a fight, seconds, and how many looks in a row make someone gone. */
 const LOOK = 0.5, LOOKS = 10
 
@@ -64,6 +66,21 @@ export function missionScript(m: Mission, from = 0): string {
     '\tend', 'end',
   ])
   fn('empty', 'people, count', ['for i = 1, count, 1 do', '\ton_death("", people[i])', '\tremove_marker_npc(people[i])', 'end', `${p}_target = ""`])
+  // ---- the street: the gang that lives there would shoot at a rival, or at a friend of the player's, and decide the
+  // fight. The game's own missions turn off the gang members it brings in by itself (tss01, vk05), and take everyone
+  // off the street when the fight is right there (lc07). Its spawning_off() does nothing.
+  const alone = m.steps.some((x) => hasCrew(x) && !x.locals)
+  if (alone) {
+    fn('street_off', 'place', [
+      'ambient_gang_spawn_disable()', m.noPolice && 'ambient_cop_spawn_disable()', 'special_spawns_enable(false)',
+      // Whoever is there already goes, and passers-by come back at once, without the gang.
+      `if (get_dist_char_to_nav(${PLAYER}, place) < ${STREET}) then`, '\tspawning_peds(false)', '\tspawning_peds(true)', 'end',
+    ])
+    fn('street_on', '', ['ambient_gang_spawn_enable()', m.noPolice && 'ambient_cop_spawn_enable()', 'special_spawns_enable(true)'])
+  }
+  const streetOff = (st: CrewStep, place: string | undefined) => !st.locals && place !== undefined && `${p}_street_off(${s(place)})`
+  const streetOn = (st: CrewStep) => !st.locals && `${p}_street_on()`
+
   /**
    * A step's enemies: crew<i>(t) brings in the next batch whose time has come, `t` seconds into the step. One batch a
    * call, so a wave never comes in the same moment as the one before it.
@@ -145,22 +162,22 @@ export function missionScript(m: Mission, from = 0): string {
       ])
     } else if (st.kind === 'fight') {
       const c = crew(st, i)
-      fn(`clear${i}`, '', [c.clear, 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
-      fn(`step${i}`, '', [...say, ...(c.count ? [...c.begin, ...untilBeaten(c.turn)] : []), done, `${p}_clear${i}()`])
+      fn(`clear${i}`, '', [c.clear, streetOn(st), 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
+      fn(`step${i}`, '', [...say, ...(c.count ? [streetOff(st, n.enemy(i, 0)), ...c.begin, ...untilBeaten(c.turn)] : []), done, `${p}_clear${i}()`])
     } else if (st.kind === 'hold') {
       const c = crew(st, i)
       fn(`held${i}`, '', [done])
-      fn(`clear${i}`, '', [c.clear, 'mission_waypoint_remove()', 'hud_timer_stop()'])
+      fn(`clear${i}`, '', [c.clear, streetOn(st), 'mission_waypoint_remove()', 'hud_timer_stop()'])
       fn(`step${i}`, '', [
-        ...say, `hud_timer_set(${Math.round(st.seconds * 1000)}, "${p}_held${i}")`,
+        ...say, `hud_timer_set(${Math.round(st.seconds * 1000)}, "${p}_held${i}")`, streetOff(st, c.count ? n.enemy(i, 0) : undefined),
         ...(c.count ? c.begin : []), ...wait(c.count ? c.turn : undefined), `${p}_clear${i}()`,
       ])
     } else if (st.kind === 'protect') {
       const c = crew(st, i), timed = st.seconds > 0
       if (timed) fn(`held${i}`, '', [done])
-      fn(`clear${i}`, '', [c.clear, `on_death("", ${thing})`, `remove_marker_npc(${thing})`, 'damage_indicator_off()', 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
+      fn(`clear${i}`, '', [c.clear, streetOn(st), `on_death("", ${thing})`, `remove_marker_npc(${thing})`, 'damage_indicator_off()', 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
       fn(`step${i}`, '', [
-        ...say, `mission_waypoint_add(${thing})`, `group_create(${group}, true)`, `on_death("${p}_died", ${thing})`,
+        ...say, streetOff(st, n.thing(i)), `mission_waypoint_add(${thing})`, `group_create(${group}, true)`, `on_death("${p}_died", ${thing})`,
         `add_marker_npc(${thing}, MINIMAP_ICON_PROTECT_ACQUIRE, INGAME_EFFECT_PROTECT_ACQUIRE)`,
         // Nothing happens to them before the player can do something about it.
         `while (get_dist_char_to_nav(${PLAYER}, ${thing}) > ${GUARD}) do`, '\tthread_yield()', 'end',
