@@ -13,8 +13,10 @@ mislead (`utilitypolewire` is only wires), so the models maps are made from were
   told which was whose. Where they agreed on how it stands but filed it under different kinds of thing (729), a judge
   chose the name the same way: the agent's name held for 666, and 63 were corrected (a "concrete barrier" was a yacht's
   minibar).
-- **3,678 sets** (`checkedSets.json`): every building with its surroundings, prop group and structure, drawn as a map
-  would place it. 966 were broken and are never given out; 206 lose the parts that were wrong.
+- **3,657 sets** (`checkedSets.json`): every building with its surroundings, prop group and structure, drawn as a map
+  would place it. 946 were broken and are never given out; 222 lose the parts that were wrong.
+  416 of them were looked at twice: the first drawings had left out parts that belong (a tower was named after the
+  lamp beside it), so those answers were thrown away.
 
 ## How good it is
 
@@ -27,7 +29,8 @@ places none of them by itself, and the AI tools say "NOT CHECKED" beside them.
 
 ## Rules for the files
 
-They hold hashes of the models and our own plain words, nothing from the game. A player's own corrections
-(`labels.ts`) come on top. Sets are kept by what they are made of (`setKey`), not by their ids, which can move when the
+They hold hashes and our own plain words, nothing from the game and nothing of where the city has things. A player's own
+corrections (`labels.ts`) win: a broken set they call right is given out again, and a model they called right before it
+was looked at goes by the rules they saw then (`seen` on a label tells the two kinds of "right" apart). Sets are kept by what they are made of (`setKey`), not by their ids, which can move when the
 library is rebuilt. After a change to how sets are cut (`cityStudy.ts`, `links.ts`), the changed ones count as not
 looked at.

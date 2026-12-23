@@ -846,8 +846,13 @@ export function buildingKind(e: GameObjectEntry): 'whole' | 'far' | 'detail' | n
 
 /** The model's identity. */
 export function identify(e: GameObjectEntry): GameIdentity {
-  const hitMemo = memo.get(e)
-  if (hitMemo) return hitMemo
+  let id = memo.get(e)
+  if (!id) memo.set(e, id = asSeen(e, identifyByRules(e)))
+  return id
+}
+
+/** What the rules alone make of it, whatever it was seen to be: what a player's own older corrections were made to. */
+export function identifyByRules(e: GameObjectEntry): GameIdentity {
   const f = factsOf(e)
   const words = [...f.names, ...f.tex]
   const fromWords = new Set<WizardSetting>()
@@ -883,8 +888,6 @@ export function identify(e: GameObjectEntry): GameIdentity {
   if (e.kitOf) { id.kitOf = e.kitOf; if (e.belongsTo?.length) id.belongsTo = e.belongsTo }
   if (e.kit?.length) id.kit = e.kit
   if (e.layout?.length) id.layout = e.layout
-  id = asSeen(e, id)
-  memo.set(e, id)
   return id
 }
 

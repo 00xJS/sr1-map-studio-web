@@ -367,4 +367,11 @@ describe('finding the game\'s objects', () => {
     const list = [e('lamp', 'streetlight01', ['street_me.tga']), e('oak', 'oaktree_a'), e('tree', 'Tree treebig')]
     expect(relevantGameObjects(list, 'tree').map((x) => x.id)).toEqual(['tree', 'oak'])
   })
+  it('settles for it inside another word when nothing has it by itself', () => {
+    expect(relevantGameObjects([e('hydrant', 'firehydranta'), e('crate', 'crate01')], 'hydrant').map((x) => x.id)).toEqual(['hydrant'])
+  })
+  it('goes by the plain name, and puts what was looked at first among equals only', () => {
+    const list = [{ ...e('wall', 'Wall lamp walllampb'), sure: true, seen: 900 }, e('street', 'Street lamp lamppostc'), { ...e('sure', 'Street lamp lampposta'), sure: true }]
+    expect(relevantGameObjects(list, 'street lamps').map((x) => x.id)).toEqual(['sure', 'street', 'wall'])
+  })
 })

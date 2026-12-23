@@ -11,22 +11,31 @@ import type { CityGroup, CityModule, CityStructure } from './cityModules'
 interface File { names: string[]; sets: Record<string, string>; without: Record<string, string[]> }
 const { names, sets, without } = data as unknown as File
 
-/** A module by its building and where that stands in the city; the others by the models in them and where they go. */
+/** A code for a set: a module's from its building and where that stands in the city, the others' from the models in them and where they go. */
 export function setKey(s: CityModule | CityGroup | CityStructure): string {
   if ('edges' in s) {
     // (Its frame's middle moves with how far it reaches; where its building stands in the city doesn't.)
     const [x0, z0, x1, z1] = s.source.rect, shell = s.parts.find((p) => p.layer === 'shell') ?? s.parts[0]
-    return `m${shell.id}@${Math.round((x0 + x1) / 2 + shell.at[0])},${Math.round((z0 + z1) / 2 + shell.at[2])}`
+    return 'm' + keyId(`${shell.id}@${Math.round((x0 + x1) / 2 + shell.at[0])},${Math.round((z0 + z1) / 2 + shell.at[2])}`)
   }
   return ('anchor' in s ? 'g' : 's') + keyId(s.parts.map((p) => `${p.id}:${Math.round(p.at[0] * 2)},${Math.round(p.at[2] * 2)}`).sort().join('|'))
 }
 
-/** The sets worth giving out, by the names they were seen to have; one nobody has looked at stays as it is. */
-export function asSeen<T extends CityModule | CityGroup | CityStructure>(list: T[], nameOf: (id: string) => string | undefined): T[] {
+/** The player's corrections to some of a list of sets, by the sets' ids (labels.ts correctionsTo). */
+export type Corrected = (sets: (CityModule | CityGroup)[]) => ReadonlyMap<string, { ok?: boolean; seen?: boolean }>
+
+/**
+ * The sets worth giving out, by the names they were seen to have; one nobody has looked at stays as it is. The
+ * player's word comes first (`mine`): a broken one they corrected is given out, and one they called right before
+ * these were looked at stays as the city has it.
+ */
+export function asSeen<T extends CityModule | CityGroup | CityStructure>(list: T[], nameOf: (id: string) => string | undefined, mine?: ReadonlyMap<string, { ok?: boolean; seen?: boolean }>): T[] {
   return list.flatMap((s) => {
+    const own = mine?.get(s.id)
+    if (own?.ok && !own.seen) return [s]
     const key = setKey(s), seen = Object.hasOwn(sets, key) ? sets[key] : undefined
     if (!seen) return [s]
-    if (seen === 'x') return []
+    if (seen === 'x') return own ? [s] : []
     const drop = without[key]
     const parts = drop ? s.parts.filter((p) => p.layer === 'shell' || !drop.includes(nameOf(p.id) ?? '')) : s.parts
     // One thing left is no set any more.

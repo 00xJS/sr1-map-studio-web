@@ -9,11 +9,11 @@
 // A file may come from anywhere, so nothing in it is trusted: every field is checked against what the pages can set,
 // unknown ones are left out, and ids are plain short words. Pure: no storage, no page. The file names things from the
 // player's game, so it is only ever saved on their device.
-import { cityModules, groups as cityGroups, placementOf, type CityGroup, type CityModule, type GroupKind, type ModuleKind, type PlacementRule, type Side } from './cityModules'
+import { cityModules, cutGroups, cutModules, groups as cityGroups, placementOf, type CityGroup, type CityModule, type GroupKind, type ModuleKind, type PlacementRule, type Side } from './cityModules'
 import type { Form, Structure } from './catalog'
 import { identify, type GameRole, type PropKind } from './identity'
 import { keyId, type GameObjectEntry } from './indexer'
-import { freeKey, matchCity, sameMark, type CityLabel, type CityMark, type GameLabel, type LabelPatch, type LabelSet, type PlacementFix, type SavedBackup } from './labels'
+import { correctionsTo, freeKey, matchCity, sameMark, type CityLabel, type CityMark, type GameLabel, type LabelPatch, type LabelSet, type PlacementFix, type SavedBackup } from './labels'
 import { SETTINGS, type WizardSetting } from '../mapWizard'
 
 const KIND = 'sr1-game-labels'
@@ -65,7 +65,7 @@ const metres = orNull(number(-10_000, 10_000))
 const settings = listOf<WizardSetting>(oneOf(SETTINGS), 50)
 
 const PLACE: Shape<PlacementFix> = {
-  ok: bool, attach: oneOf(ATTACH), facing: orNull(oneOf(SIDE)), needs: ids, onlyOn: ids, clearFront: metres, reach: orNull(oneOf(REACH)),
+  ok: bool, seen: bool, attach: oneOf(ATTACH), facing: orNull(oneOf(SIDE)), needs: ids, onlyOn: ids, clearFront: metres, reach: orNull(oneOf(REACH)),
   mayVary: listOf(oneOf(VARY), 10), coverHeight: metres, seeThrough: orNull(bool), mountHeight: metres,
 }
 
@@ -89,14 +89,14 @@ function clean<T extends object>(raw: Record<string, unknown>, shape: Shape<T>):
   return { value: value as T, bad }
 }
 
-const cityShape = (kinds: Record<string, 1>): Shape<CityLabel> => ({ ok: bool, drop: bool, name: text(500), kind: oneOf(kinds), settings, note: text(20_000), mark })
+const cityShape = (kinds: Record<string, 1>): Shape<CityLabel> => ({ ok: bool, seen: bool, drop: bool, name: text(500), kind: oneOf(kinds), settings, note: text(20_000), mark })
 
 /** One entry of a file checked: null when nothing in it is of use. */
 function readEntry(which: Which, raw: unknown): { value: AnyLabel | null; bad: boolean } {
   if (!isObject(raw)) return { value: null, bad: true }
   let part = false
   const model: Shape<GameLabel> = {
-    ok: bool, role: oneOf(ROLES), kind: oneOf(KINDS), settings, cover: number(0, 1), form: oneOf(FORMS), structure: oneOf(STRUCTURES),
+    ok: bool, seen: bool, role: oneOf(ROLES), kind: oneOf(KINDS), settings, cover: number(0, 1), form: oneOf(FORMS), structure: oneOf(STRUCTURES),
     place: (v) => {
       if (!isObject(v)) return undefined
       const p = clean(v, PLACE)
@@ -166,7 +166,7 @@ function about(set: LabelSet, entries: GameObjectEntry[]) {
     const { keys } = matchCity(items, labels)
     return Object.fromEntries(items.flatMap((x) => { const k = keys.get(x.id); return k ? [[k, { name: x.name, kind: x.kind }]] : [] }))
   }
-  return { labels: Object.fromEntries(models), groups: city(cityGroups(entries), set.groups), modules: city(cityModules(entries), set.modules) }
+  return { labels: Object.fromEntries(models), groups: city(cityGroups(entries, correctionsTo(set.groups)), set.groups), modules: city(cityModules(entries, correctionsTo(set.modules)), set.modules) }
 }
 
 // ---------------- bringing one in ----------------
@@ -176,16 +176,16 @@ const canon = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => (isOb
 
 /** What the file says on top of what is here: fields the file doesn't mention stay, and a new verdict drops the old one. */
 function mergeModel(here: GameLabel, file: GameLabel): GameLabel {
-  return { ...unlessNew(here, file, ['role', 'kind', 'form', 'structure']), ...file, ...(here.place && file.place ? { place: mergePlace(here.place, file.place) } : {}) }
+  return { ...unlessNew(here, file, ['role', 'kind', 'form', 'structure']), ...(file.ok ? { seen: undefined } : {}), ...file, ...(here.place && file.place ? { place: mergePlace(here.place, file.place) } : {}) }
 }
 /** (A rule is right as it is, or corrected: never both.) */
 const mergePlace = (here: PlacementFix, file: PlacementFix): PlacementFix => file.ok ? file :
-  tidy({ ...unlessNew(here, file, (Object.keys(PLACE) as (keyof PlacementFix)[]).filter((k) => k !== 'ok')), ...file })
+  tidy({ ...unlessNew(here, file, (Object.keys(PLACE) as (keyof PlacementFix)[]).filter((k) => k !== 'ok' && k !== 'seen')), ...file })
 const mergeCity = (here: CityLabel, file: CityLabel): CityLabel =>
-  ({ ...unlessNew(here, file, ['drop', 'name', 'kind', 'settings']), ...(file.ok ? { drop: undefined } : {}), ...file })
+  ({ ...unlessNew(here, file, ['drop', 'name', 'kind', 'settings']), ...(file.ok ? { drop: undefined, seen: undefined } : {}), ...file })
 /** What is here, no longer "right as it is" when the file says something else about one of `fixes`. */
-const unlessNew = <T extends { ok?: boolean }>(here: T, file: T, fixes: (keyof T)[]): T =>
-  (fixes.some((k) => file[k] !== undefined && canon(file[k]) !== canon(here[k])) ? { ...here, ok: undefined } : here)
+const unlessNew = <T extends { ok?: boolean; seen?: boolean }>(here: T, file: T, fixes: (keyof T)[]): T =>
+  (fixes.some((k) => file[k] !== undefined && canon(file[k]) !== canon(here[k])) ? { ...here, ok: undefined, seen: undefined } : here)
 const tidy = <T extends object>(l: T): T => Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined)) as T
 
 /** Which correction here one from a file goes with: the one made for the same group or module, else by id. */
@@ -274,7 +274,7 @@ const libraries = new WeakMap<GameObjectEntry[], { have: Set<string>; groups: Ci
 /** The labels and corrections whose model, group or module isn't in the library: kept, but nothing goes by them. */
 export function lostLabels(set: LabelSet, entries: GameObjectEntry[]): Record<Which, string[]> {
   let lib = libraries.get(entries)
-  if (!lib) libraries.set(entries, (lib = { have: new Set(entries.map((e) => e.id)), groups: cityGroups(entries), modules: cityModules(entries) }))
+  if (!lib) libraries.set(entries, (lib = { have: new Set(entries.map((e) => e.id)), groups: cutGroups(entries), modules: cutModules(entries) }))
   const { have, groups, modules } = lib
   return {
     labels: Object.keys(set.labels).filter((id) => !have.has(id)),

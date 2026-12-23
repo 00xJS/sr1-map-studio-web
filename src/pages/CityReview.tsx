@@ -13,10 +13,7 @@ import { CATEGORIES, identify } from '../lib/gameObjects/identity'
 import { cityModules, groups, type CityGroup, type CityModule, type GroupKind, type ModuleKind, type PlacementRule, type Side } from '../lib/gameObjects/cityModules'
 import { placementRule, type Library } from '../lib/gameObjects/placement'
 import { SIDES, OPEN_MAX } from '../lib/gameObjects/sits'
-import {
-  fixRule, freeKey, labelSet, loadSavedBackup, markOf, matchCity, refreshLabels, rememberBackup, replaceLabels, setCityLabels, setLabels, useCityLabels, useGameLabels, useLabelStorage, useSavedBackup,
-  type CityLabel, type GameLabel, type LabelSet, type PlacementFix,
-} from '../lib/gameObjects/labels'
+import { correctionsTo, freeKey, labelSet, loadSavedBackup, markOf, matchCity, playersRule, refreshLabels, rememberBackup, replaceLabels, setCityLabels, setLabels, useCityLabels, useGameLabels, useLabelStorage, useSavedBackup, type CityLabel, type GameLabel, type LabelSet, type PlacementFix } from '../lib/gameObjects/labels'
 import { backupCodes, countLabels, lostLabels, MAX_BYTES, notBackedUp, planImport, readBackup, undoImport, writeBackup, type ImportPlan, type LabelStep } from '../lib/gameObjects/labelBackup'
 import { sampleGroups, sampleModules } from '../lib/gameObjects/citySamples'
 import { assemble, snapshot, type PlacedPart } from '../lib/gameObjects/compose'
@@ -71,7 +68,7 @@ export function PlacementView({ entries }: { entries: GameObjectEntry[] }) {
       const r = rules.get(e.id)
       if (!r || identify(e).role === 'skip') return false
       const l = labels[e.id]
-      const now = l?.place ? fixRule(r, l.place) : r
+      const now = playersRule(e, l, r, lib)
       if (attach !== 'all' && now.attach !== attach && !(touched.includes(e.id) && r.attach === attach)) return false
       if (cat && e.cat !== cat) return false
       if (show !== 'all' && (show === 'done') !== !!l?.place) return false
@@ -132,7 +129,7 @@ function evidence(e: GameObjectEntry): string {
 function PlacementTile({ e, rule: base, l, lib, onFix }: { e: GameObjectEntry; rule: PlacementRule; l?: GameLabel; lib: Library; onFix: (p: PlacementFix | null) => void }) {
   const id = identify(e)
   const place = l?.place
-  const rule = place ? fixRule(base, place) : base
+  const rule = playersRule(e, l, base, lib)
   const [more, setMore] = useState(false)
   const [view, setView] = useState<'thumb' | 'front' | 'parts'>('thumb')
   const set = (patch: PlacementFix) => onFix({ ...place, ok: undefined, ...patch })
@@ -273,7 +270,7 @@ const SETTING_KEYS = Object.keys(SETTINGS) as WizardSetting[]
 export function CityView({ which, entries }: { which: 'groups' | 'modules'; entries: GameObjectEntry[] }) {
   const labels = useCityLabels((s) => s[which])
   const lib = useMemo<Library>(() => new Map(entries.map((e) => [e.id, e])), [entries])
-  const found = useMemo(() => (which === 'groups' ? groups(entries) : cityModules(entries)), [which, entries])
+  const found = useMemo(() => (which === 'groups' ? groups(entries, correctionsTo(labels)) : cityModules(entries, correctionsTo(labels))), [which, entries, labels])
   const samples = !found.length && import.meta.env.DEV
   const items: (CityGroup | CityModule)[] = useMemo(() => (found.length ? found : samples ? (which === 'groups' ? sampleGroups(entries) : sampleModules(entries)) : []), [found, samples, which, entries])
   const [show, setShow] = useState<'all' | 'todo' | 'done'>('all')

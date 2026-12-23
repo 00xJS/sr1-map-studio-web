@@ -6,7 +6,7 @@
 // The player's own corrections ("Check game pieces") go on top (withPlacementLabels in labels.ts).
 import { checkedOf } from './checked'
 import type { GameObjectEntry } from './indexer'
-import { identify, type GameIdentity } from './identity'
+import { identify, identifyByRules, type GameIdentity } from './identity'
 import { SIDES, type Sits } from './sits'
 import type { PlacementRule, Side } from './cityModules'
 
@@ -198,8 +198,8 @@ function attachOf(e: GameObjectEntry, id: GameIdentity, needs: string[], lib?: L
 }
 
 /** A model's placement rule (see PlacementRule). `lib` (the library by id) lets parts and variants be checked against the others. */
-export function placementRule(e: GameObjectEntry, lib?: Library): PlacementRule {
-  const rule = byRules(e, lib), seen = checkedOf(e.id)
+export function placementRule(e: GameObjectEntry, lib?: Library, looked = true): PlacementRule {
+  const rule = byRules(e, looked ? identify(e) : identifyByRules(e), lib), seen = looked ? checkedOf(e.id) : null
   if (!seen || seen.fit === 'nothing' || identify(e).role === 'building') return rule
   // As it was seen to stand, where that says more than the rules (checked.ts).
   const attach = seen.fit === 'building' ? 'building' : ({ floor: 'ground', on: 'ground', wall: 'wall', roof: 'roof', hangs: 'hang', inplace: null } as const)[seen.stands]
@@ -220,8 +220,7 @@ export function placementRule(e: GameObjectEntry, lib?: Library): PlacementRule 
 }
 
 /** The rule from what the model is and how the game stands it. */
-function byRules(e: GameObjectEntry, lib?: Library): PlacementRule {
-  const id = identify(e)
+function byRules(e: GameObjectEntry, id: GameIdentity, lib?: Library): PlacementRule {
   const s = e.sits
   const height = e.size[2]
   // A whole building stands on its plot; never mirrored (its signs and doors), may be turned and moved.

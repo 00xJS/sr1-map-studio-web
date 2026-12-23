@@ -19,7 +19,7 @@ import { cityModules, groups as cityGroups, structures as cityStructures, type C
 import type { GameObjectEntry } from './indexer'
 import { PAINT_LAYER, identify, type GameIdentity } from './identity'
 import { placementRules } from './placement'
-import { matchCity, withCityLabels, withLabels, withPlacementLabels, type CityLabels } from './labels'
+import { correctionsTo, matchCity, withCityLabels, withLabels, withPlacementLabels, type CityLabels } from './labels'
 import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, exactStandIn, type CityHooks, type PiecesOptions } from './wizardPieces'
 import { chunkSettings, completeParts, held, openOf, structureGroups, structureModules, units } from './wholes'
 
@@ -414,7 +414,7 @@ export class GameCity implements CityHooks {
     }
     this.modules = []
     const cl = o.cityLabels
-    const cut = o.modules ?? cityModules(entries)
+    const cut = o.modules ?? cityModules(entries, cl && correctionsTo(cl.modules))
     // (By what a correction was made for: a module's id can go to another one when the library is rebuilt.)
     const mine = cl ? matchCity(cut, cl.modules).keys : null
     // Loose pieces the city joins into something whole: buildings for the plots, free-standing things for open ground.
@@ -443,7 +443,7 @@ export class GameCity implements CityHooks {
       this.modules.push({ m, tris: Math.max(m.tris, c.tris), tex: c.tex, weight })
     }
     this.groupList = []
-    const cutGroups = o.groups ?? cityGroups(entries), mineG = cl ? matchCity(cutGroups, cl.groups).keys : null
+    const cutGroups = o.groups ?? cityGroups(entries, cl && correctionsTo(cl.groups)), mineG = cl ? matchCity(cutGroups, cl.groups).keys : null
     for (const g00 of [...(o.groups ?? (cl ? withCityLabels(cutGroups, cl.groups) : cutGroups)), ...own.groups]) {
       if (!suits(g00.settings)) continue
       const g0 = !cl?.groups[mineG?.get(g00.id) ?? '']?.ok && g00.parts.every((p) => this.lib.has(p.id)) ? whole(g00) : g00

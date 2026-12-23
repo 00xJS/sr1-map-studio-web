@@ -4,6 +4,7 @@
 // belong and what they're good for. Rules only, no lists of the game's names; computed when needed, so a library
 // built before this existed gets tags too.
 import type { GameObjectEntry } from './indexer'
+import { checkedOf } from './checked'
 import { identify } from './identity'
 
 /** Tag words, by what they mean. */
@@ -85,6 +86,9 @@ export function textTags(text: string): string[] {
 
 /** A readable name for a library object ("trashcand" -> "Trash can"): the one identify() gives, so the library and the wizard agree. */
 export const displayName = (e: GameObjectEntry): string => identify(e).name
+
+/** A model as the AI's search looks through it (aiChat.ts relevantGameObjects): by its plain name first, then the game's. */
+export const searchable = (e: GameObjectEntry) => ({ ...e, name: `${displayName(e)} ${e.name}`, tags: tagsOf(e), sure: !!checkedOf(e.id) })
 
 /** One line about an object, for the AI and tooltips: "Mailbox: street furniture; metal, small (0.7 × 0.5 × 1.3 m); street, outdoor; used 120× in the game". */
 export function describeEntry(e: GameObjectEntry): string {

@@ -4,13 +4,11 @@ import { describe, expect, it } from 'vitest'
 import models from '../src/lib/gameObjects/checked.json'
 import sets from '../src/lib/gameObjects/checkedSets.json'
 import { CHECKED_COUNT, checkedOf } from '../src/lib/gameObjects/checked'
-import { asSeen, setKey } from '../src/lib/gameObjects/checkedSets'
 import { CATEGORIES, identify } from '../src/lib/gameObjects/identity'
 import { placementRule } from '../src/lib/gameObjects/placement'
 import { wizardWhole } from '../src/lib/gameObjects/wizardPieces'
 import { catalogEntry } from '../src/lib/gameObjects/catalog'
 import type { GameObjectEntry } from '../src/lib/gameObjects/indexer'
-import type { CityModule } from '../src/lib/gameObjects/cityModules'
 
 const entry = (id: string, more: Partial<GameObjectEntry> = {}) => ({ id, name: 'crate01', names: [], raw: ['crate01'], tex: ['crate_wo.tga'], cat: 'Other', size: [1, 1, 1], long: 'x', seen: 3, tris: 10, profile: '', pack: 'p', chunk: 'c', record: 0, ...more }) as unknown as GameObjectEntry
 const M = models as unknown as { names: [string, string][]; models: Record<string, string> }
@@ -58,19 +56,9 @@ describe('what the wizard makes of them', () => {
 
 describe('the sets looked at', () => {
   const S = sets as unknown as { names: string[]; sets: Record<string, string>; without: Record<string, string[]> }
-  const module = (key: string): CityModule => { const [, b, x, z] = key.match(/^m(\w+)@(-?\d+),(-?\d+)$/)!; return { id: 'm', name: 'by the rules', edges: [], source: { pack: '', chunk: '', rect: [+x, +z, +x, +z] }, parts: [{ id: b, at: [0, 0, 0], yaw: 0, layer: 'shell' }, { id: 'lamp', at: [1, 0, 0], yaw: 0, layer: 'prop' }] } as unknown as CityModule }
-  const key = (ok: (v: string, k: string) => boolean) => Object.entries(S.sets).find(([k, v]) => k[0] === 'm' && ok(v, k))![0]
-  it('are found again by where their building stands, and broken ones are never given out', () => {
-    const k = key((v) => v === 'x'), m = module(k)
-    expect(setKey(m)).toBe(k)
-    expect(asSeen([m], () => undefined)).toEqual([])
-  })
-  it('go by the name they were seen to have, without the parts that were wrong', () => {
-    const k = key((v, q) => v !== 'x' && !!S.without[q]), [seen] = asSeen([module(k)], () => S.without[k][0])
-    expect(seen.name).toBe(S.names[parseInt(S.sets[k], 36)])
-    expect(seen.parts.map((p) => p.layer)).toEqual(['shell'])
-  })
-  it('stay as they are when nobody has looked', () => {
-    expect(asSeen([module('mnobody@1,2')], () => undefined)[0].name).toBe('by the rules')
+  it('are all readable, and say nothing of where the city has them', () => {
+    expect(Object.keys(S.sets).length).toBeGreaterThan(3000)
+    for (const [k, v] of Object.entries(S.sets)) { expect(k).toMatch(/^[mgs][0-9a-z]+$/); expect(v === 'x' || !!S.names[parseInt(v, 36)], k).toBe(true) }
+    for (const k of Object.keys(S.without)) expect(S.sets[k], k).toBeTruthy()
   })
 })

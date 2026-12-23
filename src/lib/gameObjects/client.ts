@@ -5,8 +5,6 @@
 import { create } from 'zustand'
 import { openDb } from '../db'
 import { gamePack } from '../gameFiles'
-import { cityModules, groups } from './cityModules'
-import { markCorrections } from './labels'
 import type { Candidate, GameObjectEntry, MapSummary } from './indexer'
 import type { ChunkJob, ChunkRead, CityCut, CityMap, CityTile, ObjectResult, PackSource, Reply, Request } from './worker'
 import type { Hole, Rect } from '../city/city'
@@ -197,7 +195,8 @@ export function buildIndex(ask: boolean, force = false): Promise<GameObjectEntry
       }
       useGameObjects.setState({ status: 'indexing', progress: { done: 0, total: 0 }, error: null })
       // (Ids of groups and modules can go to others in the new index: corrections still going by id are told what they are for.)
-      if (stored) await Promise.resolve(stored.entries).then((old) => markCorrections({ groups: groups(old), modules: cityModules(old) })).catch(() => {})
+      // (Loaded only now: the labels bring what was seen of thousands of models with them, too much for every page's start.)
+      if (stored) await import('./labels').then(({ markCorrections }) => markCorrections({ groups: stored.entries.flatMap((e) => e.groups ?? []), modules: stored.entries.flatMap((e) => e.modules ?? []) })).catch(() => {})
       const t0 = performance.now()
       // Chunks done on an earlier visit with the same game files are not read again.
       const kept = new Map<string, Candidate[]>()

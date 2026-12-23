@@ -2,7 +2,7 @@
 // game has them (editor/assemblyActions.ts).
 import { beforeAll, describe, expect, it } from 'vitest'
 import { fitOf, NOT_ALONE, held, partnersOf, withNeeds, withoutStrays } from '../src/lib/gameObjects/fit'
-import { assembliesOf, assemblyParts, type Assembly } from '../src/editor/assemblyActions'
+import { assembliesOf, assemblyParts, partsPlaced, type Assembly } from '../src/editor/assemblyActions'
 import type { GameIdentity, GameRole } from '../src/lib/gameObjects/identity'
 import type { PlacementRule } from '../src/lib/gameObjects/cityModules'
 import type { GameObjectEntry } from '../src/lib/gameObjects/indexer'
@@ -93,5 +93,32 @@ describe('a part with nothing to hold it', () => {
     const street = [at('wall01', 0, 0), { ...at('walllamp01', 9, 3), layer: 'prop' as const }]
     expect(held(street, L, () => on('ground'))).toHaveLength(2)
     expect(held(street, L, () => on('ground', { onTop: true }))).toHaveLength(1)
+  })
+  it('keeps the building itself, however far below it something beside it stands', () => {
+    const hill = [{ ...at('wall01', 0, 4), layer: 'shell' as const }, at('walllamp01', 0, 5), at('walllamp01', 40, 0)]
+    expect(held(hill, L, () => on('wall')).map((p) => p.at[1])).toEqual([4, 5, 0])
+  })
+})
+
+describe('what a set really places', () => {
+  const eight = Array.from({ length: 8 }, (_, n) => ({ id: 'other' + n, at: [0, 0, 0] as [number, number, number], yaw: 0, n: 9 }))
+  // (Named so that the rules call them parts: a railing and a window only go with something.)
+  const wall = entry('wall', { size: [10, 0.5, 6], joins: eight }), post = entry('railingpost01', { size: [0.2, 0.2, 1], partOf: 'other0' })
+  const strip = entry('windowstrip01', { size: [12, 0.3, 1], partOf: 'other1' }), pane = entry('windowpane01', { size: [1, 0.2, 1], partOf: 'other1' })
+  const L = lib(wall, post, strip, pane), rule = () => on('building')
+  const p = (id: string, x: number, y = 0, layer = 'kit') => ({ id, at: [x, y, 0] as [number, number, number], yaw: 0, layer: layer as 'kit', ext: [L.get(id)!.size[0], L.get(id)!.size[1]] as [number, number] })
+  const set = (what: Assembly['what'], parts: ReturnType<typeof p>[]): Assembly => ({ id: 'a', what, name: '', kind: '', size: [1, 1], parts, settings: [], tris: 0 })
+  it('keeps a post touching a wall that joins more than the library lists', () => {
+    expect(withoutStrays([p('wall', 0, 0, 'shell'), p('railingpost01', 5), p('railingpost01', 20)], L, rule).map((q) => q.at[0])).toEqual([0, 5])
+  })
+  it('keeps a window on a wall it is not listed with, not a strip reaching out past the corner', () => {
+    const plain = lib(entry('wall', { size: [10, 0.5, 6] }), strip, pane)
+    expect(withoutStrays([p('wall', 0, 0, 'shell'), p('windowpane01', 2), p('windowstrip01', 10)], plain, rule).map((q) => q.id)).toEqual(['wall', 'windowpane01'])
+  })
+  it('takes nothing from a structure, and counts what it places', async () => {
+    const parts = [p('wall', 0), p('railingpost01', 20)]
+    expect(partsPlaced(set('structure', parts), L)).toHaveLength(2)
+    const module = set('module', [p('wall', 0, 0, 'shell'), p('windowstrip01', 40)])
+    expect(partsPlaced(module, L)).toHaveLength((await assemblyParts(module, L, 0, 0, 0, 0, 0.5)).length)
   })
 })
