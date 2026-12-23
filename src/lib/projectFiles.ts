@@ -43,6 +43,11 @@ export async function exportProjectZip(source: Project, thumbnail?: Blob, thumbG
   return new Blob([zipSync(entries, { level: 6 })], { type: 'application/zip' })
 }
 
+/** Whether a zip is a backup of a Map Studio map (exportProjectZip's), not a finished map or something else. */
+export async function isProjectZip(file: Blob): Promise<boolean> {
+  try { return 'project.json' in unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (f) => f.name === 'project.json' }) } catch { return false }
+}
+
 export async function importProjectZip(file: File): Promise<string> {
   const zip = unzipSync(new Uint8Array(await file.arrayBuffer()))
   if (!zip['project.json']) throw new Error('This zip is not an SR1 Map Studio project backup.')

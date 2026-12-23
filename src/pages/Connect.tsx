@@ -13,6 +13,7 @@ import { UNLOCKS, refreshSetup, useSetup, type SetupItem } from '../lib/setup'
 import { folderPickerSupported, forgetGameFolder, pickGameFolder } from '../lib/sr1char/folder'
 import { forgetMapsFolder, installSupported, mapsFolder } from '../lib/install'
 import { buildIndex, useGameObjects } from '../lib/gameObjects/client'
+import { NoFolders, canReadGame } from './NeedsSetup'
 import { AI_AVAILABLE, KEPT_IN, PORTABLE, SITE_URL } from '../lib/portable'
 
 // The key form needs the AI's whole vocabulary (every prefab): loaded when opened.
@@ -48,9 +49,8 @@ export default function Connect() {
 
   const load = (fn: () => Promise<ImportReport>) => run(async () => {
     setReport(null)
-    const r = await fn()
+    const r = await fn().finally(() => setProgress(''))
     setReport(r)
-    setProgress('')
     await refreshSetup()
     void requestPersistence()
     await py.remountDataPack().catch(() => {})
@@ -128,7 +128,7 @@ export default function Connect() {
         <div className="row wrap">
           {lib.status === 'indexing'
             ? <span className="small"><b>Reading your game ({lib.progress ? `${lib.progress.done}/${lib.progress.total || '…'}` : '…'})</b></span>
-            : <button className="sm primary" disabled={busy} onClick={() => run(async () => { await buildIndex(true); await refreshSetup() })}>{lib.entries ? 'Read it again' : 'Read my game library'}</button>}
+            : !canReadGame() ? <NoFolders /> : <button className="sm primary" disabled={busy} onClick={() => run(async () => { await buildIndex(true); await refreshSetup() })}>{lib.entries ? 'Read it again' : 'Read my game library'}</button>}
           {lib.entries && <Link to="/game-pieces" className="small">Check which models it picks →</Link>}
           {lib.error && <span className="small warn">{lib.error}</span>}
         </div>

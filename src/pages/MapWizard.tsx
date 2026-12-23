@@ -9,7 +9,7 @@ import type { Sample } from '../lib/sampleKit'
 import { NeedGameFolder, connect } from '../lib/gameObjects/client'
 import { gamePiecesSuit } from '../lib/gameObjects/wizardPieces'
 import { useGameSource, type GameSource } from './BuildWith'
-import { toastError } from '../ui'
+import { Choice, toastError } from '../ui'
 import type { Preview } from '../lib/wizardPreview'
 import { PASS, TRIES, grade, isSuperseded, wizardBuild, type CityInfo, type GameLibrary } from '../lib/wizardClient'
 import { choicesKey, gateScore, newGate, scoreGate, type Gate } from '../lib/wizardGate'
@@ -84,9 +84,13 @@ function libraryOf(src: GameSource): GameLibrary | null {
   return { key: `${k}:${src.version}:${version}`, entries: src.entries, textures: src.textures, labels: src.labels, labelsVersion: src.version, cityLabels: { groups, modules } }
 }
 
+/** The choices made so far, kept while the site is open: going back or closing the dialog doesn't lose them. */
+let kept: { o: WizardOptions; name: string } | null = null
+
 export function MapWizard({ busy, progress = null, footer = null, onCreate, initial, game = false }: { busy: boolean; progress?: string | null; footer?: HTMLElement | null; onCreate: (s: Sample) => void; initial?: WizardOptions; game?: boolean }) {
-  const [o, setO] = useState<WizardOptions>(() => initial ?? { setting: 'downtown', layout: 'blocks', players: 10, density: 'normal', seed: newSeed() })
-  const [name, setName] = useState(initial?.name ?? '')
+  const [o, setO] = useState<WizardOptions>(() => initial ?? kept?.o ?? { setting: 'downtown', layout: 'blocks', players: 10, density: 'normal', seed: newSeed() })
+  const [name, setName] = useState((initial ? initial.name : kept?.name) ?? '')
+  useEffect(() => { kept = { o, name } }, [o, name])
   // Game pieces (chosen at the top of the dialog, BuildWith.tsx): the player's library and their labels for it.
   const src = useGameSource()
   const gameOn = game && !!src.entries && gamePiecesSuit(o.setting)
@@ -118,6 +122,7 @@ export function MapWizard({ busy, progress = null, footer = null, onCreate, init
     if (!sample) return
     // Placing the models needs the game files open (the browser may ask for the folder once).
     if (city) try { await connect(true) } catch (e) { toastError(e instanceof NeedGameFolder ? new Error('Choose your Saints Reborn folder so the wizard can bring in the models from your game.') : e); return }
+    kept = null
     onCreate({ ...sample, name: name.trim() || sample.name, ...(city?.used && city.problems.length ? { problems: city.problems } : {}) })
   }
   const current = !!built && built.o === o && built.key === key
@@ -132,7 +137,7 @@ export function MapWizard({ busy, progress = null, footer = null, onCreate, init
           <span className="section-title">Setting</span>
           <div className="row wrap">
             {(Object.keys(SETTINGS) as WizardSetting[]).map((k) => (
-              <button key={k} className={'sm' + (o.setting === k ? ' on' : '')} title={SETTINGS[k].hint} onClick={() => set({ setting: k })}>{SETTINGS[k].icon} {SETTINGS[k].label}</button>
+              <Choice key={k} on={o.setting === k} title={SETTINGS[k].hint} onClick={() => set({ setting: k })}>{SETTINGS[k].icon} {SETTINGS[k].label}</Choice>
             ))}
           </div>
           <span className="faint small">{SETTINGS[o.setting].hint}</span>
@@ -141,7 +146,7 @@ export function MapWizard({ busy, progress = null, footer = null, onCreate, init
           <span className="section-title">Layout</span>
           <div className="row wrap">
             {(Object.keys(LAYOUTS) as WizardLayout[]).map((k) => (
-              <button key={k} className={'sm' + (o.layout === k ? ' on' : '')} title={LAYOUTS[k].hint} onClick={() => set({ layout: k })}>{LAYOUTS[k].label}</button>
+              <Choice key={k} on={o.layout === k} title={LAYOUTS[k].hint} onClick={() => set({ layout: k })}>{LAYOUTS[k].label}</Choice>
             ))}
           </div>
           <span className="faint small">{LAYOUTS[o.layout].hint}</span>
@@ -155,7 +160,7 @@ export function MapWizard({ busy, progress = null, footer = null, onCreate, init
           <div className="col" style={{ gap: 6 }}>
             <span className="section-title">Players</span>
             <div className="row">
-              {PLAYERS.map((n) => <button key={n} className={'sm' + (o.players === n ? ' on' : '')} onClick={() => set({ players: n })}>{n}</button>)}
+              {PLAYERS.map((n) => <Choice key={n} on={o.players === n} onClick={() => set({ players: n })}>{n}</Choice>)}
             </div>
           </div>
           <label className="col grow" style={{ gap: 6, minWidth: 200 }}>
@@ -236,6 +241,17 @@ function LeftOut({ list }: { list: { name: string; why: string }[] }) {
   )
 }
 
+/**
+ * What the map's own checks found that nobody has to deal with, in a line. Invisible walls always go at export. Steep
+ * stairs get their ramps as the map opens only when it has models from the game (startBuild.ts `checks`); on the
+ * site's pieces they are the Check tab's Fix all.
+ */
+export function putRight(stairs = 0, walls = 0, game = false): string {
+  const steep = stairs === 1 ? '1 steep staircase' : `${stairs} steep stairs`
+  const done = [stairs && game && `${stairs === 1 ? 'a ramp' : 'ramps'} on ${steep}`, walls && `${walls} invisible wall${walls === 1 ? '' : 's'} removed`].filter(Boolean)
+  return [done.length && `Fixed for you: ${done.join(', ')}.`, stairs && !game && `${steep}: Fix all in the Check tab adds ramps.`].filter(Boolean).join(' ')
+}
+
 /** How far the preview has got, 0..1, for its bar. */
 const stageDone = (p: Preview | null) => !p ? 0.05 : p.stage === 'shells' ? 0.15 : p.stage === 'models' ? 0.15 + 0.6 * (p.models[1] ? p.models[0] / p.models[1] : 1) : p.stage === 'checks' ? 0.85 : 1
 
@@ -269,6 +285,7 @@ function MapPreview({ sample, seed, forKey, progress, searching, gate, onScored 
       : p.stage === 'models' ? `Bringing in models from your game (${p.models[0]}/${p.models[1]})…`
         : p.stage === 'checks' ? 'Checking it the way the editor will…' : ''
   const shown = gateScore(gate, forKey, seed) ?? p?.health
+  const fixes = p ? putRight(p.stairs, p.walls, sample.parts.some((x) => x.game)) : ''
   const tried = gate.done && gate.key === forKey && gate.scores.length > 1 ? gate.scores.length : 0
   return (
     <div className="col" style={{ gap: 6 }}>
@@ -289,15 +306,14 @@ function MapPreview({ sample, seed, forKey, progress, searching, gate, onScored 
         )}
       </div>
       {p?.needFolder && <span className="small faint">The game models show as boxes until this tab can read your game files: <button className="link small" onClick={() => void openFolder()}>choose your Saints Reborn folder</button>.</span>}
-      {(shown !== undefined || p?.stairs !== undefined) && (
+      {shown !== undefined && (
         <span className="small">
-          {shown !== undefined && <b className={'grade grade-' + grade(shown)} title={`Health ${shown}/100 on the editor's health check`}>Grade {grade(shown)} · {shown}/100</b>}
+          <b className={'grade grade-' + grade(shown)} title={`Health ${shown}/100 on the editor's health check`}>Grade {grade(shown)} · {shown}/100</b>
           {tried > 0 && <span className="faint"> · the best of {tried} seeds</span>}
           {p?.findings?.length ? <span className="faint"> · {p.findings.join(' ')}</span> : null}
-          {p?.stairs ? <span> · {p.stairs} flight{p.stairs === 1 ? '' : 's'} of stairs too tall to run up (invisible ramps go in when it opens)</span> : null}
-          {p?.walls ? <span> · {p.walls} invisible wall{p.walls === 1 ? '' : 's'} (left out of the collision at export)</span> : null}
         </span>
       )}
+      {fixes && <span className="small faint">{fixes}</span>}
       {p?.error && <span className="small faint">The checks couldn't run here ({p.error}); they run again once the map is open.</span>}
     </div>
   )
