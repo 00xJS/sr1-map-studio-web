@@ -15,7 +15,7 @@ import { logoFromFile } from '../lib/mission/logoFile'
 import { ICON, iconPixels, LOGO, signPixels, type OwnMarker } from '../lib/mission/marker'
 import { missionZip, zipName } from '../lib/mission/mod'
 import {
-  atOnce, BYSTANDERS, COMES, comesOf, ENEMY_WEAPONS, FRIENDS, GANGS, hasCrew, LOOKS, MAX_CROWD, MAX_EXTRAS, MAX_GROUP, MAX_START_WEAPONS, MAX_STEPS, newEnemy, newMission, newStep, OBJECTS, PICKUPS, ROLES, SLOTS, spot, START_WEAPONS, STEP_KINDS, stepCentre, stepLabel, WEAPONS,
+  atOnce, BYSTANDERS, COMES, comesOf, ENEMY_WEAPONS, FRIENDS, GANGS, hasCrew, LOOKS, MAX_CROWD, MAX_EXTRAS, MAX_GROUP, MAX_START_WEAPONS, MAX_STEPS, newEnemy, newMission, newStep, OBJECTS, PICKUPS, ROLES, moreWeapons, SLOTS, spot, STEP_KINDS, stepCentre, stepLabel, WEAPONS,
   type Comes, type Enemy, type Extra, type Friend, type Look, type Mission, type Slot, type Step, type StepKind, type Toughness,
 } from '../lib/mission/model'
 import { charLabel, extraName, firstPart, pinsOf, roomAsk, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
@@ -500,7 +500,7 @@ export default function MissionEditor() {
             <div className="col" style={{ gap: 8, marginTop: 8 }}>
               <Field label="Made by"><input value={m.author} maxLength={40} onChange={(e) => change((c) => ({ ...c, author: e.target.value }))} /></Field>
               <Field label="Starting weapons" hint="Given to the player when the mission starts, with ammo. The first one is in hand.">
-                <WeaponPicks value={m.weapons} more={m.weapons.length < MAX_START_WEAPONS ? START_WEAPONS.filter((w) => !m.weapons.includes(w.id)) : []} onChange={(weapons) => change((c) => ({ ...c, weapons }))} />
+                <WeaponPicks value={m.weapons} more={m.weapons.length < MAX_START_WEAPONS ? moreWeapons(m.weapons) : []} onChange={(weapons) => change((c) => ({ ...c, weapons }))} />
               </Field>
               <Field label="Cash for winning" hint="Paid the first time only."><NumberInput value={m.cash} min={0} max={100000} step={100} onChange={(cash) => change((c) => ({ ...c, cash: Math.round(cash) }))} /></Field>
               <Field label="Respect for winning"><NumberInput value={m.respect} min={0} max={10000} step={100} onChange={(respect) => change((c) => ({ ...c, respect: Math.round(respect) }))} /></Field>

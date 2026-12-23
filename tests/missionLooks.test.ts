@@ -55,8 +55,8 @@ it('hands the player its starting weapons, the first one in hand', () => {
   const g = new Game(m).do(`mission_start("${m.slot}")`).wait(1)
   expect([g.get('W.guns.ak47'), g.get('W.guns.grenade'), g.get('W.hand')]).toEqual(['150', '6', 'ak47'])
   expect(new Game({ ...m, weapons: [] }).do(`mission_start("${m.slot}")`).wait(1).get('W.hand')).toBe('nil')
-  // From a file someone sent: only what's on the list, each once.
-  expect(readMission({ ...m, weapons: ['ak47', 'ak47', '") os.exit()', 5, 'm16', 'knife', 'tec9', 'glock'] }).weapons).toEqual(['ak47', 'm16', 'knife', 'tec9'])
+  // From a file someone sent: only what's on the list, one of each kind.
+  expect(readMission({ ...m, weapons: ['ak47', 'ak47', '") os.exit()', 5, 'm16', 'knife', 'tec9', 'glock'] }).weapons).toEqual(['ak47', 'knife', 'tec9', 'glock'])
 })
 
 it("keeps a saved mission it can't read", async () => {

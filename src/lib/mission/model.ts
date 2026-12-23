@@ -205,6 +205,27 @@ export const START_WEAPONS: readonly { id: string; label: string; rounds: number
   ['rpg_launcher', 'RPG', 6], ['grenade', 'Grenades', 6], ['pipe_bomb', 'Pipe Bombs', 6], ['molotov', 'Molotovs', 6], ['baseball_bat', 'Baseball Bat', 1], ['knife', 'Knife', 1],
 ].map(([id, label, rounds]) => ({ id, label, rounds }) as { id: string; label: string; rounds: number })
 export const MAX_START_WEAPONS = 4
+/** Weapons that share a place in the player's hands: one of each at most, like the game's own pickups. */
+const KINDS = [
+  ['baseball_bat', 'knife'], ['beretta', 'glock', 'desert eagle', 'magnum'], ['tec9', 'mac10'], ['pump_action_shotgun', 'twelve_gauge', 'spas12'],
+  ['ak47', 'm16', 'sniper_rifle'], ['rpg_launcher'], ['grenade', 'pipe_bomb', 'molotov'],
+]
+const kindOf = (id: string) => KINDS.findIndex((k) => k.includes(id))
+/** The starting weapons in a list from anywhere: ones we know, in order, the first of each kind. */
+export function startWeaponsIn(ids: unknown): typeof START_WEAPONS {
+  const kinds = new Set<number>()
+  return (Array.isArray(ids) ? ids : []).flatMap((id) => {
+    const w = START_WEAPONS.find((x) => x.id === id), kind = kindOf(id)
+    if (!w || kinds.has(kind)) return []
+    kinds.add(kind)
+    return [w]
+  })
+}
+/** The ones that can still be added: none of a kind that's there already. */
+export function moreWeapons(ids: unknown): typeof START_WEAPONS {
+  const kinds = new Set(startWeaponsIn(ids).map((w) => kindOf(w.id)))
+  return START_WEAPONS.filter((w) => !kinds.has(kindOf(w.id)))
+}
 
 export const MAX_STEPS = 20
 /** People alive in one group: the game keeps about 12 different people's models at a time. */
@@ -343,7 +364,7 @@ export function readMission(raw: unknown): Mission {
       return [{ kind: 'person', type: ident(e.type, 'PD_X_M_GenericYoung-01'), spot: at, ...since, role: ROLES.find(([r]) => r === e.role)?.[0] ?? 'bystander', weapon: e.weapon ? ident(e.weapon, '') : '', tough: tough(e.tough), vital: e.vital === true }]
     }),
     cash: Math.round(num(m.cash, 500, 0, 100000)), respect: Math.round(num(m.respect, 0, 0, 10000)),
-    weapons: [...new Set(list(m.weapons))].filter((w) => START_WEAPONS.some((x) => x.id === w)).slice(0, MAX_START_WEAPONS),
+    weapons: startWeaponsIn(m.weapons).map((w) => w.id).slice(0, MAX_START_WEAPONS),
     opens: m.opens === 'now' ? 'now' : 'intro', noPolice: m.noPolice !== false, replay: m.replay !== false,
     failTime: str(m.failTime, base.failTime), failVehicle: str(m.failVehicle, base.failVehicle), failFriend: str(m.failFriend, base.failFriend), failBehind: str(m.failBehind, base.failBehind),
   }
