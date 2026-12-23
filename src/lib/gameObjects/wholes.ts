@@ -228,19 +228,74 @@ export function sheetOf(p: ModulePart, parts: ModulePart[], lib: Library, who: W
   return onto ? null : ground ? 'ground' : 'piece'
 }
 
+/** Buildings sunk less than this (metres) are as good as not: what stands round them says more. */
+const SUNK = 0.1
+/** Things round a building that say where its street was: at least so many, so much of them at one height (metres apart), at most so high. */
+const TELL = { least: 2, share: 0.7, within: 0.35, highest: 4.2, near: 3 }
+
+/**
+ * The height (metres over the building's feet) most of what the city stands on the ground lies at, on and round a
+ * building: its hydrant, its bins, its lamp posts' feet. `n` of `of` things are at it; null when there are none.
+ */
+export function groundRound(parts: ModulePart[], lib: Library): { at: number; n: number; of: number } | null {
+  const shell = parts.find((p) => p.layer === 'shell'), se = shell && lib.get(shell.id)
+  if (!shell || !se) return null
+  const [sx, sz] = halves(shell, se)
+  const ys = parts.flatMap((p) => {
+    const e = p === shell || (p.layer !== 'prop' && p.layer !== 'detail' && p.layer !== 'fence') ? undefined : lib.get(p.id), t = e?.sits
+    if (!t?.n || t.ground < 0.8 * t.n || t.lift >= 0.15) return []
+    if (Math.abs(p.at[0] - shell.at[0]) >= sx + TELL.near || Math.abs(p.at[2] - shell.at[2]) >= sz + TELL.near) return []
+    return [p.at[1] + (t.sink ?? 0) - shell.at[1]]
+  }).sort((a, b) => a - b)
+  let best = { at: 0, n: 0, of: ys.length }
+  for (let i = 0, j = 0; i < ys.length; i++) {
+    while (j + 1 < ys.length && ys[j + 1] - ys[i] <= TELL.within) j++
+    if (j - i + 1 > best.n) best = { at: ys[(i + j) >> 1], n: j - i + 1, of: ys.length }
+  }
+  return best.n ? best : null
+}
+
+/**
+ * How high (metres) the street stood above a building's feet, as far as the library and its own surroundings know:
+ * how deep the building is sunk in the city (GameObjectEntry.sink), else what stands on the ground round it (right for
+ * 94 in 100 of the buildings whose sink is known). Undefined when neither says.
+ */
+export function streetAt(parts: ModulePart[], lib: Library): number | undefined {
+  const shell = parts.find((p) => p.layer === 'shell'), sink = shell && lib.get(shell.id)?.sink
+  if (sink && sink >= SUNK) return sink
+  const g = groundRound(parts, lib)
+  return g && g.n >= TELL.least && g.n >= TELL.share * g.of && g.at <= TELL.highest ? Math.max(0, g.at) : undefined
+}
+
+/** The same for buildings that can't say, from the city's other copies of them, by name, where those agree (right for 93 in 100). */
+export function streetsByName(sets: { parts: ModulePart[] }[], lib: Library): Map<string, number> {
+  const by = new Map<string, number[]>()
+  for (const { parts } of sets) {
+    const shell = parts.find((p) => p.layer === 'shell'), e = shell && lib.get(shell.id), at = e && streetAt(parts, lib)
+    if (at !== undefined) (by.get(e!.name) ?? by.set(e!.name, []).get(e!.name)!).push(at)
+  }
+  return new Map([...by].flatMap(([name, l]): [string, number][] => {
+    const m = l.sort((a, b) => a - b)[l.length >> 1]
+    return l.filter((v) => Math.abs(v - m) < TELL.within).length >= TELL.share * l.length ? [[name, m]] : []
+  }))
+}
+
 /**
  * A set's parts without the ground that reaches far past its plot, over the neighbours and the map's outer wall; and
- * how high (metres) the street stood above its building's feet, as far as its ground and the library know: by its own
- * ground, else as the building is sunk in the city (GameObjectEntry.sink), else by the paving in its kit.
+ * how high (metres) the street stood above its building's feet: streetAt, else by its own sheets of ground, else as
+ * the city's other copies of the building have it (`copies`, streetsByName), else by the paving in its kit. Undefined
+ * when nothing says.
  */
-export function onOwnGround(parts: ModulePart[], size: [number, number], lib: Library, who: Who = identify): { parts: ModulePart[]; street: number } {
+export function onOwnGround(parts: ModulePart[], size: [number, number], lib: Library, who: Who = identify, copies?: Map<string, number>): { parts: ModulePart[]; street: number | undefined } {
   const sheets = parts.flatMap((p) => { const kind = sheetOf(p, parts, lib, who); return kind ? [{ p, e: lib.get(p.id)!, kind }] : [] })
-  const heights = (kind: 'ground' | 'piece') => sheets.filter((s) => s.kind === kind).map((s) => s.p.at[1] + sheetSinks(s.e)).filter((h) => Math.abs(h) <= STREET_WITHIN).sort((a, b) => a - b)
-  const middle = (l: number[]) => (l.length ? l[Math.floor(l.length / 2)] : undefined)
-  const shell = parts.find((p) => p.layer === 'shell')
-  const street = shell ? middle(heights('ground')) ?? (lib.get(shell.id)?.sink || (middle(heights('piece')) ?? 0)) : 0
+  const middle = (kind: 'ground' | 'piece') => {
+    const l = sheets.filter((s) => s.kind === kind).map((s) => s.p.at[1] + sheetSinks(s.e)).filter((h) => Math.abs(h) <= STREET_WITHIN).sort((a, b) => a - b)
+    return l.length ? Math.max(0, l[l.length >> 1]) : undefined
+  }
+  const shell = parts.find((p) => p.layer === 'shell'), e = shell && lib.get(shell.id)
+  const street = e ? streetAt(parts, lib) ?? middle('ground') ?? copies?.get(e.name) ?? middle('piece') : undefined
   const far = new Set(sheets.filter(({ p, e }) => { const [hx, hz] = halves(p, e); return Math.max(Math.abs(p.at[0]) + hx - size[0] / 2, Math.abs(p.at[2]) + hz - size[1] / 2) > PAST_PLOT }).map((s) => s.p))
-  return { parts: far.size ? parts.filter((p) => !far.has(p)) : parts, street: Math.max(0, street) }
+  return { parts: far.size ? parts.filter((p) => !far.has(p)) : parts, street }
 }
 
 // ---------------- structures ----------------
