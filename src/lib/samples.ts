@@ -361,7 +361,7 @@ export async function buildFrom(sample: Sample, onProgress?: OnBuild): Promise<P
   // Models from the player's game (the wizard's "Game pieces") are placed from their game files; a model that
   // can't be read keeps its stand-in box.
   const game = sample.parts.filter((p) => p.game)
-  const placed = game.length ? await (await import('./gameObjects/wizardBuild')).placeGameParts(game, project.settings.world_scale || 0.5, onProgress) : null
+  const placed = game.length ? await (await import('./gameObjects/wizardBuild')).placeGameParts(game, project.settings.world_scale || 0.5, onProgress, sample.parts.filter((p) => !p.game)) : null
   const plain = [...sample.parts.filter((p) => !p.game), ...(placed?.failed ?? []).map(({ game: _, ...p }) => p)]
   // Its pictures are kept to what the game can load, counting what the game's models bring.
   const used = placed ? (await itemPictures(placed.items, placed.files, pictureSize)).bytes : 0

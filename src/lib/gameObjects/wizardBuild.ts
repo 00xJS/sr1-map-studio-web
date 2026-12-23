@@ -14,6 +14,7 @@ import { gameObjectItem, objectFiles, sunk } from './place'
 import { SOLID_COVER, TEXTURE_BUDGET, fitsStandIn, modelTurn } from './wizardPieces'
 import { setLabels, useGameLabels } from './labels'
 import { eyeCover } from './eyeCover'
+import { groundThings, type Stood } from './grounding'
 
 export { eyeCover }
 
@@ -107,9 +108,9 @@ export async function standing(p: Part, measure: (id: string) => Promise<Fit | n
  * Scene items for the stand-ins, in their order. A building that turns out see-through at eye height or too big for
  * its plot is swapped for one of its alternatives; ones still without a model come back in `failed` (the caller
  * builds them as plain blocks). Every building measured is remembered in the player's labels, so later maps leave
- * out the see-through ones from the start.
+ * out the see-through ones from the start. `plain`: the rest of the map, which loose things settle on (grounding.ts).
  */
-export async function placeGameParts(parts: Part[], ws: number, onProgress?: (t: string) => void): Promise<{ items: SceneItem[]; files: Record<string, FileRef>; failed: Part[] }> {
+export async function placeGameParts(parts: Part[], ws: number, onProgress?: (t: string) => void, plain: Part[] = []): Promise<{ items: SceneItem[]; files: Record<string, FileRef>; failed: Part[] }> {
   await loadIndex()
   const ids = [...new Set(parts.map((p) => p.game!.id))]
   const ready = new Map<string, Promise<Fit | null>>()
@@ -136,7 +137,7 @@ export async function placeGameParts(parts: Part[], ws: number, onProgress?: (t:
     onProgress?.(`Bringing in models from your game (${++done}/${ids.length})…`)
   })
   const tex = mapTextures(parts)
-  const items: SceneItem[] = [], files: Record<string, FileRef> = {}, failed: Part[] = []
+  const stood: (Stood & { item: SceneItem })[] = [], files: Record<string, FileRef> = {}, failed: Part[] = []
   for (const p of parts) {
     const s = await standing(p, measure, tex)
     if (!s) { failed.push(p); continue }
@@ -145,16 +146,24 @@ export async function placeGameParts(parts: Part[], ws: number, onProgress?: (t:
     const at: [number, number, number] = [p.at[0], p.at[1] - sunk(p, e, ws), p.at[2]]
     const placed = await gameObjectItem(e, at, s.rot, ws)
     Object.assign(files, placed.files)
-    items.push(placed.item)
+    stood.push({ id: e.id, at, rot: s.rot, p, item: placed.item })
     // A building comes whole: its porch, steps and side pieces where the game puts them.
     if (p.label === 'Game building') for (const bp of buildingParts(p, e, at, s.rot, ws)) {
       try {
         const part = await gameObjectItem(bp.e, bp.at, bp.rot, ws)
         Object.assign(files, part.files)
-        items.push(part.item)
+        stood.push({ id: bp.e.id, at: bp.at, rot: bp.rot, item: part.item })
       } catch { /* that part can't be read: the building stands without it */ }
     }
   }
+  // Loose things on what is really under them, now that the models are in.
+  const models = new Map<string, ObjModel | null>()
+  for (const s of stood) if (!models.has(s.id)) models.set(s.id, (await peekModel(s.item.path)) ?? null)
+  const settled = groundThings(stood, [...plain, ...failed], (id) => models.get(id), entryById, ws)
+  const items = stood.flatMap((s): SceneItem[] => {
+    const at = settled.get(s)
+    return at === null ? [] : at ? [{ ...s.item, position: at }] : [s.item]
+  })
   // How solid each building measured is, for the wizard's next maps (as "Check game pieces" measures it).
   const known = useGameLabels.getState().labels, covers: Record<string, { cover: number }> = {}
   const buildings = new Set(parts.filter((p) => p.label === 'Game building').flatMap((p) => [p.game!.id, ...(p.game!.alts ?? [])]))

@@ -26,6 +26,7 @@ import { identify } from './gameObjects/identity'
 import { objectMesh } from './gameObjects/render'
 import { objText, safe, stemOf, sunk } from './gameObjects/place'
 import { buildingParts, eyeCover, mapTextures, placedTurn, standing } from './gameObjects/wizardBuild'
+import { groundThings, type Stood } from './gameObjects/grounding'
 
 const RAD = Math.PI / 180
 /** Editor units per metre's worth of world scale (the wizard's maps are built at 0.5). */
@@ -115,6 +116,8 @@ export function previewMap(sample: Sample, onUpdate: (p: Preview) => void, input
   const boxes = new Map<Part, THREE.Mesh>()
   /** Stand-ins whose model is in: the model (its own, or an alternative the map builder would use), where it stands (sunk into the floor) and its turn. Drawn and checked from here. */
   const placed = new Map<Part, { id: string; at: Vec3; rot: number }>()
+  /** The model drawn for each stand-in, and the ones left out for want of anything to stand on (grounding.ts). */
+  const drawn = new Map<Part, THREE.Mesh>(), dropped = new Set<Part>()
   /** The parts that come with each building placed (its porch, steps, side pieces), as the map builder adds them. */
   const extra: { id: string; at: Vec3; rot: number }[] = []
 
@@ -144,6 +147,7 @@ export function previewMap(sample: Sample, onUpdate: (p: Preview) => void, input
     root.add(inst)
     root.remove(boxes.get(p)!)
     placed.set(p, { ...s, at })
+    drawn.set(p, inst)
     if (p.label !== 'Game building') return
     for (const bp of buildingParts(p, entryById(s.id)!, at, s.rot, WS)) {
       extra.push({ id: bp.e.id, at: bp.at, rot: bp.rot })
@@ -200,6 +204,8 @@ export function previewMap(sample: Sample, onUpdate: (p: Preview) => void, input
     }
     await Promise.all(wholes)
     if (!live) return
+    await settle()
+    if (!live) return
     await draw()
 
     // The editor's checks, on what the map will really be made of.
@@ -221,6 +227,20 @@ export function previewMap(sample: Sample, onUpdate: (p: Preview) => void, input
     emit()
   }
 
+  /** Loose things on what is really under them, as the map builder settles them (wizardBuild.ts), in the same order. */
+  const settle = async () => {
+    const plain = [...sample.parts.filter((p) => !p.game), ...game.filter((p) => !placed.has(p))]
+    const items: Stood[] = [...game.flatMap((p) => { const s = placed.get(p); return s ? [{ ...s, p }] : [] }), ...extra]
+    const models = new Map<string, ObjModel>()
+    for (const s of items) if (!models.has(s.id)) { const m = await modelOf(s.id).catch(() => null); if (m) models.set(s.id, m.obj) }
+    if (!live) return
+    for (const [s, at] of groundThings(items, plain, (id) => models.get(id), entryById, WS)) {
+      const p = s.p!, was = placed.get(p)!
+      if (at) { placed.set(p, { ...was, at }); drawn.get(p)!.position.set(...at); continue }
+      placed.delete(p); dropped.add(p); root.remove(drawn.get(p)!)
+    }
+  }
+
   /**
    * A map with game models, finished: its solids with every model as it stands, the ramps over its tall stairs, and its
    * spawns and weapons where players can use them. (While the game files aren't open it is checked on its boxes, and
@@ -228,7 +248,7 @@ export function previewMap(sample: Sample, onUpdate: (p: Preview) => void, input
    */
   const finishGame = async (): Promise<AnalysisInput> => {
     // In the order the map builder puts them: the site's parts, stand-ins that stay blocks, then the models.
-    const plain = [...sample.parts.filter((p) => !p.game), ...game.filter((p) => !placed.has(p)).map(({ game: _, ...p }) => p)]
+    const plain = [...sample.parts.filter((p) => !p.game), ...game.filter((p) => !placed.has(p) && !dropped.has(p)).map(({ game: _, ...p }) => p)]
     const { wet, ...shapes } = builtInput({ parts: plain, markers: sample.markers })
     const project = newProject('preview')
     const byPath = new Map<string, ObjModel>()

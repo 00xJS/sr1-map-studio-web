@@ -34,6 +34,9 @@ export function partnerSpots(e: GameObjectEntry, need: string, lib: Library): Sp
   return (lib.get(need)?.assembly ?? []).filter((a) => a.id === e.id).map((a) => ({ at: local([-a.at[0], -a.at[1], -a.at[2]], a.yaw), yaw: -a.yaw }))
 }
 
+/** Things that only make sense on water: a set cut round a pond comes without its water. */
+export const ON_WATER = /^lily pad/i
+
 export interface Completed { parts: ModulePart[]; added: number; dropped: number }
 
 /** How far (metres) a part's box may be from its building's and still be on it. */
@@ -100,6 +103,7 @@ function completeOnce(parts: ModulePart[], lib: Library, rule: Rule, who: Who): 
     const p = out[i], e = lib.get(p.id)
     if (!e) continue
     const rl = rule(e)
+    if (ON_WATER.test(who(e).name)) { gone.add(p); continue }
     // (Ground and fences stand where they are, whoever's they were.)
     if (p.layer !== 'shell' && rl.attach === 'building' && !STANDS.has(who(e).role) && (!onShell(p, e) || strange(e))) { gone.add(p); continue }
     if (p.layer !== 'shell' && loose(e, rl) && !backed(p, e)) { gone.add(p); continue }
@@ -307,7 +311,7 @@ const FOOT = 0.4
 /** Structures that are only ever part of something: rails need their stairs or deck, stairs something to lead to, a room its building. */
 const NEVER_ALONE = new Set<CityStructure['kind']>(['rails', 'stairs', 'room'])
 /** Parts that hold back earth or carry something a flat map hasn't got: built against a slope, a quay, a road. */
-const HOLDS_BACK = /retaining wall|guardrail|sea ?wall/i
+const HOLDS_BACK = /retaining wall|guardrail|sea ?wall|grate|drain/i
 /** Parts that show a building: without one they are a front with nothing behind it. */
 const OF_A_BUILDING = /^(door|window|shutter|shop ?front|store ?front|marquee|awning)/i
 /** Share of a structure's long side its feet have to span: on less it leans on something that isn't there. */

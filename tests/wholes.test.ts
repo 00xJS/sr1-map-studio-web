@@ -6,6 +6,7 @@ import { byUse } from '../src/lib/gameObjects/frame'
 import { wizardSample } from '../src/lib/mapWizard'
 import type { CityGroup, CityModule, CityStructure, ModulePart, PlacementRule, Side } from '../src/lib/gameObjects/cityModules'
 import type { GameObjectEntry } from '../src/lib/gameObjects/indexer'
+import { identify, type GameIdentity } from '../src/lib/gameObjects/identity'
 import type { TextureLibrary, TextureUse } from '../src/lib/gameObjects/textureUse'
 import { GameCity, settle, type Placed } from '../src/lib/gameObjects/wizardModules'
 import { chunkSettings, completeParts, held, onOwnGround, openOf, partnerSpots, sheetOf, standsAlone, streetAt, streetsByName, structureGroups, structureModules, units } from '../src/lib/gameObjects/wholes'
@@ -141,6 +142,21 @@ describe('the ground a set brings', () => {
     expect(at.get('mainhull')).toBeCloseTo(-1.01)
     // Where what stands round it is about there too, its own spot in the city counts.
     expect(stand([part('mainhull', [0, 0, 0], 'shell'), ...hydrants(0.8)], [24, 14]).get('mainhull')).toBeCloseTo(-0.8)
+  })
+
+  it('takes its outside stairs down with it, posts and all, and lets a lily pad stay on its pond', () => {
+    // The stairs' posts go 0.85 m down into the ground: by their lowest point they would stand that much too high.
+    L.set('hullstairs', entry('hullstairs', [4, 3, 3], { cat: 'Building pieces', name: 'stairs' })); L.set('lilly', entry('lilly', [0.6, 0.6, 0.1], { cat: 'Nature', name: 'lily pad' }))
+    const r = rules({ hullstairs: { attach: 'building', onlyOn: ['mainhull'] } })
+    const m: CityModule = { id: 'm', name: 'm', kind: 'block', district: '', settings: ['downtown'], source: { pack: 'p', chunk: 'c', rect: [0, 0, 1, 1] }, size: [26, 14], floor: [0, 0], edges: [], entrances: [], levels: [], tris: 0,
+      parts: [part('mainhull', [0, 0, 0], 'shell'), part('hullstairs', [10.5, 0, 0], 'kit'), part('lilly', [9, 0.4, 5])] }
+    const who = (e: GameObjectEntry): GameIdentity => (e.id === 'lilly' ? { role: 'prop', kind: 'nature', category: 'Nature', name: 'Lily pad', settings: [] } : identify(e))
+    const c = new GameCity([...L.values()], { setting: 'downtown', seed: 1, modules: [m], groups: [], rule: r, identify: who })
+    const kept = (c as unknown as { modules: { m: CityModule }[] }).modules[0].m
+    const at = new Map(c.standIns(kept.parts, 0, 0, 0, 'm').map((p) => [p.game!.id, (p.at[1] - 1) / M]))
+    expect([...at.keys()]).toEqual(['mainhull', 'hullstairs'])
+    expect(at.get('hullstairs')).toBeCloseTo(at.get('mainhull')!)
+    expect(at.get('mainhull')).toBeCloseTo(-1.01)
   })
 
   it('learns the street from what the city stands on the ground round it, where that agrees', () => {

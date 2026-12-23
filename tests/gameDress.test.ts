@@ -129,4 +129,20 @@ describe('city copies first', () => {
     expect(ids).toContain('mp_only')
     expect(ids).not.toContain('mp_stop')
   })
+
+  it('puts a wreck its wheels hold up on one side only on the ground without them, and one on all four on its wheels', () => {
+    const e = (id: string, size: [number, number, number], extra: Partial<GameObjectEntry> = {}): GameObjectEntry => ({ id, name: id, cat: 'Other', profile: '', pack: 'p', chunk: 'c', record: 0, size, tris: 100, tex: [id + '_co.tga'], seen: 9, ...extra })
+    // The body 0.27 m over its wheels' lowest points; the van has two left, both on one side.
+    const at = (x: number, z: number) => ({ id: 'wheel', at: [x, -0.27, z] as [number, number, number], yaw: 0, share: 1 })
+    const all = [e('van', [6, 2, 2], { long: 'z', assembly: [at(-0.9, 2), at(-0.9, -2)] }), e('car', [5, 2, 1.5], { long: 'z', assembly: [at(-0.9, 2), at(-0.9, -2), at(0.9, 2), at(0.9, -2)] }), e('wheel', [0.8, 0.3, 0.8], { long: 'z' })]
+    const gp = new GamePieces(all, { setting: 'downtown', seed: 1, identify: (x) => ({ category: 'Other', name: x.id, role: x.id === 'wheel' ? 'piece' : 'prop', ...(x.id === 'wheel' ? {} : { kind: 'vehicle' as const }), settings: [] }), rule: (x) => ({ attach: 'ground', mayVary: ['turn'], ...(x.id === 'wheel' ? {} : { needs: ['wheel'] }) }) })
+    const place = (id: string) => gp.place({ e: all.find((x) => x.id === id)!, id: { category: 'Other', name: id, role: 'prop', settings: [] }, long: 5, short: 2, h: 2, weight: 1, cat: { structure: { value: 'assembly' } } } as never, 'Game prop', [0, 1, 0], 0, [])!
+    expect(place('van').map((p) => [p.game!.id, p.at[1]])).toEqual([['van', 1]])
+    const car = place('car')
+    expect(car.map((p) => p.game!.id)).toEqual(['car', 'wheel', 'wheel', 'wheel', 'wheel'])
+    expect(car[0].at[1]).toBeCloseTo(1.54)
+    // Marked to settle together on what is under them.
+    expect(new Set(car.map((p) => `${p.game!.stands} ${p.game!.unit!.n}`)).size).toBe(1)
+    expect(car[0].game!.stands).toBe('floor')
+  })
 })
