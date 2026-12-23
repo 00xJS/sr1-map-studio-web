@@ -93,6 +93,9 @@ function libraryOf(src: GameSource): GameLibrary | null {
 let left: { o: WizardOptions; name: string } | null = null
 let shownBefore: History = emptyHistory
 
+/** What a map is called until the player names it. */
+const plainName = (o: WizardOptions) => o.name?.trim() || `${SETTINGS[o.setting].label} ${LAYOUTS[o.layout].label}`
+
 /** A map on its way to the screen: the choices it is for, and what came of them. */
 interface Showing extends Built { o: WizardOptions; key: string }
 
@@ -189,10 +192,22 @@ export function MapWizard({ busy, progress = null, done, footer = null, onCreate
     if (k && now.health !== undefined && k.health !== now.health) saveKept(kept.map((x) => (x === k ? { ...k, ...now } : x)))
   }, [settled, key, o.seed, now.health])
   const saveKept = (list: Kept[]) => { setKept(list); writeKept(list) }
-  const set = (patch: Partial<WizardOptions>) => { note(); setO((x) => ({ ...x, ...patch })) }
-  const reroll = () => { note(); const seed = newSeed(); setGate(newGate(key, seed)); setO((x) => ({ ...x, seed })) }
-  /** Shows a map again as it was: its choices, its seed and what it was built from. */
+  // A kept map comes back with its name; the next map gets back what was typed before it.
+  const [lent, setLent] = useState<{ name: string; was: string } | null>(null)
+  const typed = lent && name === lent.name ? lent.was : name
+  const giveBack = () => { setName(typed); setLent(null) }
+  const rename = (v: string) => {
+    setName(v)
+    setLent(null)
+    // (A map named after it was kept keeps that name.)
+    if (isKept(kept, now)) saveKept(kept.map((k) => (shownKey(k) === shownKey(now) ? { ...k, name: v.trim() || plainName(k.o) } : k)))
+  }
+  const set = (patch: Partial<WizardOptions>) => { note(); giveBack(); setO((x) => ({ ...x, ...patch })) }
+  const reroll = () => { note(); giveBack(); const seed = newSeed(); setGate(newGate(key, seed)); setO((x) => ({ ...x, seed })) }
+  /** Shows a map again as it was: its choices, its seed, what it was built from and, when it is kept, its name. */
   const goTo = (s: Shown) => {
+    const k = kept.find((x) => shownKey(x) === shownKey(s))
+    if (k && k.name !== plainName(k.o)) { setLent({ name: k.name, was: typed }); setName(k.name) } else giveBack()
     const wants = isGame(s)
     // (The cyber grid has only the site's pieces, whatever is chosen.)
     if (wants !== game && (wants || gamePiecesSuit(s.o.setting))) onPieces?.(wants)
@@ -261,7 +276,7 @@ export function MapWizard({ busy, progress = null, done, footer = null, onCreate
         {game && <GamePiecesInfo suits={gamePiecesSuit(o.setting)} city={city} />}
         <label className="col" style={{ gap: 6 }}>
           <span className="section-title">Name</span>
-          <input value={name} placeholder={sample?.name ?? `${SETTINGS[o.setting].label} ${LAYOUTS[o.layout].label}`} onChange={(e) => setName(e.target.value)} maxLength={40} />
+          <input value={name} placeholder={sample?.name ?? `${SETTINGS[o.setting].label} ${LAYOUTS[o.layout].label}`} onChange={(e) => rename(e.target.value)} maxLength={40} />
         </label>
         {kept.length > 0 && (
           <div className="col" style={{ gap: 6 }}>

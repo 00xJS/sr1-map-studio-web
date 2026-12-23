@@ -22,15 +22,26 @@ function useGame() {
   return { on, setOn, game: on && !!src.entries }
 }
 
+/**
+ * The pieces of the map on screen, where they aren't the ones the player builds with: an earlier or kept map stepped
+ * back to. Only for as long as the site is open and that choice (`under`) stands: looking at a map settles nothing.
+ */
+let looking: { on: boolean; under: boolean } | null = null
+
 /** `extras`: what Describe it had planned on top, when its map is fine-tuned here. */
 export function GeneratePath(p: PathProps & { initial?: WizardOptions; extras?: PendingEdits }) {
   const g = useGame()
+  const src = useGameSource()
+  const [over, setOver] = useState(p.initial ? null : looking)
+  const look = (v: typeof over) => { looking = v; setOver(v) }
+  const on = over && over.under === g.on ? over.on : g.on
   const [extras, setExtras] = useState(p.extras)
   return (
     <>
-      <BuildWith on={g.on} setOn={g.setOn} />
+      <BuildWith on={on} setOn={(v) => { look(null); g.setOn(v) }} />
       {extras && <p className="small muted">From your description, once it's built: {extras.actions.map(describeEdit).join('; ')}. <button className="link small" disabled={p.busy} onClick={() => setExtras(undefined)}>Leave these out</button></p>}
-      <MapWizard initial={p.initial} busy={p.busy} progress={p.progress} done={p.done} footer={p.footer} game={g.game} onPieces={g.setOn} onCreate={(s) => p.onCreate({ sample: s, edits: extras })} />
+      {/* (Once this one is made, the next new map starts from the player's own choice again.) */}
+      <MapWizard initial={p.initial} busy={p.busy} progress={p.progress} done={p.done} footer={p.footer} game={on && !!src.entries} onPieces={(v) => look({ on: v, under: g.on })} onCreate={(s) => { looking = null; p.onCreate({ sample: s, edits: extras }) }} />
     </>
   )
 }

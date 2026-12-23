@@ -231,6 +231,9 @@ export const hasCompact = (s: Sample) => (s.size ?? 'compact') === 'compact'
 /** Turns parts into scene objects: shapes and prefabs as OBJ files, textures generated or loaded, all stored in this browser. */
 // Textures are content-addressed files, so one generated or loaded texture serves every build in this session.
 const texCache = new Map<string, Promise<{ vpath: string; surface: number; ref: FileRef }>>()
+/** Painted textures being noted down, so the next build in this browser needn't paint them again. */
+const noting = new Set<Promise<void>>()
+export const texturesNoted = async (): Promise<void> => { await Promise.all(noting) }
 /** `size`: what a generated texture is painted at (its usual size when left out). */
 function storedTexture(t: Tex, size = 'gen' in t ? fullSize(t.gen) : 0) {
   const key = JSON.stringify(t) + (size ? '@' + size : '')
@@ -260,7 +263,9 @@ function storedTexture(t: Tex, size = 'gen' in t ? fullSize(t.gen) : 0) {
       const known = await db.getMeta<FileRef>(memo).catch(() => undefined)
       if (known && await db.hasBlob(known.hash).catch(() => false)) return { vpath: fileVPath(known.hash, known.name), surface, ref: known }
       const s = await storeFile(tagRecipe(await generatedPng(params, name), { kind: 'generated', params }), name)
-      void db.setMeta(memo, s.ref).catch(() => {})
+      // (Nobody waits for it here; a worker about to be stopped does.)
+      const noted: Promise<void> = db.setMeta(memo, s.ref).catch(() => {}).then(() => { noting.delete(noted) })
+      noting.add(noted)
       return { vpath: s.vpath, surface, ref: s.ref }
     })()
     p.catch(() => texCache.delete(key))

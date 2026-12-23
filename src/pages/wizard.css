@@ -9,9 +9,9 @@
 
 .kept-maps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; }
 .kept-maps li { position: relative; min-width: 0; }
-.kept-map { width: 100%; height: 100%; padding: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; white-space: normal; font-weight: 400; font-size: 12px; line-height: 1.3; }
+.kept-map { width: 100%; height: 100%; padding: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; white-space: normal; font-weight: 400; font-size: var(--fs-xs); line-height: 1.3; }
 .kept-map img, .kept-icon { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; background: #101014; }
-.kept-icon { display: grid; place-items: center; font-size: 28px; }
+.kept-icon { display: grid; place-items: center; font-size: var(--fs-xl); }
 .kept-name { overflow-wrap: anywhere; font-weight: 600; }
 .kept-maps li.on .kept-map { border-color: var(--accent); }
 .kept-off { position: absolute; top: 2px; right: 2px; width: 28px; height: 28px; min-height: 0; padding: 0; line-height: 1; display: grid; place-items: center; background: rgba(10, 8, 12, 0.75); color: #fff; border-color: transparent; }
