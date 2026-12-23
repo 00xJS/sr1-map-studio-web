@@ -2,7 +2,7 @@
 // the page would store them. One worker a map; it is stopped when the player cancels, and as soon as it says "built":
 // so it says that only once every file is on the disk.
 import { buildProject, type BuildJob } from './buildMapJob'
-import { openDb } from './db'
+import { STORAGE_FULL, isFull, openDb } from './db'
 import type { Project } from './project'
 import { texturesNoted } from './samples'
 
@@ -30,5 +30,5 @@ async function written() {
 self.onmessage = (e: MessageEvent<BuildJob>) => {
   buildProject(e.data, (text, done) => post({ kind: 'progress', text, done }))
     .then(async (project) => { await written(); return project })
-    .then((project) => post({ kind: 'built', project }), (err) => post({ kind: 'error', message: err instanceof Error ? err.message : String(err) }))
+    .then((project) => post({ kind: 'built', project }), (err) => post({ kind: 'error', message: isFull(err) ? STORAGE_FULL : err instanceof Error ? err.message : String(err) }))
 }
