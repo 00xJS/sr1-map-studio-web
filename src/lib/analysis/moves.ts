@@ -59,7 +59,7 @@ export function findMoves(bvh: Bvh, g: FloorGraph): MoveFinding[] {
   /** How far down the first solid surface is from just above height y at (x, z), or Infinity (nothing: off the map). */
   const depth = (x: number, z: number, y: number) => { const d = bvh.closest(x, y + 0.1, z, 0, -1, 0, 1e5, SOLID); return d < 0 ? Infinity : d - 0.1 }
   const centre = (i: number, j: number) => [g.x0 + (i + 0.5) * cell, g.z0 + (j + 0.5) * cell]
-  const out: Record<MoveKind, MoveFinding[]> = { 'sprint-gap': [], 'wide-gap': [], 'hurt-drop': [], 'kill-drop': [], 'climb-only': [] }
+  const out: Record<MoveKind, MoveFinding[]> = { 'sprint-gap': [], 'wide-gap': [], 'hurt-drop': [], 'kill-drop': [], 'climb-only': [], 'raised-floor': [] }
   const P = (n: number): Vec3 => [pos[n * 3], pos[n * 3 + 1], pos[n * 3 + 2]]
 
   for (let a = 0; a < count; a++) {
@@ -135,7 +135,7 @@ export function findMoves(bvh: Bvh, g: FloorGraph): MoveFinding[] {
   // The worst first (the widest gap a sprint still crosses, the narrowest too wide, the highest drop, the lowest wall), one per place.
   const order: Record<MoveKind, (a: MoveFinding, b: MoveFinding) => number> = {
     'sprint-gap': (a, b) => b.metres - a.metres, 'wide-gap': (a, b) => a.metres - b.metres,
-    'hurt-drop': (a, b) => b.metres - a.metres, 'kill-drop': (a, b) => b.metres - a.metres, 'climb-only': (a, b) => a.metres - b.metres,
+    'hurt-drop': (a, b) => b.metres - a.metres, 'kill-drop': (a, b) => b.metres - a.metres, 'climb-only': (a, b) => a.metres - b.metres, 'raised-floor': (a, b) => b.metres - a.metres,
   }
   const kept: MoveFinding[] = []
   for (const kind of Object.keys(out) as MoveKind[]) {
@@ -161,6 +161,7 @@ export function movesSummary(moves: MoveFinding[]): string | null {
     ...say(n('kill-drop'), 'drop that kills', 'drops that kill'),
     ...say(n('hurt-drop'), 'drop that hurts', 'drops that hurt'),
     ...say(n('climb-only'), 'wall with no way up', 'walls with no way up'),
+    ...say(n('raised-floor'), 'floor standing in the air', 'floors standing in the air'),
   ]
   return said.length ? `Getting around: ${said.join(', ')}.` : null
 }

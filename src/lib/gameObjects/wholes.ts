@@ -174,6 +174,75 @@ export function units(parts: ModulePart[], lib: Library, rule: Rule, who: Who = 
   return parts.map((_, i) => root(i))
 }
 
+// ---------------- the ground a set brings ----------------
+
+/** Metres: a part this wide both ways and no thicker is a sheet of ground (or a deck), not a thing standing on it. */
+const SHEET = { wide: 4, thick: 0.6 }
+/** How far (metres) a sheet has to come out from under its building to be the ground round it, not a floor inside. */
+const COMES_OUT = 1
+/** A sheet of the city's own ground this wide (metres) is the street wherever it lies: a building's box takes in the yard of an L. */
+const TILE = 8
+/** How far (metres) a sheet may reach past its set's own plot: the city's are up to 90 m wide, and the map has its own ground there. */
+const PAST_PLOT = 1
+/** Ground this far (metres) above or below a building's feet at most is its street. */
+const STREET_WITHIN = 3
+/** Higher than this (metres) over the feet a sheet is a roof or a walkway: players walk under it. */
+const SHEET_TOP = 5
+/** Of a sheet's thickness, what may stand over the floor (metres): players walk up it. */
+const LIP = 0.2
+/** A sheet lies this far (metres) over the map's own floor: level with it, the two would flicker through each other. */
+const CLEAR = 0.03
+
+/** How far (metres) under the floor a sheet's lowest point goes for its top to be walked onto (less than none: it lies just over it). */
+export const sheetSinks = (e: GameObjectEntry) => Math.max(0, e.size[2] - LIP) - CLEAR
+
+/** Half a part's size along its set's x and z, turned as it stands. */
+function halves(p: ModulePart, e: GameObjectEntry): [number, number] {
+  const [w, d] = p.ext ?? (e.long === 'z' ? [e.size[1], e.size[0]] : [e.size[0], e.size[1]]), c = Math.abs(Math.cos(p.yaw * RAD)), s = Math.abs(Math.sin(p.yaw * RAD))
+  return [(w * c + d * s) / 2, (w * s + d * c) / 2]
+}
+
+/**
+ * Whether a part of a set is ground lying round its building: a wide flat sheet that comes out from under it. 'ground'
+ * for the city's own ground, 'piece' for one that goes by another name (a building's kit has whole blocks of paving
+ * in it); null for anything else, a floor inside the building and a sheet with something solid under it among them.
+ */
+export function sheetOf(p: ModulePart, parts: ModulePart[], lib: Library, who: Who = identify): 'ground' | 'piece' | null {
+  const e = lib.get(p.id)
+  if (!e || p.layer === 'shell' || p.layer === 'fence' || Math.abs(p.at[1]) > SHEET_TOP) return null
+  const [w, d] = p.ext ?? e.size
+  if (Math.min(w, d) < SHEET.wide || e.size[2] > SHEET.thick) return null
+  const ground = who(e).role === 'ground'
+  const [hx, hz] = halves(p, e), shell = parts.find((q) => q.layer === 'shell'), se = shell && lib.get(shell.id)
+  if (shell && se && !(ground && Math.min(w, d) >= TILE)) {
+    const [sx, sz] = halves(shell, se)
+    if (Math.max(Math.abs(p.at[0] - shell.at[0]) + hx - sx, Math.abs(p.at[2] - shell.at[2]) + hz - sz) < COMES_OUT) return null
+  }
+  // (A slab with its markings on it, a planter's top.)
+  const onto = parts.some((q) => {
+    const f = q === p || q === shell ? undefined : lib.get(q.id)
+    if (!f || f.size[2] <= LIP || q.at[1] > p.at[1] - LIP || Math.abs(q.at[1] + f.size[2] - p.at[1]) > 2 * LIP) return false
+    const [qx, qz] = halves(q, f)
+    return Math.abs(q.at[0] - p.at[0]) < qx && Math.abs(q.at[2] - p.at[2]) < qz && qx * qz >= (hx * hz) / 2
+  })
+  return onto ? null : ground ? 'ground' : 'piece'
+}
+
+/**
+ * A set's parts without the ground that reaches far past its plot, over the neighbours and the map's outer wall; and
+ * how high (metres) the street stood above its building's feet, as far as its ground and the library know: by its own
+ * ground, else as the building is sunk in the city (GameObjectEntry.sink), else by the paving in its kit.
+ */
+export function onOwnGround(parts: ModulePart[], size: [number, number], lib: Library, who: Who = identify): { parts: ModulePart[]; street: number } {
+  const sheets = parts.flatMap((p) => { const kind = sheetOf(p, parts, lib, who); return kind ? [{ p, e: lib.get(p.id)!, kind }] : [] })
+  const heights = (kind: 'ground' | 'piece') => sheets.filter((s) => s.kind === kind).map((s) => s.p.at[1] + sheetSinks(s.e)).filter((h) => Math.abs(h) <= STREET_WITHIN).sort((a, b) => a - b)
+  const middle = (l: number[]) => (l.length ? l[Math.floor(l.length / 2)] : undefined)
+  const shell = parts.find((p) => p.layer === 'shell')
+  const street = shell ? middle(heights('ground')) ?? (lib.get(shell.id)?.sink || (middle(heights('piece')) ?? 0)) : 0
+  const far = new Set(sheets.filter(({ p, e }) => { const [hx, hz] = halves(p, e); return Math.max(Math.abs(p.at[0]) + hx - size[0] / 2, Math.abs(p.at[2]) + hz - size[1] / 2) > PAST_PLOT }).map((s) => s.p))
+  return { parts: far.size ? parts.filter((p) => !far.has(p)) : parts, street: Math.max(0, street) }
+}
+
 // ---------------- structures ----------------
 
 /** Metres: the widest structure a map's plot or open lot takes, the tallest, and the smallest worth placing as one. */

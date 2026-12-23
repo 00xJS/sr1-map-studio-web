@@ -7,8 +7,8 @@ import type { HealthReport, MoveKind, Risk } from '../lib/analysis/types'
 export type OverlayKind = 'off' | 'sight' | 'crouch' | 'traffic' | 'spawns' | 'sides' | 'moves'
 
 export const RISK_COLORS: Record<Risk, string> = { ok: '#4fd18b', watch: '#ffc23d', campable: '#ff5d6c' }
-/** Getting around: gaps blue (sprint) or purple (too wide), drops orange (hurt) or red (kill), climb-only walls yellow. */
-export const MOVE_COLORS: Record<MoveKind, string> = { 'sprint-gap': '#5aa9ff', 'wide-gap': '#b07cff', 'hurt-drop': '#ff9f43', 'kill-drop': '#ff4d5e', 'climb-only': '#ffd84d' }
+/** Getting around: gaps blue (sprint) or purple (too wide), drops orange (hurt) or red (kill), climb-only walls yellow, floors in the air pink. */
+export const MOVE_COLORS: Record<MoveKind, string> = { 'sprint-gap': '#5aa9ff', 'wide-gap': '#b07cff', 'hurt-drop': '#ff9f43', 'kill-drop': '#ff4d5e', 'climb-only': '#ffd84d', 'raised-floor': '#ff7ad9' }
 const EYE = 3.24
 
 /** 0 hidden (blue) → 1 seen by the whole map (red). */

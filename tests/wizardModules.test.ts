@@ -412,6 +412,25 @@ describe('city modules: falling back', () => {
   })
 })
 
+describe('city modules: inside the outer wall', () => {
+  it('keeps everything a module or a group brings inside the map, its awnings and fences too', () => {
+    // Fences run 8 m out past both sides of the plot.
+    const wide = (id: string) => ({ ...M_(id), parts: [...M_(id).parts, { id: 'dumpster', at: [-15, 0, 0], yaw: 0, layer: 'fence' }, { id: 'dumpster', at: [15, 0, 0], yaw: 0, layer: 'fence' }] as CityModule['parts'] })
+    let placed = 0
+    for (const layout of ['blocks', 'crossroads', 'lanes'] as const) for (const seed of [7, 11, 23]) {
+      const o = opts({ layout, seed }), [W, D] = wizardSize(o.players, layout), c = city(o, { modules: [wide('corner'), wide('court')] })
+      const s = wizardSample(o, c.pieces)
+      placed += c.placed.length
+      for (const p of gameParts(s)) {
+        const t = ((p.rot ?? 0) * Math.PI) / 180, C = Math.abs(Math.cos(t)), S = Math.abs(Math.sin(t))
+        expect(Math.abs(p.at[0]) + (C * p.size[0] + S * p.size[2]) / 2, `${layout} ${seed} ${p.game!.name}`).toBeLessThanOrEqual(W / 2 + 0.01)
+        expect(Math.abs(p.at[2]) + (S * p.size[0] + C * p.size[2]) / 2, `${layout} ${seed} ${p.game!.name}`).toBeLessThanOrEqual(D / 2 + 0.01)
+      }
+    }
+    expect(placed).toBeGreaterThan(0)
+  })
+})
+
 describe('city modules: set down on a flat floor', () => {
   // Units (2 per metre); the floor at y = 1. A house whose yard stood 0.9 m above its feet on a sloped street.
   const b = (label: string, at: [number, number, number], size: [number, number, number]) => ({ ...box(label, size, at, PB.concrete, PB.concrete, 0) })

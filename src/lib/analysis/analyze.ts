@@ -7,6 +7,7 @@ import { buildFloor, dijkstra, dijkstraTo, LETHAL_DROP, nodeNear, PLAYER, twoWay
 import { observe, pickLanes, pickObservers, sees, type SightCounts } from './sight'
 import { botPlaytest, fieldCache } from './bots'
 import { findMoves, movesSummary } from './moves'
+import { raisedFloors, type RaisedFloor } from './raised'
 import { OPAQUE, type AnalysisInput, type AnalysisMarker, type AnalysisOptions, type FairnessReport, type HealthReport, type Risk, type SpawnReport, type Team, type TeamStats } from './types'
 import type { Vec3 } from '../project'
 import { AIMED_M, longReach, reachOf } from '../weaponRange'
@@ -177,10 +178,11 @@ export function finishMap(p: Prepared, counts: SightCounts): HealthReport {
   const blindShare = reachList.length ? blind / reachList.length : 0
   const openShare = reachList.length ? open / reachList.length : 0
 
-  const moves = findMoves(bvh, g)
+  const raised = raisedFloors(bvh, g)
+  const moves = [...raised, ...findMoves(bvh, g)]
   lap('moves')
   const far = [...new Set(weaponIdx.map((i) => markers[i].weapon).filter((w) => longReach(w)))] as string[]
-  const { score, findings } = summarize(spawns, fairness, unreachable, lanes, blindShare, openShare, reachList.length, far)
+  const { score, findings } = summarize(spawns, fairness, unreachable, lanes, blindShare, openShare, reachList.length, far, raised, g.grid.cell)
   const getAround = movesSummary(moves)
   if (getAround && reachList.length) findings.push(getAround)
   return {
@@ -354,11 +356,15 @@ export function mirrorCheck(markers: AnalysisMarker[], mid?: [number, number]): 
   }).map((mk) => ({ type: mk.type, position: mk.position }))
 }
 
+/** Points off for floors standing in the air: 10 for any, and as many again as the percent of the floor they are, up to 40. */
+const inTheAir = (raised: RaisedFloor[], floor: number, cell: number) =>
+  (raised.length ? Math.min(40, 10 + (100 * raised.reduce((a, r) => a + r.m2, 0)) / m(cell) ** 2 / Math.max(1, floor)) : 0)
+
 const GUN: Record<string, string> = { sniper_rifle: 'sniper rifle', rpg_launcher: 'RPG', rpg_laser: 'laser RPG', m16: 'M16', magnum: 'Magnum' }
 const gunName = (w: string) => GUN[w.toLowerCase()] ?? w
 
 function summarize(spawns: SpawnReport[], fairness: FairnessReport, unreachable: HealthReport['unreachable'], lanes: HealthReport['lanes'],
-  blindShare: number, openShare: number, floor: number, far: string[] = []): { score: number; findings: string[] } {
+  blindShare: number, openShare: number, floor: number, far: string[] = [], raised: RaisedFloor[] = [], cell = 2): { score: number; findings: string[] } {
   const findings: string[] = []
   if (!floor) return { score: 0, findings: ['No floor to stand on yet: add a floor or a sample map first.'] }
   if (unreachable.length) {
@@ -366,6 +372,10 @@ function summarize(spawns: SpawnReport[], fairness: FairnessReport, unreachable:
     const kinds = [...new Set(unreachable.map((u) => name(u.type)))]
     const whys = [...new Set(unreachable.map((u) => u.why).filter(Boolean))]
     findings.push(`${unreachable.length} ${kinds.join('/')}${unreachable.length === 1 ? '' : 's'} can't be used: ${whys.join('; ') || 'not reachable on foot from the spawns'}.`)
+  }
+  if (raised.length) {
+    const m2 = raised.reduce((a, r) => a + r.m2, 0)
+    findings.push(raised.length === 1 ? raised[0].text : `${raised.length} floors (about ${m2} m² in all) stand in the air with no ramp or steps onto them: players run into their edges and stop. Lower them to the ground, or take them out.`)
   }
   // Worst first: seen from enemy spawns, then from pickups, then from the open map.
   const bad = spawns.filter((s) => s.risk === 'campable').sort((a, b) => b.seenBySpawns * 3 + b.seenByPickups + b.exposure * 10 - (a.seenBySpawns * 3 + a.seenByPickups + a.exposure * 10) || a.number - b.number)
@@ -388,6 +398,6 @@ function summarize(spawns: SpawnReport[], fairness: FairnessReport, unreachable:
   if (openShare > 0.3) findings.push(`${pct(openShare)} of the floor is wide open (half the map can see it and is close enough to hit it): add cover.`)
   if (blindShare > 0.25) findings.push(`${pct(blindShare)} of the floor is hidden from almost everywhere: good cover, but also camping corners.`)
   const spawnScore = spawns.length ? (100 * spawns.reduce((a, s) => a + (s.risk === 'ok' ? 1 : s.risk === 'watch' ? 0.6 : 0), 0)) / spawns.length : 0
-  const score = Math.max(0, Math.min(100, round(0.5 * spawnScore + 0.5 * fairness.score - 5 * unreachable.length - Math.max(0, openShare - 0.3) * 50)))
+  const score = Math.max(0, Math.min(100, round(0.5 * spawnScore + 0.5 * fairness.score - 5 * unreachable.length - Math.max(0, openShare - 0.3) * 50 - inTheAir(raised, floor, cell))))
   return { score, findings }
 }
