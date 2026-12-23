@@ -12,7 +12,7 @@ import { Link } from 'react-router-dom'
 import { saveNow, useEditor } from '../editor/store'
 import { useUser } from '../lib/backend'
 import { fmtBytes } from '../lib/files'
-import { Check, Field, Modal, toast, toastError } from '../ui'
+import { Check, Field, Modal, confirmDialog, toast, toastError } from '../ui'
 import { issueText, planShare, type SharePlan } from './makeShare'
 import { SHARE_RULES, packShare, validateShareDoc } from './share'
 import { sharePreview } from './sharePreview'
@@ -98,11 +98,12 @@ export function ShareDialog({ projectId, onClose }: { projectId: string; onClose
     setTimeout(() => URL.revokeObjectURL(a.href), 5000)
   }
 
-  const remove = async (token: string) => {
+  const remove = async (l: MyShare) => {
+    if (!(await confirmDialog('Remove this link?', `“${l.title}” stops opening for everyone who has the link${l.listed ? ', and leaves the gallery with its ratings' : ''}. Its best times go too. This can't be undone.`, { confirm: 'Remove link', danger: true }))) return
     try {
-      await deleteShare(token)
+      await deleteShare(l.token)
       setLinks(linksFor(projectId))
-      if (made?.token === token) setMade(null)
+      if (made?.token === l.token) setMade(null)
     } catch (e) { toastError(e) }
   }
 
@@ -178,7 +179,7 @@ export function ShareDialog({ projectId, onClose }: { projectId: string; onClose
                   <a href={shareUrl(l.token)} target="_blank" rel="noreferrer" className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.title}</a>
                   {l.listed && <span className="chip">gallery</span>}
                   <span className="faint">{l.expires_at ? `until ${new Date(l.expires_at).toLocaleDateString()}` : new Date(l.created_at).toLocaleDateString()}</span>
-                  <button className="sm quiet" onClick={() => remove(l.token)} title="The link stops working">Remove</button>
+                  <button className="sm quiet" onClick={() => void remove(l)} title="The link stops working">Remove</button>
                 </div>
               ))}
             </div>
