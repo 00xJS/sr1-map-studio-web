@@ -12,6 +12,7 @@ import { gameSkySpec } from './gameSky'
 import { exportedItems } from './layers'
 import { PICKUP_RESPAWN_MS, pickupRespawnMs } from './player'
 import { exportFactLines } from './playtest'
+import { startWeaponLines } from './startWeapons'
 
 /**
  * entries: the zip's files by path ("<folder>/levels/..."), for installing without unzipping.
@@ -196,13 +197,16 @@ function utf16le(s: string): Uint8Array {
   return out
 }
 
-function exportNotes(p: Project, r: ExportResult) {
+/** MAP_STUDIO_EXPORT.txt: what was exported, for people and for the mod. */
+export function exportNotes(p: Project, r: ExportResult) {
   const s = r.summary
   return [
     `Exported by SR1 Map Studio (web) on ${new Date().toISOString()}`,
     `Project: ${p.name}`,
     // For the SR1 Map Studio mod's playtest log and for installing over this project's own map without asking.
     ...(r.origin ? exportFactLines({ projectId: p.id, origin: r.origin, worldScale: p.settings.world_scale || 0.5, mirrorX: p.settings.mirror_x, floorY: r.floor_y ?? 0 }) : [`Project id: ${p.id}`]),
+    // For the mod too: what players spawn with (game-mod/loadout.lua).
+    ...startWeaponLines(p.settings),
     '',
     `Render: ${s.render_triangles?.toLocaleString()} triangles in ${s.render_meshes} mesh(es), ${s.material_batches} material batches`,
     `Collision: ${s.collision_triangles?.toLocaleString()}/${s.source_triangles?.toLocaleString()} source triangles`,

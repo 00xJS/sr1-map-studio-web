@@ -245,7 +245,7 @@ describe('main.lua', () => {
     wml = { mod_folder = "/m", setting = function(_, d) return d end, hook = function() end, on_frame = function() end,
       log = function(s) logs[#logs + 1] = s end }
     package.preload.looks = function() return { install = function() end } end package.preload.surfaces = function() return { install = function() end } end
-    package.preload.reload = function() return { setup = function() end, update = function() end } end
+    package.preload.loadout = function() return { install = function() end } end package.preload.reload = function() return { setup = function() end, update = function() end } end
     package.preload.playtest = ${playtest}
     assert(load(MAIN_SRC, "=main.lua"))()
     LOG = table.concat(logs, "\\n")`, { MAIN_SRC: read('game-mod/main.lua') }, ['LOG']).LOG
@@ -263,7 +263,7 @@ describe('main.lua', () => {
       io.open = function(p) local t = files[p] return t and { lines = function() return t:gmatch("[^\\n]+") end, close = function() end } end
       wml = { mod_folder = "/mods/SR1MapStudio", setting = function(_, d) return d end, hook = function() hooks = hooks + 1 end, on_frame = function() end, log = function(s) logs[#logs + 1] = s end }
       package.preload.looks = function() return { install = function() end } end package.preload.surfaces = function() return { install = function() end } end
-      package.preload.reload = function() return { setup = function() end, update = function() end } end
+      package.preload.loadout = function() return { install = function() end } end package.preload.reload = function() return { setup = function() end, update = function() end } end
       package.preload.playtest = function() return { setup = function() end, update = function() end } end
       assert(load(MAIN_SRC, "=main.lua"))()
       OUT = hooks .. " " .. table.concat(logs, "\\n")`, { MAIN_SRC: read('game-mod/main.lua'), MINE: read('game-mod/mod.ini'), LIST: list }, ['OUT']).OUT

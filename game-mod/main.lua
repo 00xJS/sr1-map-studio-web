@@ -8,6 +8,7 @@
 --                 (footsteps and bullet impacts), not concrete;
 --   reload.lua    reloads the multiplayer map you're playing, on a key or
 --                 by itself when the map is installed again;
+--   loadout.lua   gives players the weapons the map says they start with;
 --   playtest.lua  records where you went, fell, got stuck or pressed End,
 --                 in a text file for each match.
 -- Settings are in mod.ini. Written for Lua 5.4 (Windows) and 5.5 (Mac).
@@ -76,6 +77,11 @@ wml.hook(0x82209E30, function(ctx)
   ctx:call_original()
   RELOAD.update(ctx)
 end)
+
+if setting("start_weapons", true) == true then
+  local ok, err = pcall(function() require("loadout").install(RELOAD, debug) end)
+  if not ok then wml.log("Starting weapons off: " .. tostring(err)) end
+end
 
 if setting("playtest_log", true) == true then
   -- A missing or broken playtest.lua turns the log off, not the mod.

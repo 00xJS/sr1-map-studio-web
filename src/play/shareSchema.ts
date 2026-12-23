@@ -92,7 +92,7 @@ const SETTINGS: Record<keyof ProjectSettings, Clean> = {
   sky_texture: str(), minimap_texture: str(), sky_scale: num, native_sky: str(32), game_sky: bool, bbcity_donor: str(),
   surface_preload: bool, cts_template: str(), marker_game_coords: bool, modes: strs, ptp_keep_weapons: bool, always_clear_weather: bool,
   dry_interiors: bool, remove_invisible_walls: bool, minimap_mode: str(16), minimap_rect: nums(4), loading_mode: str(16),
-  loading_image: str(), ambience: str(),
+  loading_image: str(), ambience: str(), start_weapons: strs,
 }
 
 const list = <T>(v: unknown, fields: Record<string, Clean>): Partial<T>[] => (Array.isArray(v) ? v.map((x) => pick<T>(x, fields)) : [])

@@ -18,6 +18,7 @@ import {
 } from '../lib/mission/model'
 import { charLabel, extraName, firstPart, pinsOf, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
 import { getMission, listMissions, saveMission } from '../lib/mission/store'
+import { WeaponPicks } from '../WeaponPicks'
 import { Check, Field, NumberInput, Status, toast, toastError } from '../ui'
 
 /** What the next click on the map puts down. */
@@ -442,10 +443,7 @@ export default function MissionEditor() {
             <div className="col" style={{ gap: 8, marginTop: 8 }}>
               <Field label="Made by"><input value={m.author} maxLength={40} onChange={(e) => change((c) => ({ ...c, author: e.target.value }))} /></Field>
               <Field label="Starting weapons" hint="Given to the player when the mission starts, with ammo. The first one is in hand.">
-                <div className="row wrap" style={{ gap: 6 }}>
-                  {m.weapons.map((id) => { const l = START_WEAPONS.find((w) => w.id === id)?.label ?? id; return <button key={id} type="button" className="sm" aria-label={`Remove ${l}`} onClick={() => change((c) => ({ ...c, weapons: c.weapons.filter((w) => w !== id) }))}>{l} ✕</button> })}
-                  {m.weapons.length < MAX_START_WEAPONS && <Pick label="Add a starting weapon" value="" options={[['', m.weapons.length ? 'Add another…' : 'None. Add one…'], ...START_WEAPONS.filter((w) => !m.weapons.includes(w.id)).map((w) => [w.id, w.label] as [string, string])]} onChange={(w) => w && change((c) => ({ ...c, weapons: [...c.weapons, w] }))} />}
-                </div>
+                <WeaponPicks value={m.weapons} more={m.weapons.length < MAX_START_WEAPONS ? START_WEAPONS.filter((w) => !m.weapons.includes(w.id)) : []} onChange={(weapons) => change((c) => ({ ...c, weapons }))} />
               </Field>
               <Field label="Cash for winning" hint="Paid the first time only."><NumberInput value={m.cash} min={0} max={100000} step={100} onChange={(cash) => change((c) => ({ ...c, cash: Math.round(cash) }))} /></Field>
               <Field label="Respect for winning"><NumberInput value={m.respect} min={0} max={10000} step={100} onChange={(respect) => change((c) => ({ ...c, respect: Math.round(respect) }))} /></Field>
