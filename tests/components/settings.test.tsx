@@ -69,6 +69,12 @@ it('takes Shift alone for a held key, and any number for the nine saved views', 
   fireEvent.keyDown(fast(), { key: 'z' })
   expect(keyLabel('fly-fast')).toBe('Z')
   fireEvent.click(fast())
+  fireEvent.keyDown(fast(), { key: ';', code: 'Semicolon' })
+  expect(keyLabel('fly-fast')).toBe('Z')
+  // A French keyboard's top row counts as the number.
+  fireEvent.keyDown(fast(), { key: '(', code: 'Digit5' })
+  expect(keyLabel('fly-fast')).toBe('5')
+  fireEvent.click(fast())
   fireEvent.keyDown(fast(), { key: 'Shift', shiftKey: true })
   fireEvent.keyUp(fast(), { key: 'Shift' })
   expect(keyLabel('fly-fast')).toBe('Shift')

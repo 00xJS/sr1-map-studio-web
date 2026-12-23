@@ -1,7 +1,7 @@
 // The player's own keys (lib/keys.ts): changing, clashes, what can't be used, putting back, and the editor and the
 // walk following a change.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { HeldKeys, KEYS, comboOf, hints, isChanged, keyLabel, keyMap, keyRow, keysNow, meanings, refusal, resetKey, resetKeys, setKey, withKey, FLY, NUDGE } from '../src/lib/keys'
+import { HeldKeys, KEYS, comboOf, heldAction, hints, isChanged, keyLabel, keyMap, keyRow, keysNow, meanings, pressedAction, refusal, resetKey, resetKeys, setKey, withKey, FLY, NUDGE } from '../src/lib/keys'
 import { prefs, resetPrefs } from '../src/lib/prefs'
 import { handleKey, shortcutGroups } from '../src/editor/shortcuts'
 import { TOOL_ENTRIES } from '../src/editor/Tools'
@@ -96,6 +96,39 @@ describe('changing a key', () => {
   })
 })
 
+describe('one press, one action', () => {
+  it('is the plain letter with Shift only when nothing has the two together', () => {
+    setKey('focus', 'shift+h')
+    const canvas = { shift: true, tag: 'CANVAS' }
+    expect(pressedAction(key('H', canvas), ['edit'])).toBe('focus')
+    press('H', canvas)
+    expect(st().tool).toBe('select')
+    // Off the map the press is still Zoom's, and picks no tool.
+    expect(press('H', { shift: true })).toBe(false)
+    expect(st().tool).toBe('select')
+    resetKeys()
+    setKey('snap', 'shift+f')
+    expect(pressedAction(key('F', canvas), ['edit'])).toBe('snap')
+    expect(pressedAction(key('F', { ...canvas, shift: false }), ['edit'])).toBe('focus')
+    expect(pressedAction(key('H', canvas), ['edit'])).toBe('tool-shape')
+  })
+
+  it('goes to the road being drawn or the shape being placed first, but not past an exact key', () => {
+    const road = (k: string, o?: Press) => pressedAction(key(k, o), ['road', 'edit'])
+    expect([road('Backspace'), road('Backspace', { shift: true }), road('Enter')]).toEqual(['road-undo', 'road-undo', 'road-finish'])
+    setKey('mirror', 'shift+backspace')
+    expect(road('Backspace', { shift: true })).toBe('mirror')
+    // Shift+R turns back only while placing; otherwise it's the Road tool's R.
+    expect([pressedAction(key('R', { shift: true }), ['shape', 'edit']), pressedAction(key('R', { shift: true }), ['edit'])]).toEqual(['turn-back', 'tool-road'])
+  })
+
+  it('is left alone once the map has used it', () => {
+    const e = Object.assign(key('h'), { defaultPrevented: true })
+    expect(handleKey(e, st())).toBe(false)
+    expect(st().tool).toBe('select')
+  })
+})
+
 describe('typing', () => {
   it('in a text field never sets one off, whatever the keys are', () => {
     setKey('save', 'j')
@@ -121,6 +154,26 @@ describe('reading a press', () => {
     expect(comboOf(key('ц', { code: 'KeyW' }))).toBe('w')
     expect(comboOf(key('Shift', { shift: true }))).toBe('')
     expect(meanings(key('Delete', { shift: true }))).toEqual(['shift+delete', 'delete'])
+  })
+
+  it('names Alt with a letter as typed, and by its place where a Mac types something else', () => {
+    // A French keyboard has A where Q is.
+    expect(comboOf(key('a', { alt: true, code: 'KeyQ' }))).toBe('alt+a')
+    expect(comboOf(key('œ', { alt: true, code: 'KeyQ' }))).toBe('alt+q')
+    expect(comboOf(key('Dead', { alt: true, code: 'KeyN' }))).toBe('alt+n')
+  })
+
+  it('holds only keys that are the same with Shift down', () => {
+    for (const c of [',', ';', "'", '-', 'plus', 'é', 'ß']) {
+      expect(setKey('walk-left', c), c).toMatch(/with Shift held/)
+      expect(setKey('fly-up', c), c).toMatch(/with Shift held/)
+    }
+    expect(keyMap({ 'walk-left': [','] })['walk-left']).toEqual(['a', 'arrowleft'])
+    // Numbers count by their place: Shift+4 types $, and a French keyboard types ' without it.
+    setKey('walk-left', '4')
+    for (const k of ['4', '$', "'"]) expect(heldAction(key(k, { code: 'Digit4', shift: k === '$' }), 'walk')).toBe('walk-left')
+    // A symbol is fine for what isn't held.
+    expect(setKey('tool-shape', ',')).toBeNull()
   })
 
   it('follows held keys by their place, so letting go of Shift first leaves none down', () => {

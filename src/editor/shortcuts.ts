@@ -1,5 +1,5 @@
 // Every keyboard, mouse and touch control in the editor, in one list. The editor's key handler runs the
-// rows that have `run`, in order (the first that matches wins), and the "?" sheet shows all of them, so
+// rows that have `run`, and the "?" sheet shows all of them, so
 // the sheet can't fall behind the keys. Which keys each action has, and the player's changes to them, is
 // lib/keys.ts. Keys handled elsewhere (the camera on the canvas, the walk-through, the physics preview, the
 // road tool) are listed here with `where` so they show on the sheet; tests/shortcuts checks every action in
@@ -13,7 +13,7 @@ import { getViewer } from './Viewport'
 import { hiddenSet, layerHidden } from '../lib/layers'
 import { NUDGE_KEYS, nudge, nudgeDirection } from './act/nudge'
 import { toast, toastError } from '../ui'
-import { FLY, NUDGE, RUN, hasKey, keyDef, keyLabel, keyRow, mainKey, meanings, type KeyGroup } from '../lib/keys'
+import { FLY, NUDGE, RUN, comboOf, keyDef, keyLabel, keyRow, mainKey, pressedAction, type KeyGroup } from '../lib/keys'
 import { prefs } from '../lib/prefs'
 
 type St = ReturnType<typeof useEditor.getState>
@@ -27,7 +27,7 @@ export interface Shortcut {
   readonly keys: string
   readonly what: string
   group: KeyGroup | 'Touch (tablet)'
-  /** Handled by the editor's key handler: pressed when this holds, it runs (the first match wins). */
+  /** Handled by the editor's key handler: pressed when this holds, it runs. */
   when?: (c: Ctx) => boolean
   run?: (c: Ctx) => void
   /** Runs even while typing in a field: only with Ctrl, and never on a key that edits text. */
@@ -65,7 +65,8 @@ export const SHORTCUTS: Shortcut[] = [
   mouse('Left-drag', 'Spin around', 'Camera', 'canvas'),
   mouse('Right-drag', 'Slide', 'Camera', 'canvas'),
   mouse('Scroll', 'Zoom', 'Camera', 'canvas'),
-  row('focus', { where: 'canvas' }),
+  // (Only from the map itself: elsewhere the browser's own use of the letter, like picking in a list, goes on.)
+  row('focus', { when: ({ e }) => (e.target as HTMLElement).tagName === 'CANVAS', run: () => getViewer()?.focusSelection() }),
   row(FLY, { what: 'Fly', gap: ' ', where: 'canvas' }),
   row(['fly-down', 'fly-up'], { what: 'Down / up', where: 'canvas' }),
   row('fly-fast', { where: 'canvas' }),
@@ -131,7 +132,6 @@ export const SHORTCUTS: Shortcut[] = [
   }),
   // While placing shapes and prefabs, R turns the preview instead of picking the Road tool.
   row(['turn', 'turn-back'], {
-    when: ({ st }) => st.tool === 'shape',
     run: ({ st, id }) => st.set({ placeRot: (((st.placeRot + (id === 'turn-back' ? -15 : 15)) % 360) + 360) % 360 }),
   }),
   row('mirror', { run: ({ st }) => { st.set({ mirror: !st.mirror }); toast(st.mirror ? 'Mirror mode off' : 'Mirror mode on: edits are copied across the middle', 'info', 1800) } }),
@@ -173,7 +173,7 @@ const NO_TEXT = new Set(['checkbox', 'radio', 'color', 'button', 'file', 'range'
 /** Ctrl keys that edit the text being typed. */
 const TEXT_KEYS = /^ctrl\+(shift\+)?([acvxzy]|arrow\w+|home|end|backspace|delete|enter)$/
 
-/** The editor's key handler: the first action that matches runs. */
+/** The editor's key handler: runs the action the press is for (keys.ts pressedAction). */
 export function handleKey(e: KeyboardEvent, st: St) {
   const t = e.target as HTMLElement
   const input = t.tagName === 'INPUT', kind = (t as HTMLInputElement).type
@@ -182,19 +182,16 @@ export function handleKey(e: KeyboardEvent, st: St) {
   const field = t.tagName === 'SELECT' || (input && (kind === 'range' || kind === 'radio'))
   const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey
   if ((typing || field) && !ctrl) return false
-  for (const combo of meanings(e)) {
-    if (typing && TEXT_KEYS.test(combo)) return false
-    for (const [id, s] of RUNS) {
-      const c: Ctx = { e, st, id }
-      if ((typing && !s.whileTyping) || !hasKey(id, combo) || (s.when && !s.when(c))) continue
-      if (!s.shared) e.preventDefault()
-      // A job like Fix all is editing the map: the editor's own keys (Ctrl+Z included) wait; the browser's still work.
-      if (st.locked) return true
-      s.run!(c)
-      return true
-    }
-  }
-  return false
+  if (typing && TEXT_KEYS.test(comboOf(e))) return false
+  // While placing shapes, the keys that turn the preview come first.
+  const id = pressedAction(e, st.tool === 'shape' ? ['shape', 'edit'] : ['edit']), s = id && RUNS.get(id)
+  if (!s) return false
+  const c: Ctx = { e, st, id }
+  if ((typing && !s.whileTyping) || (s.when && !s.when(c))) return false
+  if (!s.shared) e.preventDefault()
+  // A job like Fix all is editing the map: the editor's own keys (Ctrl+Z included) wait; the browser's still work.
+  if (!st.locked) s.run!(c)
+  return true
 }
 
 /** The sheet's groups, in the order they first appear. */
