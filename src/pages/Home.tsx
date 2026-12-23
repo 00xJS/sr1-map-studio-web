@@ -116,7 +116,7 @@ export default function Home() {
         <div className="home-hero-text">
           <span className="section-title">Saints Row 1 multiplayer map editor</span>
           <h1>Build <b>Saints Row 1</b> maps {PORTABLE ? 'on your PC' : 'in your browser'}</h1>
-          <p>Generate a map in seconds, walk it at player height, then press Install in game to drop it into your game. Free and open source, and there's nothing to install.</p>
+          <p>Generate a map in seconds, walk it at player height, then press Install in game to drop it into your game. Free and open source. The editor runs right here {PORTABLE ? 'on your PC' : 'in your browser'}, with nothing to install.</p>
           <div className="row wrap">
             <button className="primary big" onClick={() => setPicking('first')}>Make your first map</button>
             <Link to="/maps" className="btn big">Browse {SAMPLES.length} sample maps</Link>
