@@ -2,7 +2,7 @@
 --
 -- While you play a multiplayer match, this writes what happened to
 -- playtest/<map>-<date>-<time>.log in the mod's folder, one JSON object a
--- line, so SR1 Map Studio can show the spots on the map:
+-- line:
 --   start   the match's map and, from MAP_STUDIO_EXPORT.txt, the project and
 --           how its editor units turn into game metres
 --   pos     where you are, once a second

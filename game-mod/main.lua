@@ -8,20 +8,27 @@
 --   reload.lua    reloads the multiplayer map you're playing, on a key or
 --                 by itself when the map is installed again;
 --   playtest.lua  records where you went, fell, got stuck or pressed End,
---                 for SR1 Map Studio to show on the map.
+--                 in a text file for each match.
 -- Settings are in mod.ini. Written for Lua 5.4 (Windows) and 5.5 (Mac).
 
 -- The map helpers used to be a mod of their own. With that one still on,
--- everything here would happen twice, so this leaves the maps to it.
+-- everything here would happen twice, so this leaves the maps to it. It is
+-- known by the name in its mod.ini, as its folder could be called anything
+-- (and modlist.ini can still list a folder that was deleted).
 local function old_mod_on()
-  local mods, mine = (wml.mod_folder or ""):match("^(.*)[/\\]([^/\\]+)[/\\]*$")
+  local mods = (wml.mod_folder or ""):match("^(.*)[/\\][^/\\]+[/\\]*$")
   local f = mods and io.open(mods .. "/modlist.ini", "r")
   if not f then return nil end
   local on
   for line in f:lines() do
     local id = line:match("^%s*%+%s*(.-)%s*$")
-    local low = id and id:lower()
-    if (low == "companion-mod" or low == "sr1mapstudiocompanion") and low ~= mine:lower() then on = id end
+    local ini = id and io.open(mods .. "/" .. id .. "/mod.ini", "r")
+    if ini then
+      for l in ini:lines() do
+        if l:match("^%s*name%s*=%s*SR1 Map Studio Companion%s*$") then on = id end
+      end
+      ini:close()
+    end
   end
   f:close()
   return on

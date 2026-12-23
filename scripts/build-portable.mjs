@@ -40,9 +40,11 @@ function readTree(dir, prefix = '') {
   return files
 }
 
-/** The source this was built from: every file git tracks or would, as it is now. The pictures are in app/ already. */
+/** The source this was built from: every file git tracks, as it is now (a stray note beside them stays out). The pictures are in app/ already. */
 function sourceZip() {
-  const list = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, maxBuffer: 1 << 26 }).toString().split('\0').filter(Boolean)
+  const stray = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: root, maxBuffer: 1 << 26 }).toString().trim()
+  if (stray) throw new Error('Files git doesn\'t know, so they may be private or missing from the source. Commit or remove them first:\n' + stray)
+  const list = execFileSync('git', ['ls-files', '-z', '--cached'], { cwd: root, maxBuffer: 1 << 26 }).toString().split('\0').filter(Boolean)
   const files = {}
   for (const p of list) {
     if (/^(docs\/screenshots|public\/(textures|thumbs|samples))\//.test(p) || !existsSync(join(root, p))) continue

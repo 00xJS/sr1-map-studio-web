@@ -256,19 +256,22 @@ describe('main.lua', () => {
     expect(log).toContain('SR1 Map Studio loaded')
   })
 
-  it('leaves the maps to the old companion mod while that is still on', () => {
-    const start = (list: string, folder = 'SR1MapStudio') => runLua(`
+  it('leaves the maps to the old companion mod while that is still on, whatever its folder is called', () => {
+    const start = (list: string, folder = 'companion-mod') => runLua(`
       local logs, hooks = {}, 0
-      io.open = function(p) if p == "/mods/modlist.ini" then local t = LIST return { lines = function() return t:gmatch("[^\\n]+") end, close = function() end } end end
-      wml = { mod_folder = "/mods/${folder}", setting = function(_, d) return d end, hook = function() hooks = hooks + 1 end, on_frame = function() end, log = function(s) logs[#logs + 1] = s end }
+      local files = { ["/mods/modlist.ini"] = LIST, ["/mods/${folder}/mod.ini"] = "[mod]\\r\\nname = SR1 Map Studio Companion\\r\\n", ["/mods/SR1MapStudio/mod.ini"] = MINE }
+      io.open = function(p) local t = files[p] return t and { lines = function() return t:gmatch("[^\\n]+") end, close = function() end } end
+      wml = { mod_folder = "/mods/SR1MapStudio", setting = function(_, d) return d end, hook = function() hooks = hooks + 1 end, on_frame = function() end, log = function(s) logs[#logs + 1] = s end }
       package.preload.surfaces = function() return { install = function() end } end
       package.preload.reload = function() return { setup = function() end, update = function() end } end
       package.preload.playtest = function() return { setup = function() end, update = function() end } end
       assert(load(MAIN_SRC, "=main.lua"))()
-      OUT = hooks .. " " .. table.concat(logs, "\\n")`, { MAIN_SRC: read('game-mod/main.lua'), LIST: list }, ['OUT']).OUT
+      OUT = hooks .. " " .. table.concat(logs, "\\n")`, { MAIN_SRC: read('game-mod/main.lua'), MINE: read('game-mod/mod.ini'), LIST: list }, ['OUT']).OUT
     expect(start('+ SixtyFPS\n+ companion-mod\r\n+ SR1MapStudio')).toMatch(/^0 .*delete the old mod "companion-mod"/)
+    expect(start('+ My Companion', 'My Companion')).toMatch(/^0 .*delete the old mod "My Companion"/)
     for (const list of ['- companion-mod\n+ SR1MapStudio', '+ SR1MapStudio', '; + companion-mod']) expect(start(list)).toBe('1 SR1 Map Studio loaded')
-    expect(start('+ companion-mod', 'companion-mod')).toBe('1 SR1 Map Studio loaded')
+    // Deleted, but still in the loader's list.
+    expect(start('+ companion-mod\n+ SR1MapStudio', 'gone')).toBe('1 SR1 Map Studio loaded')
   })
 
   it('starts the recorder when it is there', () => {

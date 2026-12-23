@@ -73,6 +73,7 @@ describe('the mod', () => {
     const first = fakePacks(a.slot)
     Object.assign(first['misc.vpp_xbox2'], { [b.slot + '.lua']: '-- x', [b.slot + '.cts']: '// x' })
     const both = applyMod([a, b], first)
+    expect(both.failed).toBe('')
     expect(both.log.filter((l) => l.startsWith('Mission added'))).toHaveLength(2)
     const city = both.packs['misc2.vpp_xbox2']['sr_city.lua']
     expect(city.match(/mission_add\(/g)).toHaveLength(2)
@@ -84,8 +85,12 @@ describe('the mod', () => {
     const mod = missionMod(b), bad = (text: string) => ({ ...mod, [`${MOD_FOLDER}/missions/${a.slot}.lua`]: new TextEncoder().encode(text) })
     const none = Object.fromEntries(Object.entries(mod).filter(([p]) => !p.includes('/missions/')))
     expect(applyFiles(none, packs)).toMatchObject({ written: [], log: [] })
+    const off = { ...mod, [`${MOD_FOLDER}/mod.ini`]: new TextEncoder().encode(textOf(b, 'mod.ini').replace('missions = true', 'missions = false')) }
+    expect(applyFiles(off, packs)).toMatchObject({ written: [], log: [] })
     for (const text of ['return {', 'return { name = "x" }', 'wml.packfile_write("misc.vpp_xbox2", "sr_city.lua", "gone")', 'return os.exit()']) {
-      const { log, packs: after } = applyFiles(bad(text), packs)
+      const { log, packs: after, failed } = applyFiles(bad(text), packs)
+      // It ends in an error, or the loader would skip it next time and its log wouldn't say why.
+      expect(failed).toBe("1 mission wasn't added, see above")
       expect(log).toEqual([expect.stringMatching(new RegExp(`^Mission not added \\(${a.slot}\\)`)), expect.stringMatching(/^Mission added as .*Second/)])
       expect(after['misc.vpp_xbox2'][a.slot + '.lua']).toBe('-- leftover')
     }

@@ -47,17 +47,20 @@ export function fakePacks(slot: string, lines = 40): Packs {
 }
 
 /** Runs the mod's patch.lua with this mission in it (or several, unpacked one over the other): the files it writes per packfile, and what it logs. */
-export function applyMod(m: Mission | Mission[], packs: Packs, from = 0): { packs: Packs; log: string[]; written: string[] } {
+export function applyMod(m: Mission | Mission[], packs: Packs, from = 0): ReturnType<typeof applyFiles> {
   return applyFiles(Object.assign({}, ...[m].flat().map((x) => missionMod(x, from))), packs)
 }
 
 /** The same for a mod's files as they are. */
-export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { packs: Packs; log: string[]; written: string[] } {
+export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { packs: Packs; log: string[]; written: string[]; failed: string } {
   const L = newState()
   const out: Packs = Object.fromEntries(Object.entries(packs).map(([k, v]) => [k, { ...v }]))
   const log: string[] = [], written: string[] = []
   const arg = (i: number) => latin(lauxlib.luaL_checklstring(L, i))
+  const ini = latin(mod[MOD_FOLDER + '/mod.ini'])
   const fns: Record<string, () => number> = {
+    // As the loader's: the words in mod.ini, turned into true or false when that is what the default is.
+    setting: () => { lua.lua_pushboolean(L, new RegExp(`^${arg(1)}\\s*=\\s*true\\s*$`, 'm').test(ini)); return 1 },
     log: () => { log.push(arg(1)); return 0 },
     packfile_files: () => { lua.lua_newtable(L); Object.keys(out[arg(1)]).forEach((n, i) => { lua.lua_pushstring(L, bytes(n)); lua.lua_rawseti(L, -2, i + 1) }); return 1 },
     packfile_read: () => { const d = out[arg(1)][arg(2)]; if (d === undefined) lua.lua_pushnil(L); else { const b = bytes(d); lua.lua_pushlstring(L, b, b.length) } return 1 },
@@ -77,8 +80,9 @@ export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { pac
   })
   lua.lua_setglobal(L, to_luastring('loadfile'))
   run(L, `wml.mod_folder = "M:/mods/${MOD_FOLDER}"`)
-  run(L, latin(mod[MOD_FOLDER + '/patch.lua']), 'patch.lua')
-  return { packs: out, log, written }
+  let failed = ''
+  try { run(L, latin(mod[MOD_FOLDER + '/patch.lua']), 'patch.lua') } catch (e) { failed = (e as Error).message }
+  return { packs: out, log, written, failed }
 }
 
 /** What a CTS places, as a Lua table for the stand-in engine. */

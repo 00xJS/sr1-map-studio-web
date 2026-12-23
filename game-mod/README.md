@@ -17,8 +17,7 @@ make testing maps faster and make them sound right.
   the new version a few seconds later, with no need to restart the game.
 - **Playtest log.** Every match you play is recorded to a small file: where
   you went, where you fell, got stuck or the camera was pushed in, and the
-  spots you marked with **End**. SR1 Map Studio reads it to show those spots
-  on the map.
+  spots you marked with **End**.
 
 > **Status: new and not yet tested in game.** If something goes wrong, turn on
 > `debug` (see Settings) and look at `mods/wml.log`.
@@ -47,9 +46,11 @@ The game has room for three new missions, in three slots. Each one is a
 - **Add another:** unpack its download over this mod and let it replace the
   files. Missions in other slots stay; one in the same slot is replaced. Your
   changes to `mod.ini` go back to normal.
-- **Take one away:** delete its files from `missions`.
-- **If one doesn't show up:** look for `Mission added` or `Mission not added`
-  in `mods/wml.log`.
+- **Take one away:** delete its files from `missions`. To switch them all off,
+  set `missions = false` in `mod.ini`.
+- **If one doesn't show up:** look in `mods/wml.log` for `Mission not added`,
+  which says why. (`Mission added` is only there the first time you start the
+  game after a change: the mod loader keeps its work for the next starts.)
 
 With no missions there, the mod changes none of the game's files.
 
@@ -102,7 +103,7 @@ started), `map`, `pos` (x, y, z in game metres) and `heading`:
 | `end` | The match ended, the map reloaded or you left | `reason` |
 
 Press **End** wherever something is wrong (a wall you can't see, a gap, a bad
-spawn) and SR1 Map Studio shows the spot. The mod only reads the game's
+spawn) and the log has the spot. The mod only reads the game's
 memory; it changes nothing. Turn it off with `playtest_log = false`. Old logs
 can be deleted at any time.
 
@@ -141,6 +142,7 @@ Edit `mod.ini` in the mod's folder:
 
 | Setting | Default | What it does |
 |---|---|---|
+| `missions` | `true` | Put the missions in the `missions` folder into the city. |
 | `surface_fix` | `true` | The surface sounds fix. |
 | `reload_key` | `F7` | Key that reloads the map (`""` = none). On a Mac keyboard hold Fn for the F-keys. |
 | `auto_reload` | `true` | Reload when the map you're playing is installed again. |

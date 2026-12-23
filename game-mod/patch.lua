@@ -2,7 +2,8 @@
 --
 -- Puts the missions in this mod's missions folder into the game: one file for
 -- each of the leftover missions the game has room for (SLOTS), written by SR1
--- Map Studio's Missions page. With no mission there it changes nothing.
+-- Map Studio's Missions page. With no mission there, or with missions = false
+-- in mod.ini, it changes nothing.
 --
 -- Runs before the game starts, in the mod loader. It changes the loader's own
 -- copy of the game's packfiles, never the installed ones, and holds no game
@@ -49,11 +50,17 @@ end
 
 local function heading(name) return "\n#" .. name .. "[ \t]*\r?\n//[^\n]*\n" end
 
+local refused = 0
+local function refuse(slot, why)
+  refused = refused + 1
+  wml.log("Mission not added (" .. slot .. "): " .. why)
+end
+
 -- The mission in missions/<slot>.lua, or nil. The file is only data: it runs with nothing to call.
 local function read_mission(slot)
   local chunk, err = loadfile(wml.mod_folder .. "/missions/" .. slot .. ".lua", "t", {})
   if not chunk then
-    if not tostring(err):find("cannot open", 1, true) then wml.log("Mission not added (" .. slot .. "): " .. tostring(err)) end
+    if not tostring(err):find("cannot open", 1, true) then refuse(slot, tostring(err)) end
     return nil
   end
   local ok, m = pcall(chunk)
@@ -62,7 +69,7 @@ local function read_mission(slot)
     whole = whole and type(m[k]) == "string"
   end
   if whole then return m end
-  wml.log("Mission not added (" .. slot .. "): missions/" .. slot .. ".lua isn't a mission from SR1 Map Studio")
+  refuse(slot, "missions/" .. slot .. ".lua isn't a mission from SR1 Map Studio")
   return nil
 end
 
@@ -116,18 +123,25 @@ local function add(slot, m)
   need(city > 0 and starts > 0 and help > 0 and strings > 0, "some of the game's mission files weren't found")
 
   if #problems > 0 then
-    for _, p in ipairs(problems) do wml.log("Mission not added (" .. slot .. "): " .. p) end
+    refuse(slot, table.concat(problems, "; "))
   else
     for _, w in ipairs(writes) do wml.packfile_write(w[1], w[2], w[3]) end
     wml.log("Mission added as " .. slot .. ": " .. m.name .. " (" .. #writes .. " files changed)")
   end
 end
 
+if wml.setting("missions", true) ~= true then return end
+
 for _, slot in ipairs(SLOTS) do
   local m = read_mission(slot)
   if m then
     -- One mission that goes wrong doesn't keep the others out.
     local ok, err = pcall(add, slot, m)
-    if not ok then wml.log("Mission not added (" .. slot .. "): " .. tostring(err)) end
+    if not ok then refuse(slot, tostring(err)) end
   end
 end
+
+-- The loader skips every patch.lua when nothing changed since the last start, and empties its log each time. Ending
+-- in an error makes it run them again, so the reason a mission is missing is in the log until it's put right. What
+-- was written stays.
+if refused > 0 then error(refused .. (refused == 1 and " mission wasn't" or " missions weren't") .. " added, see above", 0) end
