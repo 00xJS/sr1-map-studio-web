@@ -11,8 +11,9 @@ import { join } from 'node:path'
 import { GAME_TESTS } from './testMode'
 import { readChunk } from '../src/lib/gameObjects/chunk'
 import { indexChunk, mergeCandidates, type Candidate, type GameObjectEntry } from '../src/lib/gameObjects/indexer'
-import { cityModules, groups } from '../src/lib/gameObjects/cityModules'
-import { ALLEY, GameCity, joinOk, reachability } from '../src/lib/gameObjects/wizardModules'
+import { cityModules, groups, structures } from '../src/lib/gameObjects/cityModules'
+import { ALLEY, GameCity, joinOk, reachability, sideDir } from '../src/lib/gameObjects/wizardModules'
+import { completeParts, openOf, structureGroups, structureModules, chunkSettings } from '../src/lib/gameObjects/wholes'
 import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, gameParts } from '../src/lib/gameObjects/wizardPieces'
 import { wizardSample, wizardSize, type WizardLayout, type WizardSetting } from '../src/lib/mapWizard'
 import { analyzeMap, sampleInput } from '../src/lib/analysis'
@@ -38,6 +39,11 @@ describe.skipIf(!GAME_TESTS || !haveGame)('game pieces from Stilwater modules on
     const byId = new Map(lib.map((e) => [e.id, e]))
     const mods = cityModules(lib), grps = groups(lib)
     const report = [`${lib.length} models; ${mods.length} Stilwater modules, ${grps.length} groups in the library`]
+    // Joined structures that stand on their own: some buildings for the plots, some things for open ground.
+    const joined = structures(lib), where = chunkSettings(mods)
+    const own = structureModules(joined, byId, where).length, loose = structureGroups(joined, byId, where).length
+    report.push(`${own} structures to use as buildings, ${loose} for open ground; ${mods.filter((m) => openOf(m.parts, byId).length).length} modules with a side missing`)
+    if (joined.length) { expect(own).toBeGreaterThan(5); expect(loose).toBeGreaterThan(5) }
     const health = (s: Parameters<typeof sampleInput>[0]) => analyzeMap(sampleInput(s), { rayBudget: 300_000, trips: 60 }).score
     for (const [setting, layout, players] of MAPS) {
       const o = { setting, layout, players, density: 'packed' as const, seed: 4242 }
@@ -59,6 +65,12 @@ describe.skipIf(!GAME_TESTS || !haveGame)('game pieces from Stilwater modules on
         expect(g).toBeGreaterThan(-0.05)
         if (g <= 0.05) expect(joinOk(a, b), `${a.m.name} / ${b.m.name}`).toBe(true)
         else if (faces) expect(g).toBeGreaterThanOrEqual(ALLEY - 0.05)
+      }
+      // Nothing by halves: every part has the partners it is never without, and no building stands open to view.
+      for (const p of [...city.placed.map((q) => q.m), ...city.placedGroups.map((q) => q.g)]) expect(completeParts(p.parts, byId, city.rule), p.name).toMatchObject({ added: 0, dropped: 0 })
+      for (const p of city.placed) {
+        const open = openOf(p.m.parts, byId).map((side) => sideDir(side, p.rot))
+        for (const d of open) expect(city.placed.some((q) => q !== p && (d === 'E' ? Math.abs(q.x0 - p.x1) : d === 'W' ? Math.abs(q.x1 - p.x0) : d === 'S' ? Math.abs(q.z0 - p.z1) : Math.abs(q.z1 - p.z0)) < 0.06), `${p.m.name}: open to the ${d}`).toBe(true)
       }
       const [W, D] = wizardSize(players, layout)
       const reach = reachability({ W, D, strip: 14 }, city.placed, city.placedGroups)

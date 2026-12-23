@@ -72,6 +72,15 @@ export const KITS: Record<WizardSetting, AreaKit> = {
 }
 
 /**
+ * Things the game stands at the kerb, a sidewalk's width out from the buildings: in Stilwater one in ten or fewer has
+ * a wall behind it, and the middle one stands 2 to 4 m from the nearest building. (Benches, bins and newspaper boxes
+ * stand against the wall as often as not.)
+ */
+export const AT_KERB: ReadonlySet<string> = new Set(['Parking meter', 'Fire hydrant', 'Mailbox', 'Bollard', 'Tree guard', 'Street lamp', 'Traffic light'])
+/** How far out from a wall the kerb is where the map draws none (metres). */
+export const KERB_OUT = 2.5
+
+/**
  * Cover pieces per 1000 m² of open floor the wizard aims for, by how busy the map is. The retail maps that play best
  * carry 5 to 13 (Gangsta Brawl's Saint's Row streets 13, under a metre apart); Stilwater's own plazas and crossroads
  * only 2 to 4, which is why a street cut straight from the city plays wide open.

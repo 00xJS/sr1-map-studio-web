@@ -81,7 +81,7 @@ function libraryOf(src: GameSource): GameLibrary | null {
   let k = libKeys.get(src.entries)
   if (k === undefined) libKeys.set(src.entries, k = ++libCount)
   const { groups, modules, version } = src.cityLabels
-  return { key: `${k}:${src.version}:${version}`, entries: src.entries, labels: src.labels, labelsVersion: src.version, cityLabels: { groups, modules } }
+  return { key: `${k}:${src.version}:${version}`, entries: src.entries, textures: src.textures, labels: src.labels, labelsVersion: src.version, cityLabels: { groups, modules } }
 }
 
 export function MapWizard({ busy, progress = null, footer = null, onCreate, initial, game = false }: { busy: boolean; progress?: string | null; footer?: HTMLElement | null; onCreate: (s: Sample) => void; initial?: WizardOptions; game?: boolean }) {
@@ -204,7 +204,7 @@ function GamePiecesInfo({ suits, city }: { suits: boolean; city?: CityInfo }) {
         <span className="small faint">
           {city.used && cs && st && <>
             Built from {cs.modules} pieces of Stilwater as the game has them ({cs.names.slice(0, 3).join(', ')}{cs.names.length > 3 ? ` and ${cs.names.length - 3} more` : ''}), {cs.groups} groups
-            {cs.wallProps ? `, ${cs.wallProps} wall things` : ''}, {st.props} props and {st.lights} lights ({Math.round(st.triangles / 1000)}k triangles, {st.textures} textures){cs.open ? `; ${cs.open} block${cs.open === 1 ? '' : 's'} left as open lots` : ''}.
+            {cs.wallProps ? `, ${cs.wallProps} wall things` : ''}{cs.roofProps ? `, ${cs.roofProps} things on roofs` : ''}, {st.props} props and {st.lights} lights ({Math.round(st.triangles / 1000)}k triangles, {st.textures} textures){cs.open ? `; ${cs.open} block${cs.open === 1 ? '' : 's'} left as open lots` : ''}.
           </>}
           {!city.used && st && <>
             {city.ready ? 'No piece of Stilwater fits this layout' : "Pieces of Stilwater aren't ready in your library yet"}, so single models go in the layout's plots:{' '}
@@ -212,10 +212,27 @@ function GamePiecesInfo({ suits, city }: { suits: boolean; city?: CityInfo }) {
           </>}
         </span>
       )}
+      {suits && cs && cs.leftOut.length > 0 && <LeftOut list={cs.leftOut} />}
       {city?.used && city.problems.length > 0 && (
         <span className="small" style={{ color: 'var(--warn, #e0b050)' }}>Found while building it: {city.problems.join(' ')} Reroll for another, or fix it in the editor.</span>
       )}
     </div>
+  )
+}
+
+/** The pieces of Stilwater this setting could have had that the wizard won't place, because they aren't whole, and why. */
+function LeftOut({ list }: { list: { name: string; why: string }[] }) {
+  const why = new Map<string, Map<string, number>>()
+  for (const { name, why: w } of list) { const m = why.get(w) ?? why.set(w, new Map()).get(w)!; m.set(name, (m.get(name) ?? 0) + 1) }
+  return (
+    <details className="small faint">
+      <summary>{list.length} piece{list.length === 1 ? '' : 's'} of Stilwater left out: not whole on {list.length === 1 ? 'its' : 'their'} own</summary>
+      <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+        {[...why].sort((a, b) => b[1].size - a[1].size).map(([w, names]) => (
+          <li key={w}>{w}: {[...names].map(([n, k]) => (k > 1 ? `${n} (${k})` : n)).join(', ')}</li>
+        ))}
+      </ul>
+    </details>
   )
 }
 

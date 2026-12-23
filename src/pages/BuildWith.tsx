@@ -31,10 +31,11 @@ export function useBuildWith(): [boolean, (on: boolean) => void] {
 /** What building with game pieces needs: the player's library and their labels for it (read in this browser). */
 export function useGameSource() {
   const entries = useGameObjects((s) => s.entries)
+  const textures = useGameObjects((s) => s.textures)
   const { labels, version } = useGameLabels()
   const cityLabels = useCityLabels()
   useEffect(() => { void loadIndex().catch(() => {}); void loadLabels(); void loadCityLabels() }, [])
-  return { entries, labels, version, cityLabels }
+  return { entries, textures, labels, version, cityLabels }
 }
 export type GameSource = ReturnType<typeof useGameSource>
 
@@ -45,7 +46,8 @@ export const buildsWithGame = () => { const v = stored(); return v ? v === 'game
 export async function gameSourceNow(): Promise<GameSource> {
   await Promise.all([loadIndex().catch(() => {}), loadLabels(), loadCityLabels()])
   const { labels, version } = useGameLabels.getState()
-  return { entries: useGameObjects.getState().entries, labels, version, cityLabels: useCityLabels.getState() }
+  const { entries, textures } = useGameObjects.getState()
+  return { entries, textures, labels, version, cityLabels: useCityLabels.getState() }
 }
 
 /** A catalogue sample built with game pieces; null when there is no library, or the game has nothing like it (cyber). */
@@ -57,7 +59,7 @@ export function gameSampleOf(id: string, compact: boolean, src: GameSource): Sam
 
 /** Game pieces for one map: whole Stilwater modules and groups where they fit, single models otherwise. */
 export function gameCity(src: GameSource, setting: WizardSetting, seed: number): GameCity | null {
-  return src.entries ? new GameCity(src.entries as GameObjectEntry[], { setting, seed, labels: src.labels, labelsVersion: src.version, cityLabels: src.cityLabels }) : null
+  return src.entries ? new GameCity(src.entries as GameObjectEntry[], { setting, seed, textures: src.textures, labels: src.labels, labelsVersion: src.version, cityLabels: src.cityLabels }) : null
 }
 
 /** The two buttons, and what game pieces need and mean. */
