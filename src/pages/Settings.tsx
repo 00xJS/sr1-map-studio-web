@@ -62,7 +62,7 @@ export default function Settings() {
 
         <section className="card" id="maps">
           <h2>New maps start with</h2>
-          <Row label="Players" hint="How big a map made from a description is, when you don't say.">
+          <Row label="Players" hint="What the wizard starts at, and how big a map made from a description is when you don't say.">
             <select value={p.players} onChange={(e) => setPrefs({ players: +e.target.value })}>{PLAYER_COUNTS.map((n) => <option key={n}>{n}</option>)}</select>
           </Row>
           <Row label="Weather">

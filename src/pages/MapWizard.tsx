@@ -15,12 +15,12 @@ import type { Preview } from '../lib/wizardPreview'
 import { PASS, TRIES, isSuperseded, wizardBuild, type Built, type CityInfo, type GameLibrary } from '../lib/wizardClient'
 import { choicesKey, gateScore, newGate, scoreGate, type Gate } from '../lib/wizardGate'
 import { emptyHistory, gateFor, isGame, isKept, keep, letGo, readKept, remember, shownKey, step, writeKept, type History, type Kept, type Shown } from '../lib/wizardHistory'
+import { PLAYER_COUNTS, prefs } from '../lib/prefs'
 import { grade, moreFindings, scoreWords, spawnWords } from '../lib/healthWords'
 import { FooterActions } from './FooterActions'
 import './score.css'
 import './wizard.css'
 
-const PLAYERS = [4, 6, 8, 10, 12]
 const GROUND_COLORS: Record<string, string> = {
   Road: '#26272b', Junction: '#26272b', 'Lane dash': '#c9c6bd', 'Edge line': '#8a887f', 'Centre line': '#b38a10', Crosswalk: '#c9c6bd',
   Sidewalk: '#6d6a64', Kerb: '#86837c', Lot: '#57544f', Lawn: '#3d5a2a', Path: '#7d776d', Pond: '#1f5470',
@@ -123,7 +123,7 @@ function usePreview(built: Showing | null, again: number, onDone: (b: Showing, h
 }
 
 export function MapWizard({ busy, progress = null, done, footer = null, onCreate, onPieces, initial, game = false }: { busy: boolean; progress?: string | null; done?: number; footer?: HTMLElement | null; onCreate: (s: Sample) => void; onPieces?: (game: boolean) => void; initial?: WizardOptions; game?: boolean }) {
-  const [o, setO] = useState<WizardOptions>(() => initial ?? left?.o ?? { setting: 'downtown', layout: 'blocks', players: 10, density: 'normal', seed: newSeed() })
+  const [o, setO] = useState<WizardOptions>(() => initial ?? left?.o ?? { setting: 'downtown', layout: 'blocks', players: prefs().players, density: 'normal', seed: newSeed() })
   const [name, setName] = useState((initial ? initial.name : left?.name) ?? '')
   useEffect(() => { if (!busy) left = { o, name } }, [o, name, busy])
   // Game pieces (chosen at the top of the dialog, BuildWith.tsx): the player's library and their labels for it.
@@ -247,7 +247,7 @@ export function MapWizard({ busy, progress = null, done, footer = null, onCreate
           <div className="col" style={{ gap: 6 }}>
             <span className="section-title">Players</span>
             <div className="row">
-              {PLAYERS.map((n) => <Choice key={n} on={o.players === n} onClick={() => set({ players: n })}>{n}</Choice>)}
+              {PLAYER_COUNTS.map((n) => <Choice key={n} on={o.players === n} onClick={() => set({ players: n })}>{n}</Choice>)}
             </div>
           </div>
           <label className="col grow" style={{ gap: 6, minWidth: 200 }}>

@@ -4,6 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { citySample } from '../src/lib/cityGen'
 import { buildMap, isCancelled } from '../src/lib/buildMap'
+import { newProject } from '../src/lib/project'
+import { resetPrefs, setPrefs } from '../src/lib/prefs'
 import type { Sample } from '../src/lib/sampleKit'
 
 const job = vi.hoisted(() => ({ buildProject: vi.fn() }))
@@ -34,11 +36,23 @@ describe('building a map in a worker', () => {
     expect(w.sent).toEqual([{ sample: city }])
     w.say({ kind: 'progress', text: 'Building ground (20/387)…', done: 0.2 })
     w.say({ kind: 'progress', text: 'Checking the spawns and weapons…', done: 0.7 })
-    w.say({ kind: 'built', project: { id: 'a' } })
-    expect(await p).toEqual({ id: 'a' })
+    const made = newProject('Ironhaven')
+    w.say({ kind: 'built', project: made })
+    expect(await p).toBe(made)
     expect(said).toEqual([['Building ground (20/387)…', 0.2], ['Checking the spawns and weapons…', 0.7]])
     expect(w.stopped).toBe(true)
     expect(job.buildProject).not.toHaveBeenCalled()
+  })
+
+  it('begins as the Settings page says new maps do, wherever it was built (a worker can\'t read those choices)', async () => {
+    setPrefs({ clearWeather: false, playerName: 'Test Player' })
+    try {
+      const p = buildMap({ sample: city })
+      FakeWorker.made[0].say({ kind: 'built', project: newProject('Ironhaven') })
+      expect(await p).toMatchObject({ author: 'Test Player', settings: { always_clear_weather: false } })
+      job.buildProject.mockResolvedValueOnce(newProject('Game map'))
+      expect(await buildMap({ sample: { ...city, parts: [{ game: { id: 'x' } }] } as unknown as Sample })).toMatchObject({ author: 'Test Player', settings: { always_clear_weather: false } })
+    } finally { resetPrefs() }
   })
 
   it('stops at once on Cancel, and nothing of it arrives later', async () => {
@@ -64,10 +78,11 @@ describe('building a map in a worker', () => {
   })
 
   it('builds on the page when the worker can\'t load, and Cancel still ends it at its next step', async () => {
-    job.buildProject.mockResolvedValueOnce({ id: 'here' })
+    const here = newProject('Here')
+    job.buildProject.mockResolvedValueOnce(here)
     const p = buildMap({ sample: city })
     FakeWorker.made[0].onerror!(new Event('error'))
-    expect(await p).toEqual({ id: 'here' })
+    expect(await p).toBe(here)
     // A map with game models: its files are the page's alone.
     const abort = new AbortController()
     job.buildProject.mockImplementationOnce(async (_: unknown, on: (t: string) => void) => { on('one'); abort.abort(); on('two'); return { id: 'never' } })
