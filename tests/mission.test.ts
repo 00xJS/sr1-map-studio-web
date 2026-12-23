@@ -65,7 +65,7 @@ describe('the mod', () => {
     const other = { ...small(), name: 'Another' }
     const twice = applyMod(other, applyMod(m, fakePacks(m.slot)).packs)
     expect(twice.written).toEqual([])
-    expect(twice.log.join()).toMatch(/already uses/)
+    expect(twice.log).toEqual([expect.stringMatching(/already uses/)])
   })
 
   it('two missions in different slots go in together', () => {

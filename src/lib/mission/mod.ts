@@ -132,7 +132,7 @@ for _, pack in ipairs(PACKS) do
     end
   end
 end
-need(placed > 0, "the game files have no " .. SLOT .. " to use")
+need(placed > 0 or #problems > 0, "the game files have no " .. SLOT .. " to use")
 need(city > 0 and starts > 0 and help > 0 and strings > 0, "some of the game's mission files weren't found")
 
 if #problems > 0 then
