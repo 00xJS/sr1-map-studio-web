@@ -4,7 +4,7 @@ import { create } from 'zustand'
 import { useEditor, saveNow } from './store'
 import { confirmDialog } from '../ui'
 import { runExport, downloadBlob, type ExportResult } from '../lib/exporter'
-import { py } from '../lib/py'
+import { BuilderStopped, py } from '../lib/py'
 import { ExportTimer, exportStages, loadStageTimes, saveStageTimes, type ProgressView } from '../lib/exportProgress'
 import { mapsFolder, rememberedMapsFolder, replaceNeedsAsking, writeMap } from '../lib/install'
 import { withAutoMinimap } from '../lib/minimap'
@@ -22,7 +22,10 @@ export function useExport() {
   const [error, setError] = useState('')
   const [mapsDir, setMapsDir] = useState<string | null>(null)
   const [progress, setProgress] = useState<ProgressView | null>(null)
+  /** The map's files are being written to the game: stopping now would leave half a map there. */
+  const [writing, setWriting] = useState(false)
   const timer = useRef<ExportTimer | null>(null)
+  const build = useRef<{ stopped: boolean } | null>(null)
   useEffect(() => { rememberedMapsFolder().then(setMapsDir) }, [])
   // Python's stages arrive as events; a tick keeps the elapsed time and estimate moving.
   useEffect(() => {
@@ -32,11 +35,29 @@ export function useExport() {
     const tick = setInterval(show, 500)
     return () => { off(); clearInterval(tick) }
   }, [busy])
+  // Closing the tab now would lose the build, or leave the game with half a map.
+  useEffect(() => {
+    if (!busy) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [busy])
+
+  /** Stops the build (not while its files are being written to the game). */
+  const cancel = () => {
+    if (!build.current || writing) return
+    build.current.stopped = true
+    py.stop()
+    useEditor.getState().log('Build cancelled.')
+  }
 
   /** Must be called straight from a click: browsers only show folder pickers then. */
   const run = async (target: 'install' | 'download', chooseFolder = false, before?: () => void) => {
     setError(''); setResult(null)
-    const log = useEditor.getState().log
+    const me = build.current = { stopped: false }
+    // Asked between the steps: a cancelled build must not start the builder again with its next one.
+    const go = () => { if (me.stopped) throw new BuilderStopped() }
+    const log = (t: string) => { go(); useEditor.getState().log(t) }
     try {
       // Ask for the folder first, before anything is awaited.
       const maps = target === 'install' ? await mapsFolder(chooseFolder) : null
@@ -46,12 +67,14 @@ export function useExport() {
       setBusy(true)
       before?.()
       await py.init()
+      go()
       t.enter('prepare')
       await saveNow()
       const viewer = getViewer()
       const withMinimap = await withAutoMinimap(useEditor.getState().project!, viewer ? { rect: (pad) => viewer.minimapRect(pad), capture: (o) => viewer.captureTopDown(o) } : undefined, log)
       const project = await withLoadingScreen(withMinimap, viewer ? (w, h) => viewer.capture(w, h) : undefined, log)
-      const out = await runExport(project, log, (stage) => t.enter(stage))
+      go()
+      const out = await runExport(project, log, (stage) => { go(); t.enter(stage) })
       log(`Export complete: ${out.result.files.length} map files.`)
       useLastBuild.setState({ projectId: project.id, summary: out.result.summary })
       if (maps) {
@@ -60,22 +83,28 @@ export function useExport() {
           setResult({ r: out.result, zip: out.zip, folder: out.folder })
           return
         }
+        go()
+        setWriting(true)
         const n = await writeMap(maps, out.entries)
         saveStageTimes(t.finish())
         log(`Installed ${n} files to maps/${out.folder}.`)
         setResult({ r: out.result, zip: out.zip, folder: out.folder, installedTo: `${maps.name}/${out.folder}` })
       } else {
-        downloadBlob(await out.zip(), `${out.folder}.zip`)
+        const zip = await out.zip()
+        go()
+        downloadBlob(zip, `${out.folder}.zip`)
         saveStageTimes(t.finish())
         setResult({ r: out.result, zip: out.zip, folder: out.folder })
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return // folder picker cancelled
-      const msg = err instanceof Error ? err.message : String(err)
+      if (me.stopped) return
+      // The browser's own errors say more by their name than in their text.
+      const msg = err instanceof DOMException ? `${err.name}: ${err.message}` : err instanceof Error ? err.message : String(err)
       setError(msg)
       log('Export failed: ' + msg)
-    } finally { setBusy(false); timer.current = null; setProgress(null) }
+    } finally { setBusy(false); setWriting(false); build.current = null; timer.current = null; setProgress(null) }
   }
 
-  return { busy, result, error, mapsDir, progress, run }
+  return { busy, writing, result, error, mapsDir, progress, run, cancel }
 }

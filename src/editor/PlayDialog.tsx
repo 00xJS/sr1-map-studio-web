@@ -5,7 +5,8 @@ import { useEditor } from './store'
 import { useExport } from './useExport'
 import { ExportProgressBar } from './ExportProgressBar'
 import { Checklist, useApplyFix, useChecklist } from './Checklist'
-import { Modal } from '../ui'
+import { buildErrorDetails, explainBuildError } from './buildErrors'
+import { Modal, toast, toastError } from '../ui'
 import { blockers } from '../lib/checklist'
 import { downloadBlob } from '../lib/exporter'
 import { installSupported } from '../lib/install'
@@ -20,6 +21,29 @@ const DEFAULT_TITLE = 'My Map'
 export function fileNameFor(title: string, max = 11) {
   const stem = title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, max - 4) || 'map'
   return stem + Math.floor(1000 + Math.random() * 9000)
+}
+
+/** Why it didn't build: what to do about it when we know, the message itself, and all of it to copy for whoever helps. */
+function BuildError({ error }: { error: string }) {
+  const known = explainBuildError(error)
+  const copy = async () => {
+    const { project, logs } = useEditor.getState()
+    try {
+      await navigator.clipboard.writeText(buildErrorDetails(project?.name ?? '', error, logs))
+      toast('Copied. Paste it where you ask for help.', 'ok', 3000)
+    } catch { toastError(new Error('The browser wouldn\'t copy it. Select the text and press Ctrl+C.')) }
+  }
+  return (
+    <div className="callout bad" role="alert"><div className="col">
+      <b>It didn't build</b>
+      {known && <span className="small">{known}</span>}
+      <pre className={'small mono build-error' + (known ? ' faint' : '')}>{error}</pre>
+      <div className="row wrap">
+        <button className="sm" onClick={copy} title="This message with the end of the build log">Copy details</button>
+        <span className="small muted">{known ? 'Still stuck? Send us the details in Discord.' : 'Send us the details in Discord and we\'ll look into it.'}</span>
+      </div>
+    </div></div>
+  )
 }
 
 export function PlayDialog({ onClose, onSamples }: { onClose: () => void; onSamples: () => void }) {
@@ -61,6 +85,7 @@ export function PlayDialog({ onClose, onSamples }: { onClose: () => void; onSamp
           <ExportProgressBar progress={exp.progress} />
           <span className="small muted ellipsis">{lastLog || 'Starting the map builder…'}</span>
           <span className="faint small">The first build takes longer: the builder loads and encodes every texture. Later builds reuse what did not change.</span>
+          <div className="row"><span className="spacer" /><button className="sm" disabled={exp.writing} onClick={exp.cancel} title={exp.writing ? "It's being copied into your game: a moment more" : 'Stop building. Your map stays as it is.'}>Cancel</button></div>
         </div>
       ) : (
         <>
@@ -75,7 +100,7 @@ export function PlayDialog({ onClose, onSamples }: { onClose: () => void; onSamp
             <span className="small muted">Name in the game's map list</span>
             <input value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} />
           </label>
-          {exp.error && <div className="callout bad"><div className="col"><b>It didn't build</b><pre className="small mono" style={{ margin: 0 }}>{exp.error}</pre><span className="small muted">Tell us in Discord with a screenshot of this. Show all settings (in the ⋯ menu) shows the build log with the details.</span></div></div>}
+          {exp.error && <BuildError error={exp.error} />}
           {canInstall ? (
             <div className="col">
               <button className="primary big" disabled={blocked.length > 0} onClick={() => exp.run('install', false, applyNames)}>▶ Put it in my game</button>
