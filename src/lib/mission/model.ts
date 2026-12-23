@@ -8,6 +8,7 @@
 // so a mission takes over a leftover pair of files the finished game never loads (SLOTS). No story mission is
 // touched. Everything here is in game coordinates: metres, heading in radians, 0 = +Z.
 import { catalogs } from '../catalogs'
+import { readMarker, type OwnMarker } from './marker'
 
 /**
  * Leftover file pairs a mission can use: cutscenes that were cut from the game, whose script and placed things are
@@ -140,6 +141,8 @@ export interface Mission {
   updated_at: string
   slot: Slot
   look: Look
+  /** A marker in the player's own colour, with their own logo; not given: the gang's. */
+  marker?: OwnMarker
   start: Spot | null
   steps: Step[]
   extras: Extra[]
@@ -328,8 +331,9 @@ export function readMission(raw: unknown): Mission {
     }
   })
   const slot: Slot = SLOTS.includes(m.slot) ? m.slot : base.slot
+  const marker = readMarker(m.marker)
   return {
-    ...base, id: str(m.id, '', 60) || base.id, author: str(m.author, '', 60), updated_at: str(m.updated_at, base.updated_at, 40),
+    ...base, ...(marker ? { marker } : {}), id: str(m.id, '', 60) || base.id, author: str(m.author, '', 60), updated_at: str(m.updated_at, base.updated_at, 40),
     slot, look: LOOKS.find((l) => l.id === m.look)?.id ?? slotLook(slot), start: readSpot(m.start), steps,
     extras: list(m.extras).slice(0, MAX_EXTRAS).flatMap((e): Extra[] => {
       const at = readSpot(e?.spot)

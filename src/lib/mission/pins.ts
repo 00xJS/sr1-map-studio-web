@@ -1,5 +1,6 @@
 // The things a mission places, as pins on the city map: where each is, what it is, and how to change it.
 import { catalogs } from '../catalogs'
+import type { OwnMarker } from './marker'
 import type { Body, RoomAsk } from './room'
 import { BYSTANDERS, FRIENDS, hasCrew, lookOf, OBJECTS, stepLabel, type Extra, type Friend, type Mission, type Spot } from './model'
 
@@ -15,6 +16,8 @@ export interface Pin { target: Target; spot: Spot; label: string; title: string;
   /** What the game shows over it: the marker in the world (an effect) and the icon on the map. */
   marker?: string
   icon?: string
+  /** The same two in the mission's own colour, or with its logo. */
+  own?: OwnMarker
 }
 
 /** The colour of each kind of thing, in both views. */
@@ -32,7 +35,7 @@ const personPin = (f: Friend) => ({ kind: 'friend' as const, turns: true, model:
 
 export function pinsOf(m: Mission): Pin[] {
   const out: Pin[] = []
-  if (m.start) out.push({ target: { at: 'start' }, spot: m.start, label: 'S', title: 'Start', kind: 'start', turns: true, marker: lookOf(m).effect, icon: lookOf(m).icon })
+  if (m.start) out.push({ target: { at: 'start' }, spot: m.start, label: 'S', title: 'Start', kind: 'start', turns: true, marker: lookOf(m).effect, icon: lookOf(m).icon, ...(m.marker ? { own: m.marker } : {}) })
   m.steps.forEach((s, step) => {
     const label = String(step + 1), title = `${step + 1}. ${stepLabel(s.kind)}`
     if (s.kind === 'lose') return

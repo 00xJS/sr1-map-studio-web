@@ -3,7 +3,8 @@
 -- The one mod for everything made with SR1 Map Studio. patch.lua puts the
 -- missions in the missions folder into the game before it starts; this file
 -- gives them their look and is for testing maps:
---   looks.lua     which gang's marker and title each mission has;
+--   looks.lua     which gang's marker and title each mission has, or the
+--                 marker of its own that marker.lua made for it;
 --   surfaces.lua  custom textures get the surface their name asks for
 --                 (footsteps and bullet impacts), not concrete;
 --   reload.lua    reloads the multiplayer map you're playing, on a key or

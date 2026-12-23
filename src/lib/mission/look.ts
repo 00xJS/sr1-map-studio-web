@@ -10,6 +10,7 @@ import { parseCmesh, stripToTriangles, type Cmesh } from '../sr1char/cmesh'
 import { decodePeg, type PegImage } from '../sr1char/peg'
 import { findTexture, indexPeg, type PegIndex } from '../gameObjects/textures'
 import { openVpp, type Vpp } from '../sr1char/vpp'
+import { ICON, iconPixels, LOGO, rgbOf, signPixels, type OwnMarker } from './marker'
 import { defaultVariant, parseCarVariants } from '../vehicles/car'
 
 /** Turning and bobbing: keys over the effect's length, from the game's own file. */
@@ -124,6 +125,42 @@ export const loadMarker = once<Marker>(async (name) => {
   const find = (t: string) => mine[t.toLowerCase()] ?? (always && findTexture(t, [always]))
   return { parts: effectParts(u8).map((p) => ({ mesh: staticMesh(p.mesh, find), motion: p.motion })) }
 })
+
+const SIGN = 'mission_save', SIGN_PICTURE = 'saintsrow_box.tga', SQUARE = 0.46
+/**
+ * A gang's marker in a colour of its own, or the sign with a logo: what game-mod/marker.lua makes of the same files.
+ * Its meshes are nobody else's: let go of them with dropOwn.
+ */
+export async function loadOwnMarker(gang: string, own: OwnMarker): Promise<Marker | null> {
+  const picture = signPixels(own), name = picture ? SIGN : gang
+  const v = await pack(LOWER), u8 = await read(v, name + '.effect_xbox2')
+  if (!u8) return null
+  const peg = await read(v, name + '.peg_xbox2'), mine = peg ? decodePeg(peg) : {}, always = await shared('always_loaded.peg_xbox2')
+  const find = (t: string) => (picture && t.toLowerCase() === SIGN_PICTURE ? { width: LOGO, height: LOGO, rgba: picture } : mine[t.toLowerCase()] ?? (always && findTexture(t, [always])))
+  const rgb = rgbOf(own.color).map((c) => c / 255)
+  return {
+    parts: effectParts(u8).map((p) => {
+      for (const m of p.mesh.materials) {
+        if (m.consts[COLUMN_COLOUR]) m.consts[COLUMN_COLOUR] = [...rgb, 1]
+        const c = m.consts.diffuse_color
+        if (c && !picture && Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) > 0.1) m.consts.diffuse_color = [...rgb, 1]
+      }
+      if (picture && p.mesh.textures.some((t) => t.toLowerCase() === SIGN_PICTURE)) { const at = p.mesh.geometry.pos; for (let i = 0; i < at.length; i += 3) { at[i] = Math.sign(at[i]) * SQUARE; at[i + 1] = Math.sign(at[i + 1]) * SQUARE } }
+      return { mesh: staticMesh(p.mesh, find), motion: p.motion }
+    }),
+  }
+}
+export function dropOwn(o: THREE.Object3D) {
+  o.traverse((x) => { if (x instanceof THREE.Mesh) { x.geometry.dispose(); for (const m of [x.material].flat()) { (m as THREE.MeshBasicMaterial).map?.dispose(); m.dispose() } } })
+}
+/** Its icon on the map. */
+export function ownIcon(own: OwnMarker): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = c.height = ICON
+  const g = c.getContext('2d')
+  if (g) { const d = g.createImageData(ICON, ICON); d.data.set(iconPixels(own)); g.putImageData(d, 0, 0) }
+  return c
+}
 
 /** The model file of an item, from the game's own table (items_3d.xtbl): some have other fields before it. */
 export function itemFile(table: string, item: string): string | null {
