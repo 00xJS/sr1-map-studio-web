@@ -27,6 +27,7 @@ import { NOON, type GameLight } from '../lib/gameLight'
 import { cappedFog, installFogCap } from './fogCap'
 import { syncVehicle } from './vehicleModels'
 import { hiddenSet, layerHidden } from '../lib/layers'
+import { isKey } from '../lib/keys'
 import { Rain } from './rain'
 import { itemFromGame } from '../lib/gameObjects/policy'
 
@@ -370,9 +371,9 @@ export class Viewer {
     })
     el.addEventListener('pointercancel', (e) => { this.fingers.delete(e.pointerId); this.pointerDown = null })
     el.addEventListener('keydown', (e) => {
+      if (isKey(e, 'focus')) { e.preventDefault(); this.focusSelection(); return }
       if (e.ctrlKey || e.metaKey || e.altKey) return
       this.view.keyDown(e)
-      if (e.key.toLowerCase() === 'f') this.focusSelection()
     })
     el.addEventListener('keyup', (e) => this.view.keyUp(e))
     el.addEventListener('blur', () => this.view.clearKeys())

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import type { Viewer } from './Viewer'
 import type { PhysicsStatus } from './physicsPreview'
+import { hints, mainKey } from '../lib/keys'
 
 export function PhysicsHud({ viewer }: { viewer: Viewer | null }) {
   const [s, setS] = useState<PhysicsStatus | null>(null)
@@ -17,7 +18,7 @@ export function PhysicsHud({ viewer }: { viewer: Viewer | null }) {
     <span className="small">
       {s.loading ? 'Loading the physics preview…'
         : s.error ?? <>
-          <b>Physics props ({s.props - s.destroyed} of {s.props}):</b> click shoot · right-click or G blast · F kick · walk into them to shove · T put them back.{' '}
+          <b>Physics props ({s.props - s.destroyed} of {s.props}):</b> {hints(['click', 'shoot'], [['right-click', mainKey('walk-blast')].filter(Boolean).join(' or '), 'blast'], [mainKey('walk-kick'), 'kick'], ['walk', 'into them to shove'], [mainKey('walk-props'), 'put them back'])}.{' '}
           <span style={{ opacity: 0.7 }}>A rough preview: the game uses its own physics.</span>
         </>}
     </span>

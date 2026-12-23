@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { useEditor } from '../src/editor/store'
-import { SHORTCUTS, handleKey, shortcutGroups } from '../src/editor/shortcuts'
+import { RUN_HERE, SHORTCUTS, handleKey, shortcutGroups } from '../src/editor/shortcuts'
+import { KEYS, keyDef } from '../src/lib/keys'
 import { TOOL_ENTRIES } from '../src/editor/Tools'
 import { nudgeDirection } from '../src/editor/act/nudge'
 import { newLight, newMarker, newProject, type SceneItem } from '../src/lib/project'
@@ -22,19 +23,20 @@ function openItems(...uids: string[]) {
 afterEach(() => st().close())
 
 describe('editor shortcuts', () => {
-  it('lists every tool key on the sheet', () => {
-    const sheet = shortcutGroups().flatMap(([, rows]) => rows.map((r) => r.keys))
-    for (const t of TOOL_ENTRIES) expect(sheet).toContain(t.key)
-    expect(sheet).toEqual(expect.arrayContaining(['T', 'R', '1', 'R / Shift+R', 'Enter', 'Backspace']))
+  it('lists every action on the sheet once, and runs each of the editor\'s own', () => {
+    const sheet = shortcutGroups().flatMap(([, rows]) => rows)
+    expect(sheet.map((r) => r.keys)).toEqual(expect.arrayContaining(['V / 1', '2', 'T', 'R', 'R / Shift+R', 'Enter', 'Backspace', 'W A S D', 'Arrow keys', 'Alt+1 … 9 / Shift+1 … 9', 'Ctrl+Shift+Z / Ctrl+Y']))
+    // Up and down are in the words of the arrows' row.
+    const listed = [...sheet.flatMap((r) => r.ids), 'nudge-up', 'nudge-down'].sort()
+    expect(listed).toEqual(KEYS.map((d) => d.id).sort())
+    const elsewhere = new Set(SHORTCUTS.filter((s) => s.where).flatMap((s) => s.ids))
+    expect([...RUN_HERE].sort()).toEqual(KEYS.map((d) => d.id).filter((id) => !elsewhere.has(id)).sort())
+    for (const t of TOOL_ENTRIES) expect(keyDef('tool-' + t.id).what).toBe(t.label)
   })
 
-  it('lists the keys the walk-through and physics preview really use', () => {
-    const walk = readFileSync('src/editor/walk.ts', 'utf8')
-    const physics = readFileSync('src/editor/physicsPreview.ts', 'utf8')
-    for (const k of ["k === 'v'", "k === 'r'", "'c'", "' '"]) expect(walk).toContain(k)
-    for (const k of ["k === 'g'", "k === 'f'", "k === 't'"]) expect(physics).toContain(k)
-    const walking = SHORTCUTS.filter((s) => s.group === 'Walking').map((s) => s.keys)
-    expect(walking).toEqual(expect.arrayContaining(['V', 'R', 'C', 'Space', 'G', 'F', 'T']))
+  it('lists only actions the camera, the walk, the physics preview and the road tool really use', () => {
+    const src = ['viewer/camera.ts', 'Viewer.ts', 'walk.ts', 'physicsPreview.ts', 'groundTools.ts'].map((f) => readFileSync('src/editor/' + f, 'utf8')).join()
+    for (const s of SHORTCUTS) if (s.where) for (const id of s.ids) expect(src).toContain(`'${id}'`)
   })
 
   it('picks tools, but not while typing in a field', () => {

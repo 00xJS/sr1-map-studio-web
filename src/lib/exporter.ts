@@ -97,7 +97,7 @@ export async function runExport(project: Project, onLog: (t: string) => void, on
   }
   // Every weapon pickup comes back after its own time (the marker's, or the game's default for the weapon).
   for (const [k, v] of Object.entries(entries)) if (/\.cts$/i.test(k)) entries[k] = strToU8(withPickupRespawns(strFromU8(v), project.markers))
-  Object.assign(entries, packageMetadata(folder, result.map_name, s.display_name || result.map_name, s, project.markers, project.description))
+  Object.assign(entries, packageMetadata(folder, result.map_name, s.display_name || result.map_name, s, project.markers, project.description, project.author))
   entries[`${folder}/MAP_STUDIO_EXPORT.txt`] = strToU8(exportNotes(project, result))
   return { result, zip: lazyZip(entries), folder, entries }
 }
@@ -139,15 +139,15 @@ export const STRING_LANGUAGES = ['US', 'DE', 'ES', 'FR', 'IT', 'JP'] as const
 /** One line of a strings file: no line breaks, and "=" would end the key. */
 const stringValue = (s: string, max = 400) => s.replace(/[\r\n=]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 
-/** The help text shown for the map in the game's menus: the project description, or a plain default. */
-export const helpText = (display: string, description: string | undefined) =>
-  stringValue(description || '') || stringValue(`${display}: a custom map made with SR1 Map Studio.`)
+/** The help text shown for the map in the game's menus: the project description, or a plain default that says who made it. */
+export const helpText = (display: string, description: string | undefined, author?: string) =>
+  stringValue(description || '') || stringValue(`${display}: a custom map ${author?.trim() ? `by ${author.trim()}, ` : ''}made with SR1 Map Studio.`)
 
 /**
  * Same layout and formatting as the community maps installed in SaintsReborn/dist/maps:
  * bundle_info, the level list, the help page for the map and its strings in every game language.
  */
-export function packageMetadata(folder: string, map: string, display: string, settings: Pick<ProjectSettings, 'modes' | 'always_clear_weather' | 'ptp_keep_weapons'>, markers: Marker[], description = ''): Record<string, Uint8Array> {
+export function packageMetadata(folder: string, map: string, display: string, settings: Pick<ProjectSettings, 'modes' | 'always_clear_weather' | 'ptp_keep_weapons'>, markers: Marker[], description = '', author = ''): Record<string, Uint8Array> {
   const bundle = ['<root>', '<Table>', '\t<BundleInfo>', '\t\t<BundleInfoFlags>', '\t\t\t<Flag>BUNDLE_TYPE_LEVEL</Flag>', '\t\t\t</BundleInfoFlags>', '\t\t</BundleInfo>', '\t</Table>', '</root>', ''].join(CRLF)
   const flags = settings.always_clear_weather
     ? ['\t\t<Flags>', '\t\t\t<Flag>AlwaysClearWeather</Flag>', '\t\t\t</Flags>']
@@ -178,7 +178,7 @@ export function packageMetadata(folder: string, map: string, display: string, se
     `\t\t<DisplayName>MULTI_LEVEL_${map}</DisplayName>`, `\t\t<DisplayText>${helpKey}</DisplayText>`,
     '\t\t<_Editor>', '\t\t\t<Category>Entries</Category>', '\t\t\t</_Editor>', '\t\t<DisplayMask>Multi</DisplayMask>',
     '\t\t</HelpPage>', '\t</Table>', '</root>', ''].join(CRLF)
-  const lines = [`MULTI_LEVEL_${map}=${stringValue(display, 60)}`, `${helpKey}=${helpText(display, description)}`]
+  const lines = [`MULTI_LEVEL_${map}=${stringValue(display, 60)}`, `${helpKey}=${helpText(display, description, author)}`]
   // BINTEXT, a blank line, the entries, then the entry count right-aligned.
   const strings = ['BINTEXT', '', ...lines, String(lines.length).padStart(14), ''].join(CRLF)
   const out: Record<string, Uint8Array> = {
@@ -204,6 +204,7 @@ export function exportNotes(p: Project, r: ExportResult) {
     `Exported by SR1 Map Studio (web) on ${new Date().toISOString()}`,
     // (On one line: the mod reads the lines below by how they begin.)
     `Project: ${p.name.replace(/[\r\n]+/g, ' ')}`,
+    ...(p.author?.trim() ? [`Made by: ${p.author.replace(/[\r\n]+/g, ' ').trim()}`] : []),
     // For the SR1 Map Studio mod's playtest log and for installing over this project's own map without asking.
     ...(r.origin ? exportFactLines({ projectId: p.id, origin: r.origin, worldScale: p.settings.world_scale || 0.5, mirrorX: p.settings.mirror_x, floorY: r.floor_y ?? 0 }) : [`Project id: ${p.id}`]),
     // For the mod too: what players spawn with (game-mod/loadout.lua).

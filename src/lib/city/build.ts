@@ -2,7 +2,7 @@
 // files (each placed at its own base, so it can be picked, moved, turned, copied or deleted on its own; its
 // look-only parts, decals and grass, keep collision off as in the game), boundary walls and a safety floor so
 // nobody walks or falls off the cut edge, and spawns and weapons spread over the open street level.
-import { newMarker, newProject, type Marker, type Project, type Vec3 } from '../project'
+import { newMarker, startProject, type Marker, type Project, type Vec3 } from '../project'
 import { box, LOGO_WALL, logoTile, PB, type Part } from '../sampleKit'
 import { materialize, skyFile } from '../samples'
 import { catalogs } from '../catalogs'
@@ -139,7 +139,7 @@ export async function cityProject(r: Rect, map: CityMap, onProgress: (t: string)
   const cut = await workerCityCut(r, stems, 512)
   if (!cut.solid.mesh.triangles.length && !cut.look.mesh.triangles.length) throw new Error('There is nothing of the city in that area.')
   const name = areaName(r)
-  const p = newProject(name)
+  const p = startProject(name)
   const ws = p.settings.world_scale
   const pieces = splitPieces(cut)
   // Each picture once, shared by every object that uses it.

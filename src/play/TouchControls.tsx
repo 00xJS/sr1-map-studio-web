@@ -12,12 +12,6 @@ const capture = (e: ReactPointerEvent<Element>) => { try { e.currentTarget.setPo
 
 const STICK = 56 // px from the centre to the edge of the stick's travel
 
-/** Presses a key the walker listens for (V: third person, R: back to the spawn). */
-const tap = (key: string) => {
-  window.dispatchEvent(new KeyboardEvent('keydown', { key }))
-  window.dispatchEvent(new KeyboardEvent('keyup', { key }))
-}
-
 export function TouchControls({ walker, onMenu }: { walker: () => Walker | null; onMenu: () => void }) {
   const [stick, setStick] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null)
   const [crouch, setCrouch] = useState(false)
@@ -25,7 +19,7 @@ export function TouchControls({ walker, onMenu }: { walker: () => Walker | null;
   const origin = useRef({ x: 0, y: 0 })
   const look = useRef<{ id: number; x: number; y: number } | null>(null)
 
-  useEffect(() => () => { const w = walker(); if (w) { w.stick.x = w.stick.y = 0; w.press('c', false); w.press(' ', false); w.press('shift', false) } }, [walker])
+  useEffect(() => () => { const w = walker(); if (w) { w.stick.x = w.stick.y = 0; w.press('walk-crouch', false); w.press('walk-jump', false); w.press('walk-sprint', false) } }, [walker])
 
   const moveDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (stickId.current !== null) return
@@ -65,7 +59,7 @@ export function TouchControls({ walker, onMenu }: { walker: () => Walker | null;
   }
   const lookUp = (e: ReactPointerEvent<HTMLDivElement>) => { if (look.current?.id === e.pointerId) look.current = null }
 
-  const hold = (key: string) => ({
+  const hold = (key: 'walk-jump' | 'walk-sprint') => ({
     onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => { e.preventDefault(); capture(e); walker()?.press(key, true) },
     onPointerUp: () => walker()?.press(key, false),
     onPointerCancel: () => walker()?.press(key, false),
@@ -83,11 +77,11 @@ export function TouchControls({ walker, onMenu }: { walker: () => Walker | null;
       </div>
       <div className="play-touch-buttons">
         <button className="play-round" aria-label="Menu" onClick={onMenu}>☰</button>
-        <button className="play-round" aria-label="Third person view" onClick={() => tap('v')}>👁</button>
+        <button className="play-round" aria-label="Third person view" onClick={() => walker()?.flipView()}>👁</button>
         <button className={'play-round' + (crouch ? ' on' : '')} aria-label="Crouch" aria-pressed={crouch}
-          onClick={() => { const next = !crouch; setCrouch(next); walker()?.press('c', next) }}>⤓</button>
-        <button className="play-round" aria-label="Sprint (hold)" {...hold('shift')}>»</button>
-        <button className="play-round big" aria-label="Jump" {...hold(' ')}>⤒</button>
+          onClick={() => { const next = !crouch; setCrouch(next); walker()?.press('walk-crouch', next) }}>⤓</button>
+        <button className="play-round" aria-label="Sprint (hold)" {...hold('walk-sprint')}>»</button>
+        <button className="play-round big" aria-label="Jump" {...hold('walk-jump')}>⤒</button>
       </div>
     </div>
   )

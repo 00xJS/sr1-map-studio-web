@@ -15,6 +15,7 @@ import { grid, heightAt, sculpt, terrainModel, type Brush } from '../lib/terrain
 import { addRoad, commitTerrain, isRoad, roadLines, setRoadLines } from './groundActions'
 import { toast, toastError } from '../ui'
 import { ROAD_DEFAULTS, type Polyline, type Pt } from '../lib/roads'
+import { isKey } from '../lib/keys'
 import type { Shape } from '../lib/shapes'
 
 export interface GroundToolState {
@@ -323,8 +324,8 @@ export function attachGroundTools(viewer: Viewer): () => void {
     if (tool() !== 'road' || !draft || useEditor.getState().walking || useEditor.getState().locked) return
     const t = e.target as HTMLElement
     if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
-    if (e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); finish() }
-    else if (e.key === 'Backspace') { e.preventDefault(); e.stopImmediatePropagation(); undo() }
+    if (isKey(e, 'road-finish')) { e.preventDefault(); e.stopImmediatePropagation(); finish() }
+    else if (isKey(e, 'road-undo')) { e.preventDefault(); e.stopImmediatePropagation(); undo() }
   }
   const leave = () => { if (!stroke) { ring.visible = false; viewer.requestRender() } }
 

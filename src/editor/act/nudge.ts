@@ -1,7 +1,8 @@
-// The arrow keys: what's selected moves one snap step at a time, away from the camera, toward it, or to the sides
+// The arrow keys: what's selected moves one snap step at a time (or the distance picked on the Settings page), away from the camera, toward it, or to the sides
 // (Page Up and Page Down: up and down).
 import { currentProject, selectedItems, thingKey, useEditor } from '../store'
 import type { Vec3 } from '../../lib/project'
+import { prefs } from '../../lib/prefs'
 import { update } from './core'
 
 export const NUDGE_KEYS = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'pageup', 'pagedown']
@@ -25,7 +26,8 @@ export function nudge(dir: Vec3, held: boolean) {
   if (!held) press++
   const { marker_game_coords, world_scale } = currentProject()!.settings
   // Markers kept in game coordinates are in metres, everything else in editor units.
-  const by = selection.kind === 'marker' && marker_game_coords ? step * world_scale : step
+  const metres = selection.kind === 'marker' && marker_game_coords, chosen = prefs().nudge
+  const by = chosen ? (metres ? chosen : chosen / (world_scale || 0.5)) : metres ? step * world_scale : step
   const move = (p: Vec3): Vec3 => [0, 1, 2].map((k) => +(p[k] + dir[k] * by).toFixed(4)) as Vec3
   const key = `nudge-${press}-${selection.kind === 'item' ? 'items' : thingKey(selection.kind, selection.index)}`
   update('Nudge', (d) => {

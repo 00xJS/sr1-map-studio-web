@@ -7,12 +7,12 @@
 .play-card h2 { margin: 0; }
 .play-run { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; width: 100%; }
 .play-run .small { opacity: 0.8; font-weight: normal; }
-.play-big-time { font-size: 44px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+.play-big-time { font-size: calc(44px * var(--text-scale)); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
 .play-screen .ok, .play-card .ok { color: var(--ok); }
 .play-card .bad { color: var(--bad); }
 
 .play-hud { position: absolute; left: 12px; top: 12px; z-index: 6; background: rgba(12, 11, 15, 0.78); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; display: flex; flex-direction: column; gap: 3px; max-width: min(320px, calc(100% - 170px)); pointer-events: none; }
-.play-time { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.play-time { font-size: calc(26px * var(--text-scale)); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .play-inv { display: flex; flex-wrap: wrap; gap: 4px; }
 .play-minimap-wrap { position: absolute; right: 12px; top: 12px; z-index: 6; pointer-events: none; }
 .play-minimap { display: block; border-radius: 50%; border: 2px solid var(--line-strong); box-shadow: var(--shadow); }
@@ -30,24 +30,24 @@
 .play-touch-move, .play-touch-look { position: absolute; top: 30%; bottom: 0; touch-action: none; }
 .play-touch-move { left: 0; width: 45%; }
 .play-touch-look { right: 0; width: 55%; top: 0; }
-.play-touch-hint { position: absolute; bottom: 22px; left: 24px; font-size: 12px; color: rgba(255, 255, 255, 0.45); pointer-events: none; }
+.play-touch-hint { position: absolute; bottom: 22px; left: 24px; font-size: calc(12px * var(--text-scale)); color: rgba(255, 255, 255, 0.45); pointer-events: none; }
 .play-touch-look .play-touch-hint { left: auto; right: 24px; bottom: 200px; }
 .play-stick { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(12, 11, 15, 0.25); pointer-events: none; }
 .play-stick > div { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255, 66, 191, 0.65); }
 .play-touch-buttons { position: absolute; right: 14px; bottom: 18px; display: grid; grid-template-columns: repeat(2, auto); gap: 10px; align-items: end; justify-items: center; }
-.play-round { width: 54px; height: 54px; border-radius: 50%; padding: 0; justify-content: center; font-size: 20px; background: rgba(20, 16, 23, 0.78); touch-action: none; }
-.play-round.big { width: 72px; height: 72px; font-size: 26px; }
+.play-round { width: 54px; height: 54px; border-radius: 50%; padding: 0; justify-content: center; font-size: calc(20px * var(--text-scale)); background: rgba(20, 16, 23, 0.78); touch-action: none; }
+.play-round.big { width: 72px; height: 72px; font-size: calc(26px * var(--text-scale)); }
 .play-round.on { background: var(--accent-soft); border-color: var(--accent); }
 
 @media (max-width: 600px) {
   .play-hud { left: 8px; top: 8px; padding: 6px 10px; max-width: calc(100% - 140px); }
-  .play-time { font-size: 20px; }
+  .play-time { font-size: calc(20px * var(--text-scale)); }
   .play-minimap-wrap { right: 8px; top: 8px; }
 }
 
 /* Share dialog */
 .share-link { display: flex; gap: 6px; }
-.share-link input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; }
+.share-link input { flex: 1; min-width: 0; font-family: var(--mono); font-size: calc(12px * var(--text-scale)); }
 .share-issues { margin: 0; padding-left: 18px; max-height: 160px; overflow: auto; }
 .share-preview { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 10px; align-items: start; }
 .share-preview > img, .share-preview > div:first-child { width: 160px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); display: grid; place-items: center; }

@@ -29,7 +29,7 @@ const Missions = lazy(() => import('./pages/Missions'))
 const MissionEditor = lazy(() => import('./pages/MissionEditor'))
 const OpenMapHost = lazy(() => import('./pages/OpenMapDialog'))
 const Proven = lazy(() => import('./pages/Proven'))
-const Settings = PORTABLE ? lazy(() => import('./pages/Settings')) : null
+const Settings = lazy(() => import('./pages/Settings'))
 // Development only: checking the game library's names and roles against pictures.
 const GameLabels = import.meta.env.DEV ? lazy(() => import('./pages/GameLabels')) : null
 
@@ -54,7 +54,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {hubEnabled ? <NavLink to="/showcase">Showcase</NavLink> : accountsEnabled && <NavLink to="/gallery" title="Maps to play in the browser, built from the site's own pieces">Gallery</NavLink>}
           <NavLink to="/connect" title="Connect your game: the data pack, your game folder and library, the maps folder and an AI key">Connect</NavLink>
           <NavLink to="/about">About</NavLink>
-          {PORTABLE && <NavLink to="/settings" title="Updates, and building maps with an AI app">Settings</NavLink>}
+          <NavLink to="/settings" title={'How Map Studio looks, your own keys and what new maps start with' + (PORTABLE ? ', updates, and building maps with an AI app' : '')}>Settings</NavLink>
           {admin && <NavLink to="/admin/labels" title="Your labelling desk (only you see this)">Labels</NavLink>}
         </nav>
         <OpenOrImport />
@@ -103,7 +103,7 @@ export default function App() {
           <Route path="/game-pieces" element={<Shell><ErrorBoundary label="The game pieces page hit an error"><Suspense fallback={null}><GamePiecesCheck /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/admin/labels" element={<Shell><ErrorBoundary label="The labelling desk hit an error"><Suspense fallback={null}><AdminLabels /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/connect" element={<Shell><Connect /></Shell>} />
-          {Settings && <Route path="/settings" element={<Shell><ErrorBoundary label="The settings page hit an error"><Suspense fallback={null}><Settings /></Suspense></ErrorBoundary></Shell>} />}
+          <Route path="/settings" element={<Shell><ErrorBoundary label="The settings page hit an error"><Suspense fallback={null}><Settings /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/setup" element={<Navigate to="/connect" replace />} />
           <Route path="/about" element={<Shell><About /></Shell>} />
           <Route path="/proven" element={<Shell><ErrorBoundary label="The tried-in-game page hit an error"><Suspense fallback={null}><Proven /></Suspense></ErrorBoundary></Shell>} />

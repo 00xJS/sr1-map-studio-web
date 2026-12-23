@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Viewer } from '../editor/Viewer'
 import { buildSample } from '../lib/samples'
+import { lessMotion } from '../lib/prefs'
 
 const NOOP = { onPick() {}, onSurface() {}, onTransform() {}, onErase() {} }
 
@@ -11,7 +12,7 @@ export default function HeroReel({ sampleId, onReady }: { sampleId: string; onRe
   const host = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (lessMotion()) return
     let live = true
     let viewer: Viewer | null = null
     let io: IntersectionObserver | null = null

@@ -5,6 +5,7 @@
 //   /studio/<folder>/...     the user's local data pack (never uploaded)
 import { fromLegacy, pictureSlot } from './recipes'
 import { retailMarkerDefaults } from './retailModes'
+import { prefs } from './prefs'
 
 export type Vec3 = [number, number, number]
 
@@ -222,6 +223,8 @@ export interface Project {
   lights: Light[]
   files: Record<string, FileRef>
   remix_of?: RemixInfo
+  /** Who made it, as they want to be named (the Settings page's name when it was started); not in play links. */
+  author?: string
   /** The layers' order and which are hidden (layers.ts); editor-only. */
   layers?: import('./layers').LayerState[]
   /** false: hidden layers are left out of the export. Unset: everything is exported. */
@@ -260,13 +263,24 @@ export const defaultSettings = (): ProjectSettings => ({
   always_clear_weather: true,
 })
 
-export function newProject(name = 'Untitled map'): Project {
+/** An empty project. Without a name it's a blank map the player starts (the home page's), so it begins as startProject's do. */
+export function newProject(name?: string): Project {
+  if (name === undefined) return startProject()
   const now = new Date().toISOString()
   return {
     format: 'sr1-map-studio-web', version: 1, id: uid(), name, description: '',
     created_at: now, updated_at: now, settings: defaultSettings(),
     scene_items: [], asset_library: [], markers: [], lights: [], files: {},
   }
+}
+
+/** A new map the player starts here (not one opened or imported), as their Settings page says new maps begin: its
+ *  weather, and who made it. How many players and what to build with are asked before there is a map (prefs.ts). */
+export function startProject(name = 'Untitled map'): Project {
+  const p = newProject(name), { clearWeather, playerName } = prefs()
+  p.settings.always_clear_weather = clearWeather
+  if (playerName.trim()) p.author = playerName.trim()
+  return p
 }
 
 export function newMarker(type: string, position: Vec3 = [0, 0, 0]): Marker {

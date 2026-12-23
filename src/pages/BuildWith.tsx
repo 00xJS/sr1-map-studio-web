@@ -3,7 +3,6 @@
 // samples), which each build with game pieces when it is on (gameSample.ts, wizardModules.ts); a whole generated city
 // stays the site's (the real one is on the Stilwater page).
 import { useEffect, useState } from 'react'
-import { create } from 'zustand'
 import { Link } from 'react-router-dom'
 import { Choice, toastError } from '../ui'
 import { NoFolders, canReadGame } from './NeedsSetup'
@@ -15,20 +14,17 @@ import type { WizardSetting } from '../lib/mapWizard'
 import type { Sample } from '../lib/sampleKit'
 import { COMPACT_TARGETS, SAMPLES } from '../lib/samples'
 import { gameSampleFor, settingFor } from '../lib/gameObjects/gameSample'
+import { prefs, setPrefs, usePrefs } from '../lib/prefs'
 
-const KEY = 'sr1-build-with'
-
-/** The choice the player made in this browser, if they made one: one for the dialog, the catalog and the home page. */
-const read = (): 'game' | 'site' | null => { try { const v = localStorage.getItem(KEY); return v === 'game' || v === 'site' ? v : null } catch { return null } }
-const useChoice = create<{ choice: 'game' | 'site' | null }>(() => ({ choice: read() }))
 /** Game pieces unless the player chose otherwise, once their game library is read and ready. */
 const gameByDefault = (s: GameObjectsState) => s.status === 'ready' && !!s.entries?.length
 
-/** The choice, remembered in this browser; until the player makes one, Game pieces whenever their library is ready. */
+/** The choice, one for the dialog, the catalog, the home page and Settings (lib/prefs.ts); until the player makes one,
+ *  Game pieces whenever their library is ready. */
 export function useBuildWith(): [boolean, (on: boolean) => void] {
   const ready = useGameObjects(gameByDefault)
-  const choice = useChoice((s) => s.choice)
-  return [choice ? choice === 'game' : ready, (v) => { useChoice.setState({ choice: v ? 'game' : 'site' }); try { localStorage.setItem(KEY, v ? 'game' : 'site') } catch { /* private window: just this time */ } }]
+  const choice = usePrefs((s) => s.buildWith)
+  return [choice === 'auto' ? ready : choice === 'game', (v) => setPrefs({ buildWith: v ? 'game' : 'site' })]
 }
 
 /** What building with game pieces needs: the player's library and their labels for it (read in this browser). */
@@ -43,7 +39,7 @@ export function useGameSource() {
 export type GameSource = ReturnType<typeof useGameSource>
 
 /** Whether maps build with game pieces (outside the dialog: the home page's and the catalogue's samples). */
-export const buildsWithGame = () => { const v = useChoice.getState().choice; return v ? v === 'game' : gameByDefault(useGameObjects.getState()) }
+export const buildsWithGame = () => { const v = prefs().buildWith; return v === 'auto' ? gameByDefault(useGameObjects.getState()) : v === 'game' }
 
 /** The game source as it is now, outside React (its library and labels read from this browser first). */
 export async function gameSourceNow(): Promise<GameSource> {

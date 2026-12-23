@@ -9,6 +9,7 @@ import { overDummyCap } from '../lib/dummies/standIn'
 import { showsGameData } from '../lib/gameObjects/policy'
 import { saveVersion } from '../lib/versions'
 import { toast } from '../ui'
+import { prefs } from '../lib/prefs'
 
 export type Selection = { kind: 'item' | 'marker' | 'light'; index: number } | null
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
@@ -251,7 +252,7 @@ function leaveMap() {
 interface Disk { at?: string; project: Project }
 let disk: Disk | null = null
 
-/** Snap, its step and the paint picked last, remembered in this browser. */
+/** Snap, its step and the paint picked last, remembered in this browser (the Settings page can start every map with snap on or off). */
 const KIT = 'sr1ms.tools'
 function readKit(): Partial<Pick<EditorState, 'snap' | 'step' | 'swatch'>> {
   try {
@@ -407,8 +408,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     disk = { at: savedAt, project }
     listen()
     // Paint taken from another map: this one doesn't have that picture.
-    const { swatch } = get(), src = swatch?.source
-    set({ project, mirror: false, selection: null, multi: [], lastItem: -1, past: [], future: [], saveState: 'saved', saveProblem: null, placeMode: null, tool: 'select', logs: [], locked: null, ...(src?.kind === 'file' && !project.files[src.vpath] ? { swatch: null } : {}) })
+    const { swatch } = get(), src = swatch?.source, { snap } = prefs()
+    set({ project, ...(snap === 'last' ? {} : { snap: snap === 'on' }), mirror: false, selection: null, multi: [], lastItem: -1, past: [], future: [], saveState: 'saved', saveProblem: null, placeMode: null, tool: 'select', logs: [], locked: null, ...(src?.kind === 'file' && !project.files[src.vpath] ? { swatch: null } : {}) })
     t?.stop()
   },
   close() {

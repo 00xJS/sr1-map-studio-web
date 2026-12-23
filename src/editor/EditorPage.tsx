@@ -24,6 +24,8 @@ import { GameTab } from './tabs/GameTab'
 import { ShipTab } from './tabs/ShipTab'
 import { autoVersion } from '../lib/versions'
 import { handleKey } from './shortcuts'
+import { FLY, keyRow, mainKey, useKeys, withKey } from '../lib/keys'
+import { usePrefs } from '../lib/prefs'
 import * as act from './actions'
 import { db } from '../lib/db'
 import { normalizeProject, type Project } from '../lib/project'
@@ -166,6 +168,8 @@ function Editor() {
   const [touring, setTouring] = useState(false)
   const [sheet, setSheet] = useState<'none' | 'tools' | 'side'>('none')
   const root = useRef<HTMLDivElement>(null)
+  // Keys changed in another tab: the tooltips and hints below are drawn again with them.
+  useKeys()
   usePendingEdits(() => setChatting(true))
   const overlays = useOverlays()
   const hasItems = project.scene_items.length > 0
@@ -342,17 +346,20 @@ function Menu({ label, items, title, right, plain, name }: { label: ReactNode; i
   )
 }
 
-/** The window is too narrow for every word in the bar (half a screen, a small tablet): the same controls, shorter. */
+/** The window is too narrow for every word in the bar (half a screen, a small tablet, or larger text): the same controls, shorter. */
 function useTight(): boolean {
-  const query = () => (typeof matchMedia === 'function' ? matchMedia('(max-width: 1150px)') : null)
+  const size = usePrefs((s) => s.textSize)
+  const query = () => (typeof matchMedia === 'function' ? matchMedia(`(max-width: ${{ small: 1150, normal: 1150, large: 1320, largest: 1480 }[size]}px)`) : null)
   const [tight, setTight] = useState(() => !!query()?.matches)
   useEffect(() => {
     const q = query()
     if (!q) return
     const on = () => setTight(q.matches)
+    on()
     q.addEventListener('change', on)
     return () => q.removeEventListener('change', on)
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size])
   return tight
 }
 
@@ -384,7 +391,7 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
   const st = useEditor.getState
   const history: MenuItem[] = [
     { label: 'Undo history', on: historyOpen, run: () => toggleOverlay('history'), title: 'Every step since you opened the map; click one to go back to it' },
-    { label: 'Saved versions… (Ctrl+Shift+S)', run: () => toggleOverlay('versions', true), title: 'Keep a copy of the map and restore it later' },
+    { label: withKey('Saved versions…', 'versions'), run: () => toggleOverlay('versions', true), title: 'Keep a copy of the map and restore it later' },
   ]
   const view: MenuItem[] = [
     { label: 'Wireframe', on: wireframe, run: () => st().set({ wireframe: !wireframe }), title: 'Show the triangles' },
@@ -393,9 +400,9 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
     { label: "Show every light's reach", on: lightReach, run: () => st().set({ lightReach: !lightReach }), title: 'A circle round each light, as far as it shines. Off: only for the light you pick or point at.' },
     { label: 'Show both sides of walls', on: doubleSided, run: () => update('Show both sides', (d) => { d.settings.double_sided = !doubleSided }), title: 'In the game, surfaces normally show from the front only. On also shows their backs.' },
     null,
-    { label: 'Plan view (O)', on: plan, run: () => st().set({ plan: !plan }), title: 'The map from straight above, flat: drag to slide, scroll to zoom' },
-    { label: 'Free camera (like the desktop app)', on: freeCam, run: () => st().set({ freeCam: !freeCam }), title: 'Hold the right mouse button to look around, WASD to fly, Q/E down and up, Shift faster, mouse wheel sets the speed' },
-    { label: 'Zoom to selection (F)', run: () => getViewer()?.focusSelection() },
+    { label: withKey('Plan view', 'plan'), on: plan, run: () => st().set({ plan: !plan }), title: 'The map from straight above, flat: drag to slide, scroll to zoom' },
+    { label: 'Free camera (like the desktop app)', on: freeCam, run: () => st().set({ freeCam: !freeCam }), title: `Hold the right mouse button to look around, ${keyRow(FLY)} to fly, ${keyRow(['fly-down', 'fly-up'], '/')} down and up, ${mainKey('fly-fast')} faster, mouse wheel sets the speed` },
+    { label: withKey('Zoom to selection', 'focus'), run: () => getViewer()?.focusSelection() },
     { label: 'See the whole map', run: () => getViewer()?.frameAll() },
     { label: 'Show guide grid', on: getViewer()?.gridShown ?? true, run: () => { const v = getViewer(); v?.showGrid(!v.gridShown) }, title: 'The guide lines under the map: only a guide, not part of the map' },
   ]
@@ -421,14 +428,15 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
     ...(actions.publish ? [{ label: 'Publish to the Showcase…', run: actions.publish }] : []),
     null,
     { label: 'Open map…', run: () => openMap.current?.click(), title: 'Open another finished map folder (from SaintsReborn/dist/maps) to edit it or add the game\'s sky; this map stays as it is. You can also drop a map folder or zip on the 3D view.' },
-    { label: 'Find anything… (Ctrl+K)', run: () => toggleOverlay('palette', true), title: 'Search tools, prefabs, settings and actions' },
+    { label: withKey('Find anything…', 'palette'), run: () => toggleOverlay('palette', true), title: 'Search tools, prefabs, settings and actions' },
     null,
     ...(compact ? [
-      { label: 'Snap (G)', on: snap, run: () => st().set({ snap: !snap }) },
+      { label: withKey('Snap', 'snap'), on: snap, run: () => st().set({ snap: !snap }) },
     ] : []),
     ...(compact || tight ? [...history, null] : []),
     { label: 'Take the tour', run: actions.tour },
-    { label: 'Keyboard, mouse and touch (?)', run: () => toggleOverlay('keys', true) },
+    { label: withKey('Keyboard, mouse and touch', 'keys'), run: () => toggleOverlay('keys', true) },
+    { label: 'Settings and keys…', run: () => leaveFor('/settings'), title: 'Text size, your own keys, camera speed and what new maps start with' },
     null,
     { label: 'Show all settings', on: allSettings, run: () => st().set({ allSettings: !allSettings }), title: 'Opens every "More settings" in the side panel and shows the build log' },
   ]
@@ -436,7 +444,11 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
   const leave = (e: ReactMouseEvent) => {
     if (useEditor.getState().saveProblem !== 'failed') return
     e.preventDefault()
-    void confirmDialog('Leave without saving?', "Your last changes to this map couldn't be saved. Download a backup first (the note under the top bar), or they may be lost.", { confirm: 'Leave anyway', danger: true }).then((yes) => { if (yes) navigate('/') })
+    leaveFor('/')
+  }
+  const leaveFor = (to: string) => {
+    if (useEditor.getState().saveProblem !== 'failed') { navigate(to); return }
+    void confirmDialog('Leave without saving?', "Your last changes to this map couldn't be saved. Download a backup first (the note under the top bar), or they may be lost.", { confirm: 'Leave anyway', danger: true }).then((yes) => { if (yes) navigate(to) })
   }
   return (
     <div className="editor-bar">
@@ -446,14 +458,14 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
         {!compact && <span className={'save-state' + (notSaving ? ' bad' : '')} aria-live="polite">{notSaving ? 'Not saved' : ({ saved: 'Saved', saving: 'Saving…', unsaved: 'Edited', error: 'Not saved' } as const)[saveState]}</span>}
         {remix && !compact && <span className="chip" title={`Remix of ${remix.title} by ${remix.author}`}>remix</span>}
         <div className="btn-group">
-          <button className="sm" disabled={!canUndo} onClick={() => st().undo()} title={undoLabel ? `Undo ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'} aria-label="Undo">↶{compact || tight ? '' : ' Undo'}</button>
-          <button className="sm" disabled={!canRedo} onClick={() => st().redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+          <button className="sm" disabled={!canUndo} onClick={() => st().undo()} title={withKey(undoLabel ? `Undo ${undoLabel}` : 'Undo', 'undo')} aria-label="Undo">↶{compact || tight ? '' : ' Undo'}</button>
+          <button className="sm" disabled={!canRedo} onClick={() => st().redo()} title={withKey('Redo', 'redo')} aria-label="Redo">↷</button>
         </div>
         {!compact && !tight && <Menu label="History" title="Undo history and saved versions" items={history} />}
       </div>
       {!compact && (
         <div className="bar-group">
-          <button className={'sm' + (snap ? ' on' : '')} aria-pressed={snap} onClick={() => st().set({ snap: !snap })} title="Line things up on a grid and turn in 15° steps (G)">Snap</button>
+          <button className={'sm' + (snap ? ' on' : '')} aria-pressed={snap} onClick={() => st().set({ snap: !snap })} title={withKey('Line things up on a grid and turn in 15° steps', 'snap')}>Snap</button>
           <Menu label="View" items={view} />
           <Menu label={tight ? '☀' : look.mode === 'game' ? '☀ Lighting' : 'Lighting'} name="Lighting" title="Light the view as the game does, at the time of day and weather you pick" items={lighting} />
         </div>
