@@ -9,6 +9,7 @@ import type { Sample } from './sampleKit'
 import type { GamePieces } from './gameObjects/wizardPieces'
 import { TOPICS, type FactFix, type MapFacts, type Topic } from './mapFacts'
 import { KNOWN_EDITS, actionsOf, readJsonObject, type AiAction } from './aiChat'
+import { prefs } from './prefs'
 
 // ---------------- critique ----------------
 
@@ -79,8 +80,9 @@ export function heuristicPlan(text: string, seed = newSeed()): MapPlan {
         : /plaza|square|courtyard|park|open middle/.test(t) ? 'plaza' : 'blocks'
   const vs = t.match(/(\d+)\s*v(?:s\.?)?\s*(\d+)/)
   const num = t.match(/(\d+)\s*-?\s*(?:players?|people|person)/) ?? t.match(new RegExp(`\\b(${Object.keys(WORDS).join('|')})\\b\\s*-?\\s*(?:players?|people)`))
-  const n = vs ? +vs[1] + +vs[2] : num ? (WORDS[num[1]] ?? +num[1]) : 8
-  const players = Math.max(2, Math.min(12, n || 8))
+  const n = vs ? +vs[1] + +vs[2] : num ? (WORDS[num[1]] ?? +num[1]) : 0
+  // Not said: as many as new maps start with (Settings).
+  const players = Math.max(2, Math.min(12, n || prefs().players))
   const density: WizardDensity = /packed|dense|busy|clutter|tight|cramped|lots of cover/.test(t) ? 'packed' : /\bopen\b|sparse|empty|minimal/.test(t) && !/open middle/.test(t) ? 'open' : 'normal'
   const then: AiAction[] = []
   const notes: string[] = []

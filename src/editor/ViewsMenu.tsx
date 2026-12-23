@@ -3,11 +3,12 @@ import { useEffect } from 'react'
 import { useMenuKeys } from './menuKeys'
 import { goToView, removeView, saveCurrentView, useSavedViews } from './savedViews'
 import { toast } from '../ui'
+import { digitKey, keyLabel } from '../lib/keys'
 
 export function ViewsMenu() {
   const { views, open } = useSavedViews()
   const close = () => useSavedViews.setState({ open: false })
-  const save = () => { const name = saveCurrentView(); if (name) toast(`Saved as ${name}: Alt+${useSavedViews.getState().views.length} comes back to it.`, 'ok', 2400) }
+  const save = () => { const name = saveCurrentView(); if (name) toast(`Saved as ${name}: ${digitKey('view', useSavedViews.getState().views.length)} comes back to it.`, 'ok', 2400) }
   const { list, onKeyDown } = useMenuKeys(open, close)
   // A click elsewhere closes it, as the top bar's menus do.
   useEffect(() => {
@@ -17,13 +18,13 @@ export function ViewsMenu() {
   }, [open])
   return (
     <div className="menu-wrap" onPointerDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
-      <button className={'sm' + (open ? ' on' : '')} title="Saved views (Alt+1 … 9 or Shift+1 … 9)" aria-label="Saved views" aria-expanded={open}
+      <button className={'sm' + (open ? ' on' : '')} title={`Saved views (${keyLabel('view').replace(' / ', ' or ')})`} aria-label="Saved views" aria-expanded={open}
         onClick={() => useSavedViews.setState({ open: !open })}>📍</button>
       {open && (
         <div ref={list} className="menu views-menu" role="menu" aria-label="Saved views">
           {views.map((v, i) => (
             <div className="row" key={i}>
-              <button className="menu-item grow" role="menuitem" title={`Alt+${i + 1}`} onClick={() => { goToView(i); close() }}>
+              <button className="menu-item grow" role="menuitem" title={digitKey('view', i + 1)} onClick={() => { goToView(i); close() }}>
                 <span className="faint">{i + 1}</span> {v.name}{v.view.plan && <span className="faint"> · plan</span>}
               </button>
               <button className="sm quiet" aria-label={`Delete ${v.name}`} title="Delete this view" onClick={() => removeView(i)}>✕</button>

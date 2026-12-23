@@ -11,6 +11,7 @@ import { entryById, loadIndex } from '../lib/gameObjects/client'
 import { gameObjectItem, gameRefOf, sinkUnits } from '../lib/gameObjects/place'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
 import { fitTurn, prefabBox, type SwapOption, type SwapSpot } from '../lib/gameObjects/swap'
+import { mainKey } from '../lib/keys'
 
 /** Where a placed object stands, in editor units. */
 export interface Stand {
@@ -123,5 +124,5 @@ export async function swapItem(index: number, opt: SwapOption) {
     d.scene_items[i] = item
     pruneFiles(d as Project)
   })
-  s.log(`Swapped ${it.name} for ${opt.label}${made.item.game_object ? ' from your game files (yours to use in your own maps; it can’t be shared or published)' : ''}. Ctrl+Z puts it back.`)
+  s.log(`Swapped ${it.name} for ${opt.label}${made.item.game_object ? ' from your game files (yours to use in your own maps; it can’t be shared or published)' : ''}. ${mainKey('undo')} puts it back.`)
 }

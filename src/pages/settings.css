@@ -1,0 +1,28 @@
+/* The Settings page (Settings.tsx). */
+.settings { gap: 16px; }
+.settings .card { gap: 4px; }
+.settings .card h2 { margin-bottom: 4px; }
+.settings-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: start; }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 9px 0; border-top: 1px solid var(--row-line); font-size: var(--fs-sm); }
+.settings h2 + .set-row { border-top: 0; }
+.set-name { flex: 1 1 150px; min-width: 0; }
+.set-hint { display: block; color: var(--text-muted); font-size: var(--fs-xs); }
+.set-row select, .set-row input:not([type='checkbox'], [type='range']) { min-height: 32px; max-width: 100%; }
+.set-row input:not([type='checkbox'], [type='range']) { width: 170px; }
+.set-row input[type='checkbox'] { width: 22px; height: 22px; }
+.set-row input[type='range'] { width: 130px; }
+.set-value { min-width: 1.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.set-picks { gap: 4px; }
+
+.key-groups { columns: 330px; column-gap: 28px; }
+.key-groups details { break-inside: avoid; margin-bottom: 12px; }
+/* The long ones may go on in the next column. */
+.key-groups details:nth-of-type(-n + 2), .key-groups details:last-of-type { break-inside: auto; }
+.key-groups summary { padding: 8px 0; font-weight: 700; font-size: var(--fs-sm); cursor: pointer; break-after: avoid; }
+.key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 4px 0; border-top: 1px solid var(--row-line); font-size: var(--fs-sm); break-inside: avoid; }
+.key-what { flex: 1 1 120px; min-width: 0; }
+.key-now { min-width: 74px; font-weight: 600; white-space: normal; }
+.key-row.waiting .key-now { border-color: var(--accent); background: var(--accent-soft); color: var(--on-soft); }
+.key-say { flex-basis: 100%; color: var(--text-muted); font-size: var(--fs-xs); text-align: right; }
+.key-say:empty { display: none; }
+@media (pointer: coarse) { .key-row { padding: 6px 0; } .key-now, .settings .choice { min-height: 38px; } }

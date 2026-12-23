@@ -1,9 +1,9 @@
 /* The Start a map dialog (SamplePicker.tsx) and the Open or import menu (OpenOrImport.tsx). */
 .start-ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .start-way { display: flex; align-items: flex-start; gap: 12px; text-align: left; white-space: normal; padding: 14px; font-weight: 400; min-height: 96px; }
-.start-way .icon { font-size: 26px; line-height: 1; flex: none; }
+.start-way .icon { font-size: calc(26px * var(--text-scale)); line-height: 1; flex: none; }
 .start-way .txt { display: flex; flex-direction: column; gap: 4px; }
-.start-way .txt b { font-size: 15px; }
+.start-way .txt b { font-size: calc(15px * var(--text-scale)); }
 .start-actions:empty { display: none; }
 
 .sk { background: linear-gradient(90deg, var(--bg-input) 0%, var(--line) 50%, var(--bg-input) 100%); background-size: 200% 100%; border-radius: 8px; animation: sk-shimmer 1.4s infinite linear; }

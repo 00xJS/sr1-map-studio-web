@@ -3,7 +3,7 @@
 // from these descriptions, so they need no downloads or game files.
 // Coordinates are editor units (the default world scale of 0.5 halves them in game).
 import { ALL_PREFABS } from './prefabRegistry'
-import { fileVPath, newLight, newMarker, newProject, uid, type FileRef, type Light, type Marker, type Project, type SceneItem, type Vec3 } from './project'
+import { fileVPath, newLight, newMarker, startProject, uid, type FileRef, type Light, type Marker, type Project, type SceneItem, type Vec3 } from './project'
 import { compoundObj, shapeName, shapeObj, type Shape } from './shapes'
 import { KINDS } from './procedural'
 import { fitTextures, fullSize, paramsOf } from './textureFit'
@@ -373,7 +373,7 @@ export async function buildSample(id: string, onProgress?: (t: string) => void, 
 
 /** A project from a finished sample (one from sampleFor, or the new map wizard's). */
 export async function buildFrom(sample: Sample, onProgress?: (t: string) => void): Promise<Project> {
-  const project = newProject(sample.name)
+  const project = startProject(sample.name)
   // Models from the player's game (the wizard's "Game pieces") are placed from their game files; a model that
   // can't be read keeps its stand-in box.
   const game = sample.parts.filter((p) => p.game)

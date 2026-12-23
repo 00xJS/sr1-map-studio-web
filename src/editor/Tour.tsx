@@ -1,6 +1,7 @@
 // First-run tour: five short tips, each pointing at the part of the editor it
 // explains. Shown once per browser; Help → Take the tour shows it again.
 import { useEffect, useLayoutEffect, useState } from 'react'
+import { TEXT_SCALE, prefs } from '../lib/prefs'
 
 interface Step { at: string; title: string; text: string; place: 'left' | 'right' | 'bottom' }
 
@@ -16,13 +17,15 @@ const CARD = 300
 
 function position(r: DOMRect, place: Step['place']) {
   const W = window.innerWidth, H = window.innerHeight
+  // About how tall the card is: larger text is taller and takes more lines.
+  const tall = 180 * Math.max(1, TEXT_SCALE[prefs().textSize] ** 2)
   const clampX = (x: number) => Math.min(Math.max(8, x), W - CARD - 8)
-  const clampY = (y: number) => Math.min(Math.max(8, y), H - 190)
+  const clampY = (y: number) => Math.min(Math.max(8, y), H - tall - 10)
   if (place === 'right' && r.right + 12 + CARD < W) return { left: r.right + 12, top: clampY(r.top + r.height / 2 - 80) }
   if (place === 'left' && r.left - 12 - CARD > 0) return { left: r.left - 12 - CARD, top: clampY(r.top + r.height / 2 - 80) }
   // Not enough room beside it (narrow screens): go below, or above.
   const below = r.bottom + 12
-  return { left: clampX(r.left + r.width / 2 - CARD / 2), top: below + 180 < H ? below : clampY(r.top - 192) }
+  return { left: clampX(r.left + r.width / 2 - CARD / 2), top: below + tall < H ? below : clampY(r.top - tall - 12) }
 }
 
 export function Tour({ onDone }: { onDone: () => void }) {

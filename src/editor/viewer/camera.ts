@@ -4,6 +4,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Vec3 } from '../../lib/project'
+import { HeldKeys } from '../../lib/keys'
+import { lessMotion, prefs } from '../../lib/prefs'
 
 /** What the camera needs from the viewer. */
 export interface CameraHost {
@@ -43,7 +45,7 @@ export class ViewCamera {
   private aspect = 1
   /** Which way the perspective camera looked from before the plan view, to look from there again after. */
   private back = new THREE.Vector3(0.8, 0.65, 0.9).normalize()
-  private keys = new Set<string>()
+  private keys = new HeldKeys('edit')
   private looking: { lock: boolean } | null = null
   private lastFly = performance.now()
   private tour = 0
@@ -54,7 +56,8 @@ export class ViewCamera {
   constructor(private host: CameraHost) {
     this.persp.position.set(30, 25, 30)
     this.orbit = new OrbitControls(this.persp, host.canvas)
-    this.orbit.enableDamping = true
+    // Less motion: the view stops with the mouse instead of gliding on.
+    this.orbit.enableDamping = !lessMotion()
     this.orbit.dampingFactor = 0.15
     this.orbit.screenSpacePanning = true
     // Tablets: one finger spins, two fingers pinch to zoom and drag to slide.
@@ -234,16 +237,15 @@ export class ViewCamera {
 
   // ---------------- keys and the free camera (as in the desktop SR1 Map Studio) ----------------
 
-  /** WASD/QE held on the canvas. */
+  /** The flying keys (WASD and QE unless changed: lib/keys.ts) held on the canvas. */
   keyDown(e: KeyboardEvent) {
-    const k = e.key.toLowerCase()
-    if ('wasdqe'.includes(k) && k.length === 1) { this.keys.add(k); e.preventDefault() }
-    if (e.key === 'Shift') this.keys.add('shift')
+    const id = this.keys.down(e)
+    if (id && id !== 'fly-fast') e.preventDefault()
   }
-  keyUp(e: KeyboardEvent) { this.keys.delete(e.key.toLowerCase()); if (e.key === 'Shift') this.keys.delete('shift') }
+  keyUp(e: KeyboardEvent) { this.keys.up(e) }
   clearKeys() { this.keys.clear() }
-  /** WASD/QE held: flying (Shift then means faster, so Shift+number isn't a saved view). */
-  get flying() { for (const k of this.keys) if (k !== 'shift') return true; return false }
+  /** One of them held: flying (Shift then means faster, so Shift+number isn't a saved view). */
+  get flying() { return this.keys.any('fly-fast') }
   /** The time the next fly step counts from (after a walk, which steps on its own). */
   resetClock() { this.lastFly = performance.now() }
 
@@ -317,16 +319,17 @@ export class ViewCamera {
     const now = performance.now()
     const dt = Math.min(0.1, (now - this.lastFly) / 1000)
     this.lastFly = now
-    if (!this.keys.size || (this.keys.size === 1 && this.keys.has('shift'))) return false
-    const fast = this.keys.has('shift') ? 3 : 1
+    if (!this.flying) return false
+    // Each step on the Settings page is a quarter faster or slower.
+    const fast = (this.keys.has('fly-fast') ? 3 : 1) * 1.25 ** (prefs().cameraSpeed - 5)
     const move = new THREE.Vector3()
     let speed: number
     if (this.planOn) {
       // Up the screen is -Z.
-      if (this.keys.has('w')) move.z -= 1
-      if (this.keys.has('s')) move.z += 1
-      if (this.keys.has('d')) move.x += 1
-      if (this.keys.has('a')) move.x -= 1
+      if (this.keys.has('fly-ahead')) move.z -= 1
+      if (this.keys.has('fly-back')) move.z += 1
+      if (this.keys.has('fly-right')) move.x += 1
+      if (this.keys.has('fly-left')) move.x -= 1
       speed = this.shownHalf() * 1.2 * fast * dt
     } else {
       const cam = this.persp
@@ -336,13 +339,13 @@ export class ViewCamera {
       const fwd = new THREE.Vector3()
       cam.getWorldDirection(fwd)
       const right = new THREE.Vector3().crossVectors(fwd, cam.up).normalize()
-      if (this.keys.has('w')) move.add(fwd)
-      if (this.keys.has('s')) move.sub(fwd)
-      if (this.keys.has('d')) move.add(right)
-      if (this.keys.has('a')) move.sub(right)
-      if (this.keys.has('e')) move.y += 1
-      if (this.keys.has('q')) move.y -= 1
-      if (this.free && (this.keys.has('e') || this.keys.has('q')) && move.lengthSq() > 1) move.y = Math.sign(move.y)
+      if (this.keys.has('fly-ahead')) move.add(fwd)
+      if (this.keys.has('fly-back')) move.sub(fwd)
+      if (this.keys.has('fly-right')) move.add(right)
+      if (this.keys.has('fly-left')) move.sub(right)
+      if (this.keys.has('fly-up')) move.y += 1
+      if (this.keys.has('fly-down')) move.y -= 1
+      if (this.free && (this.keys.has('fly-up') || this.keys.has('fly-down')) && move.lengthSq() > 1) move.y = Math.sign(move.y)
     }
     if (!move.lengthSq()) return false
     move.normalize().multiplyScalar(speed)

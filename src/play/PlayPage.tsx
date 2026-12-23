@@ -28,6 +28,7 @@ import { PlaySession, spawnsOf } from './session'
 import { itemPaths, type ShareDoc } from './share'
 import { ShareRejected, fetchShare, getBoard, getGhost, readShare, recordPlay, reportShare, submitTime, type BoardRow } from './shareApi'
 import { TouchControls, touchFirst } from './TouchControls'
+import { RUN, hints, keyRow, mainKey } from '../lib/keys'
 import './play.css'
 
 const ReportDialog = lazy(() => import('../pages/HubMap').then((m) => ({ default: m.ReportDialog })))
@@ -345,7 +346,7 @@ function PlayView({ project, mapKey, shared, back, token, start: startLink }: So
         {!touch && !walk.locked && !finish && (
           <div className="play-hint">
             <b>Click the map to play</b>
-            <span className="small">WASD run · Shift sprint · Space jump · C crouch · V third person · R back to the spawn · Esc menu</span>
+            <span className="small">{hints([keyRow(RUN), 'run'], [mainKey('walk-sprint'), 'sprint'], [mainKey('walk-jump'), 'jump'], [mainKey('walk-crouch'), 'crouch'], [mainKey('walk-third'), 'third person'], [mainKey('walk-restart'), 'back to the spawn'], ['Esc', 'menu'])}</span>
           </div>
         )}
         {touch && !finish && <TouchControls walker={() => viewer.current?.walk ?? null} onMenu={() => setPhase('paused')} />}
@@ -411,7 +412,7 @@ function PlayView({ project, mapKey, shared, back, token, start: startLink }: So
             {!touch && <MyCharacter viewer={() => viewer.current} />}
             <p className="faint small">{touch
               ? 'Left thumb moves (push all the way to run), drag on the right to look, buttons to sprint, jump and crouch.'
-              : 'WASD to run, the mouse to look, Shift to sprint (for 3 s, then it refills), Space to jump, C to crouch, V for third person.'}{' '}
+              : `${keyRow(RUN)} to run, the mouse to look, ${mainKey('walk-sprint')} to sprint (for 3 s, then it refills), ${mainKey('walk-jump')} to jump, ${mainKey('walk-crouch')} to crouch, ${mainKey('walk-third')} for third person.`}{' '}
               Plays in your browser: no game needed.</p>
             <div className="row between small">
               <Link to={back.to}>{back.label}</Link>

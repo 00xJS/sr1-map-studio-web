@@ -11,6 +11,7 @@ import { SWAP_HEADINGS, SWAP_WHY, swapOptions, swapPool, swapPrefabs, type SwapO
 import { spotOf, swapItem, swappable } from './swapActions'
 import { NOTICE } from './GameObjectsTab'
 import { fmtM } from '../lib/units'
+import { mainKey } from '../lib/keys'
 
 const size = (o: { long: number; short: number; h: number }) => `${fmtM(o.long, '')} × ${fmtM(o.short, '')} × ${fmtM(o.h)}`
 
@@ -49,7 +50,7 @@ function SwapList({ it, index }: { it: SceneItem; index: number }) {
   const pick = (o: SwapOption) => run(() => swapItem(index, o))
   return (
     <div className="col" style={{ gap: 8 }}>
-      <span className="faint small">About {size(spot)}. Click one to put it here instead, turned to fit; Ctrl+Z puts this one back.</span>
+      <span className="faint small">About {size(spot)}. Click one to put it here instead, turned to fit; {mainKey('undo')} puts this one back.</span>
       {SWAP_WHY.map((why) => {
         const list = options.filter((o) => o.why === why)
         if (!list.length) return null

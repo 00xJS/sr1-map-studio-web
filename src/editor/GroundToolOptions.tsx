@@ -9,6 +9,7 @@ import { NumberInput, toastError } from '../ui'
 import { peak, steepest, type Brush } from '../lib/terrain'
 import type { SceneItem } from '../lib/project'
 import { fmtUnits } from '../lib/units'
+import { mainKey } from '../lib/keys'
 
 const BRUSHES: [Brush, string, string][] = [
   ['raise', 'Raise', 'Pull the ground up into hills (hold Shift to dig instead)'],
@@ -68,11 +69,11 @@ export function GroundToolOptions({ tool }: { tool: 'sculpt' | 'road' }) {
         <NumberInput min={0} max={120} step={2} value={road.lamps} onChange={(lamps) => setRoad({ lamps })} />
       </label>
       {g.draft > 0 && <span className="row">
-        <button className="sm primary" onClick={finishRoad} disabled={g.draft < 2} title="Enter, or click the last point again">Finish road</button>
-        <button className="sm" onClick={undoRoadPoint} title="Backspace">Undo point</button>
+        <button className="sm primary" onClick={finishRoad} disabled={g.draft < 2} title={[mainKey('road-finish'), 'click the last point again'].filter(Boolean).join(', or ')}>Finish road</button>
+        <button className="sm" onClick={undoRoadPoint} title={mainKey('road-undo')}>Undo point</button>
         <button className="sm quiet" onClick={cancelRoad}>Cancel</button>
       </span>}
-      <span className="small muted">{g.draft > 0 ? `${g.draft} point${g.draft === 1 ? '' : 's'}: click on, Enter to finish.` : 'Click points along the map, Enter to finish. Start on a selected road to branch off it. Selected road: drag its points, Alt+click removes one, Shift+click adds one.'}</span>
+      <span className="small muted">{g.draft > 0 ? `${g.draft} point${g.draft === 1 ? '' : 's'}: click on, ${mainKey('road-finish')} to finish.` : `Click points along the map, ${mainKey('road-finish')} to finish. Start on a selected road to branch off it. Selected road: drag its points, Alt+click removes one, Shift+click adds one.`}</span>
     </>
   )
 }
@@ -85,7 +86,7 @@ export function TerrainPanel({ it }: { it: SceneItem }) {
     <div className="section">
       <span className="section-title">Terrain</span>
       <span className="small muted">{s.cells?.[0]} × {s.cells?.[1]} cells · highest point {fmtUnits(peak(s), scale)} · steepest slope {steepest(s).toFixed(0)}°</span>
-      <div className="row"><button className="sm primary" onClick={() => chooseTool('sculpt')} title="T">Sculpt it</button></div>
+      <div className="row"><button className="sm primary" onClick={() => chooseTool('sculpt')} title={mainKey('tool-sculpt')}>Sculpt it</button></div>
       <span className="faint small">Grass covers the flats, dirt the slopes and stones the steepest, highest ground. Change each under Look.</span>
     </div>
   )
@@ -96,7 +97,7 @@ export function RoadPanel() {
   return (
     <div className="section">
       <span className="section-title">Road points</span>
-      <div className="row"><button className="sm primary" onClick={() => chooseTool('road')} title="R">Edit points</button></div>
+      <div className="row"><button className="sm primary" onClick={() => chooseTool('road')} title={mainKey('tool-road')}>Edit points</button></div>
       <span className="faint small">With the Road tool: drag a point to move it, Alt+click to remove it, Shift+click the road to add one, or start a new line on it to add a branch with a junction.</span>
     </div>
   )

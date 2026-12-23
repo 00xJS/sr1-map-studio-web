@@ -5,6 +5,7 @@ import { useEditor } from './store'
 import { getViewer } from './Viewport'
 import { toggleOverlay } from './overlays'
 import { MAX_VERSIONS, deleteVersion, listVersions, saveVersion, type MapVersion } from '../lib/versions'
+import { mainKey } from '../lib/keys'
 
 function Thumb({ blob }: { blob?: Blob }) {
   const [url, setUrl] = useState<string>()
@@ -55,9 +56,9 @@ export function VersionsDialog() {
     } catch (e) { toastError(e) } finally { setBusy(false) }
   }
   const restore = async (v: MapVersion) => {
-    if (!(await confirmDialog('Restore this version?', `The map goes back to “${v.label}”. You can undo this with Ctrl+Z.`, { confirm: 'Restore' }))) return
+    if (!(await confirmDialog('Restore this version?', `The map goes back to “${v.label}”. You can undo this with ${mainKey('undo')}.`, { confirm: 'Restore' }))) return
     restoreVersion(v)
-    toast(`Restored “${v.label}”. Ctrl+Z puts it back.`, 'ok', 3000)
+    toast(`Restored “${v.label}”. ${mainKey('undo')} puts it back.`, 'ok', 3000)
     close()
   }
   const remove = async (v: MapVersion) => {

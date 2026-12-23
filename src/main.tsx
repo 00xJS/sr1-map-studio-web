@@ -4,9 +4,9 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { ErrorBoundary } from './ui'
 import './styles.css'
-import { watchSystemTheme } from './ThemeToggle'
+import { watchPrefs } from './lib/prefs'
 
-watchSystemTheme()
+watchPrefs()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -9,6 +9,7 @@ import { ballObj, oneMaterial, type PhysicsPart } from '../lib/prefabsPhysics'
 import { ALL_PREFABS } from '../lib/prefabRegistry'
 import { storeFile } from '../lib/files'
 import { UserError } from './actions'
+import { mainKey } from '../lib/keys'
 
 const update = (...a: Parameters<ReturnType<typeof useEditor.getState>['update']>) => useEditor.getState().update(...a)
 
@@ -80,7 +81,7 @@ export const makePhysicsProps = command(async (e: Edits, indices: number[], key:
         presetFields(d.scene_items[i], key, keepShape, fit.get(i))
       }
     })
-    useEditor.getState().log(`${done.length} object(s) are now "${preset.label}" physics props. Try them in Walk (shoot, G to blast); re-export the map to play them in game.`)
+    useEditor.getState().log(`${done.length} object(s) are now "${preset.label}" physics props. Try them in Walk (shoot, ${mainKey('walk-blast')} to blast); re-export the map to play them in game.`)
   }
   if (errors.length) throw new UserError(errors.slice(0, 4).join('\n') + (errors.length > 4 ? `\n…and ${errors.length - 4} more` : ''))
 })
