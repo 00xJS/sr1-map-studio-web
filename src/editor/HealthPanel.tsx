@@ -2,7 +2,8 @@
 // how safe each spawn is, whether red and blue get the same chances, where
 // people will run) and shows the answers on the map. The Check tab shows the
 // headline numbers and, under More settings, these details.
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
+import '../pages/score.css'
 import { useEditor } from './store'
 import { getViewer } from './Viewport'
 import { runHealthCheck, stopHealthCheck, useHealth, useHealthStale, type OverlayKind } from './health'
@@ -10,6 +11,7 @@ import { MOVE_COLORS, RISK_COLORS } from './healthOverlay'
 import { BOTS } from '../lib/analysis/analyze'
 import type { HealthReport, MoveFinding, MoveKind, SpawnReport, TeamStats } from '../lib/analysis/types'
 import { fmtM } from '../lib/units'
+import { grade, scoreWords, spawnCounts, spawnTone, spawnWords } from '../lib/healthWords'
 
 export const OVERLAYS: { kind: OverlayKind; label: string; title: string; advanced?: boolean }[] = [
   { kind: 'sight', label: 'Sight lines', title: 'How much of the map sees each spot, standing, from close enough to hit it (most guns: about 50 m); red lines are the longest sight lines (sniper lanes)' },
@@ -59,14 +61,38 @@ function Tile({ label, value, of, tone, title }: { label: string; value: ReactNo
 const tone = (score: number) => (score >= 80 ? 'ok' : score >= 55 ? 'warn' : 'bad')
 
 export function Headline({ r }: { r: HealthReport }) {
-  const safe = r.spawns.filter((s) => s.risk === 'ok').length
+  const spawns = spawnCounts(r)
   return (
+    <>
     <div className="health-tiles">
-      <Tile label="Overall" value={r.score} of={100} tone={tone(r.score)} title="Half spawn safety, half fairness, less for weapons or spawns nobody can walk to" />
-      <Tile label="Safe spawns" value={safe} of={r.spawns.length} tone={r.spawns.length ? tone((100 * safe) / r.spawns.length) : 'bad'} title="Spawns out of sight of the enemy and a good walk from them" />
+      <Tile label={`Grade ${grade(r.score)}`} value={r.score} of={100} tone={tone(r.score)} title="Half spawn safety, half fairness, less for weapons or spawns nobody can walk to" />
+      <Tile label="Safe spawns" value={spawns.ok} of={r.spawns.length} tone={spawnTone(spawns)} title="Spawns out of sight of the enemy and a good walk from them. Red when any is easy to camp, yellow when some could use more cover." />
       <Tile label="Fairness" value={r.fairness.basis === 'none' ? '–' : r.fairness.score} of={r.fairness.basis === 'none' ? undefined : 100} tone={r.fairness.basis === 'none' ? undefined : tone(r.fairness.score)} title="Whether red (−Z) and blue (+Z) get the same chances" />
       {r.textures && <Tile label="Textures (MB)" value={r.textures.mb} of={25} tone={r.textures.over ? 'bad' : r.textures.mb > 20 ? 'warn' : 'ok'}
         title={`${r.textures.pictures} different pictures on ${r.textures.materials} materials, as the export stores them. The game loads a map's textures into a fixed pool: the biggest map known to load has about 25 MB, and one that doesn't fit shows black.`} />}
+    </div>
+    <span className="small muted">{spawnWords(spawns)}</span>
+    </>
+  )
+}
+
+/** The score in a line, as the wizard says it, for Install in game: the last check's, or a new one when there is none for the map as it is now. */
+export function HealthLine() {
+  const id = useEditor((s) => s.project?.id)
+  const report = useHealth((s) => (s.projectId === id ? s.report : null))
+  const running = useHealth((s) => s.running)
+  const error = useHealth((s) => s.error)
+  const stale = useHealthStale()
+  const hasMap = useEditor((s) => (s.project?.scene_items.length ?? 0) > 0)
+  const old = !report || stale
+  // (Once: a check that fails says so rather than trying again. The colours shown on the map stay as they are.)
+  useEffect(() => { if (hasMap && old) void runHealthCheck(useHealth.getState().overlay) }, [])
+  if (!hasMap) return null
+  return (
+    <div className="small row wrap" role="status">
+      {running ? <span className="muted">Checking your map…</span>
+        : report ? <><b className={'grade grade-' + grade(report.score)}>{scoreWords(report.score)}</b><span className="muted">{stale ? 'The map changed since this check.' : spawnWords(spawnCounts(report))}</span></>
+          : <span className="muted">{error ?? 'Not checked yet.'}</span>}
     </div>
   )
 }

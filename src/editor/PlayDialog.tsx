@@ -5,6 +5,7 @@ import { useEditor } from './store'
 import { useExport } from './useExport'
 import { ExportProgressBar } from './ExportProgressBar'
 import { Checklist, useApplyFix, useChecklist } from './Checklist'
+import { HealthLine } from './HealthPanel'
 import { buildErrorDetails, explainBuildError } from './buildErrors'
 import { Modal, toast, toastError } from '../ui'
 import { blockers } from '../lib/checklist'
@@ -89,6 +90,7 @@ export function PlayDialog({ onClose, onSamples }: { onClose: () => void; onSamp
         </div>
       ) : (
         <>
+          <HealthLine />
           {open.length > 0 && (
             <div className="col">
               <b>{blocked.length ? 'Before it can go in the game' : 'Nearly there. You could also:'}</b>

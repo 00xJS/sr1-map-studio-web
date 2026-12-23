@@ -11,7 +11,8 @@ import type { Project } from '../lib/project'
 import { buildOverlay, type Overlay, type OverlayKind } from './healthOverlay'
 import { textureBudget } from '../lib/textureBudget'
 import { pictureSize } from '../lib/pictureSize'
-import { findStairs, scaleRuns } from '../lib/stairRamps'
+import { rampsFor } from '../lib/finishMap'
+import { withTextures } from '../lib/healthWords'
 import { isRamps, solidTriangles } from './stairActions'
 import { findSlivers, type SliverReport } from '../lib/invisibleWalls'
 
@@ -81,7 +82,7 @@ export async function runHealthCheck(overlay?: OverlayKind) {
   try {
     // In mirror mode, the fairness check pairs markers about the middle mirror mode pinned, as the Build tab counts them.
     const centre = checkCentre()
-    const report = await analyzeProject(project, { centre, onProgress: (text, done) => useHealth.setState({ progress: { text, done } }) })
+    const checked = await analyzeProject(project, { centre, onProgress: (text, done) => useHealth.setState({ progress: { text, done } }) })
     // Its textures as the exporter will store them: a map whose textures don't fit the game's memory loads black.
     // Steps too tall to walk up (a flight, a doorstep, a terrace) that have no invisible ramp yet: players stop at each.
     const solid = await solidTriangles(project).catch(() => null)
@@ -90,13 +91,7 @@ export async function runHealthCheck(overlay?: OverlayKind) {
     const tex = await textureBudget(project, pictureSize).catch(() => null)
     // Another map was opened while it ran: this report is not about it.
     if (useEditor.getState().project?.id !== project.id) { useHealth.setState({ running: false, progress: null }); return }
-    if (tex) {
-      report.textures = tex
-      if (tex.over) {
-        report.findings.unshift(`Textures come to about ${tex.mb} MB (${tex.pictures} different pictures): the biggest map known to load has about 25 MB, and past that the game may load none of them, leaving the map black. Use fewer different textures, or a smaller area.`)
-        report.score = Math.min(report.score, 20)
-      }
-    }
+    const report = tex ? { ...withTextures(checked, tex), textures: tex } : checked
     useHealth.setState((s) => ({
       report, key: healthKey(project, centre), projectId: project.id, running: false, progress: null, ms: Math.round(performance.now() - started), stairs, slivers,
       overlay: overlay ?? (s.overlay === 'off' ? 'sight' : s.overlay), focus: null,
@@ -123,10 +118,8 @@ export async function findNow(what: 'stairs' | 'walls'): Promise<{ stairs?: numb
 
 /** How many flights and single steps too tall to walk up the map has without a ramp over them. */
 function tallSteps(project: Parameters<typeof solidTriangles>[0], input: Awaited<ReturnType<typeof solidTriangles>>): number {
-  const k = (project.settings.world_scale || 0.5) / 0.5
-  const runs = scaleRuns(findStairs(k === 1 ? input.tris : input.tris.map((v) => v * k), input.flags), 1 / k)
   // With the map's ramps in place, the steps under them are covered.
-  return project.scene_items.some(isRamps) ? 0 : runs.length
+  return project.scene_items.some(isRamps) ? 0 : rampsFor(input, project.settings.world_scale).length
 }
 
 export function stopHealthCheck() {

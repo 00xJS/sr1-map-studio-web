@@ -15,6 +15,7 @@ military, rundown, paintball or cyber), one of ten layouts (city blocks, a big p
 ring arena, high ground, a neighbourhood, crossroads, compounds, a maze or a cover field), how many
 players and how busy you want it.
 You see the map from above before you build it. Don't like it? Press **Reroll** for a new one.
+Step back to any map you were shown before, and keep the ones you like. The map in the picture is the map you get.
 Every map comes out fair: both teams get the same layout, turned around.
 
 ![The map wizard](docs/screenshots/wizard.jpg)

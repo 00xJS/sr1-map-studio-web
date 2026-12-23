@@ -65,10 +65,10 @@ describe('Build with', () => {
 })
 
 describe('what the wizard puts right', () => {
-  it('claims ramps only for maps that get them as they open', () => {
-    expect(putRight(8, 328, true)).toBe('Fixed for you: ramps on 8 steep stairs, 328 invisible walls removed.')
-    expect(putRight(1, 0, true)).toBe('Fixed for you: a ramp on 1 steep staircase.')
-    expect(putRight(16, 8, false)).toBe('Fixed for you: 8 invisible walls removed. 16 steep stairs: Fix all in the Check tab adds ramps.')
-    expect(putRight(0, 0, true)).toBe('')
+  it('says what every map gets before it is shown', () => {
+    expect(putRight(8, 328)).toBe('Fixed for you: ramps on 8 steep stairs, 328 invisible walls removed.')
+    expect(putRight(1, 0)).toBe('Fixed for you: a ramp on 1 steep staircase.')
+    expect(putRight(0, 8)).toBe('Fixed for you: 8 invisible walls removed.')
+    expect(putRight(0, 0)).toBe('')
   })
 })

@@ -1,8 +1,9 @@
 // The map wizard's preview: the map as it will be built, drawn small at a 3/4 angle and from above before the player
 // accepts it. Shells first (the site's shapes, and every game model as its stand-in box), then each game model as it
 // comes in from the player's own game files, biggest first, placed as the map builder places it (wizardBuild.ts),
-// then the checks the editor runs once the map is open, on the real triangles: the health check, stairs too tall
-// to run up, invisible walls. Drawn with the prefab thumbnails' renderer; nothing is stored, and the models stay in
+// then the checks the editor runs once the map is open, on the solids it will be built with (analysis/builtInput.ts):
+// the health check and invisible walls. A map with game models is finished here first (finishMap.ts), on their real
+// triangles; one of site pieces comes finished. Drawn with the prefab thumbnails' renderer; nothing is stored, and the models stay in
 // memory only (they are the player's game files).
 import * as THREE from 'three'
 import type { Part, Sample } from './sampleKit'
@@ -10,10 +11,15 @@ import { drawView, partsObject } from './prefabRender'
 import { parseObj, type ObjModel } from './geometry'
 import { newProject, type SceneItem, type Vec3 } from './project'
 import { mapLimit } from './hubRules'
-import { sampleInput } from './analysis/sampleInput'
+import { builtInput } from './analysis/builtInput'
+import type { AnalysisInput, HealthReport } from './analysis/types'
 import { collisionFromProject } from './analysis/collision'
 import { analyzeInWorkers, cancelAnalysis } from './analysis/client'
-import { findStairs } from './stairRamps'
+import { checkedMarkers, isFinished, withRamps, type Finished } from './finishMap'
+import { spawnCounts, withTextures, type SpawnCounts } from './healthWords'
+import { fitTextures } from './textureFit'
+import { SAFE_PEG_MB } from './textureBudget'
+import { wizardFinish } from './wizardClient'
 import { findSlivers } from './invisibleWalls'
 import { NeedGameFolder, entryById, getObject } from './gameObjects/client'
 import { identify } from './gameObjects/identity'
@@ -30,6 +36,8 @@ export const ANGLE_PX = 520
 export const TOP_PX = 260
 
 export interface Preview {
+  /** The map as it will be created: finished, once its models are in. */
+  map?: Finished
   /** Object URLs of the pictures so far. */
   angle?: string
   top?: string
@@ -39,7 +47,9 @@ export interface Preview {
   /** The game files aren't open in this tab: the models stay boxes until the player picks the folder. */
   needFolder?: boolean
   health?: number
+  spawns?: SpawnCounts
   findings?: string[]
+  /** Ramps laid over stairs too tall to run up. */
   stairs?: number
   walls?: number
   /** The checks couldn't run. */
@@ -91,20 +101,20 @@ function boxOf(p: Part): THREE.Mesh {
 
 /**
  * Draws `sample` and checks it, calling `onUpdate` as each stage lands. Returns a function that stops it (a reroll
- * starts another).
+ * starts another). `input`: the check's input for a finished map (wizardJob.ts), when it came with one.
  */
-export function previewMap(sample: Sample, onUpdate: (p: Preview) => void): () => void {
+export function previewMap(sample: Sample, onUpdate: (p: Preview) => void, input?: AnalysisInput): () => void {
   let live = true
   const urls: string[] = []
   const game = sample.parts.filter((p) => p.game)
   const ids = [...new Set(game.map((p) => p.game!.id))]
-  const state: Preview = { stage: 'shells', models: [0, ids.length] }
+  const state: Preview = { stage: 'shells', models: [0, ids.length], ...(isFinished(sample) ? { map: sample } : {}) }
   const emit = () => { if (live) onUpdate({ ...state }) }
   let site: THREE.Object3D | null = null
   const root = new THREE.Group()
   const boxes = new Map<Part, THREE.Mesh>()
-  /** Stand-ins whose model is in: the model (its own, or an alternative the map builder would use) and its turn. */
-  const placed = new Map<Part, { id: string; rot: number }>()
+  /** Stand-ins whose model is in: the model (its own, or an alternative the map builder would use), where it stands (sunk into the floor) and its turn. Drawn and checked from here. */
+  const placed = new Map<Part, { id: string; at: Vec3; rot: number }>()
   /** The parts that come with each building placed (its porch, steps, side pieces), as the map builder adds them. */
   const extra: { id: string; at: Vec3; rot: number }[] = []
 
@@ -133,7 +143,7 @@ export function previewMap(sample: Sample, onUpdate: (p: Preview) => void): () =
     inst.rotation.y = s.rot * RAD
     root.add(inst)
     root.remove(boxes.get(p)!)
-    placed.set(p, s)
+    placed.set(p, { ...s, at })
     if (p.label !== 'Game building') return
     for (const bp of buildingParts(p, entryById(s.id)!, at, s.rot, WS)) {
       extra.push({ id: bp.e.id, at: bp.at, rot: bp.rot })
@@ -195,11 +205,34 @@ export function previewMap(sample: Sample, onUpdate: (p: Preview) => void): () =
     // The editor's checks, on what the map will really be made of.
     state.stage = 'checks'
     emit()
-    const plain = sample.parts.filter((p) => !p.game || !placed.has(p)).map(({ game: _, ...p }) => p)
-    const shapes = sampleInput({ parts: plain, markers: sample.markers })
+    const solid = input && isFinished(sample) ? input : await finishGame()
+    if (!live) return
+    state.walls = findSlivers(solid.tris, solid.flags).count
+    state.stairs = state.map?.ramps.length ?? 0
+    emit()
+    let report: HealthReport = await analyzeInWorkers(solid)
+    if (!live) return
+    // Its textures as they will be stored. (The game models' own are kept in bounds by the wizard: TEXTURE_BUDGET.)
+    if (!game.length) { const t = fitTextures(sample.parts); report = withTextures(report, { ...t, over: t.mb > SAFE_PEG_MB }) }
+    state.health = report.score
+    state.spawns = spawnCounts(report)
+    state.findings = report.findings
+    state.stage = 'done'
+    emit()
+  }
+
+  /**
+   * A map with game models, finished: its solids with every model as it stands, the ramps over its tall stairs, and its
+   * spawns and weapons where players can use them. (While the game files aren't open it is checked on its boxes, and
+   * finished once it is built.)
+   */
+  const finishGame = async (): Promise<AnalysisInput> => {
+    // In the order the map builder puts them: the site's parts, stand-ins that stay blocks, then the models.
+    const plain = [...sample.parts.filter((p) => !p.game), ...game.filter((p) => !placed.has(p)).map(({ game: _, ...p }) => p)]
+    const { wet, ...shapes } = builtInput({ parts: plain, markers: sample.markers })
     const project = newProject('preview')
     const byPath = new Map<string, ObjModel>()
-    project.scene_items = [...[...placed].map(([p, { id, rot }]) => ({ id, at: p.at, rot, name: p.game!.name })), ...extra.map((x) => ({ ...x, name: x.id }))]
+    project.scene_items = [...[...placed].map(([p, { id, at, rot }]) => ({ id, at, rot, name: p.game!.name })), ...extra.map((x) => ({ ...x, name: x.id }))]
       .map(({ id, at, rot, name }, i): SceneItem => ({ uid: String(i), name, path: '/preview/' + id, position: at, rotation: [0, rot, 0], scale: 1, textures: {}, alpha: {} }))
     // Every model here is already in (the promises above resolve at once).
     const ms = await Promise.all(project.scene_items.map((it) => modelOf(it.path.slice('/preview/'.length))))
@@ -209,16 +242,11 @@ export function previewMap(sample: Sample, onUpdate: (p: Preview) => void): () =
     tris.set(shapes.tris); tris.set(models.tris, shapes.tris.length)
     const flags = new Uint8Array(shapes.flags.length + models.flags.length)
     flags.set(shapes.flags); flags.set(models.flags, shapes.flags.length)
-    state.walls = findSlivers(tris, flags).count
-    // The stair finder measures in editor units at the usual world scale, which the wizard's maps have.
-    state.stairs = findStairs(tris, flags).length
-    emit()
-    const report = await analyzeInWorkers({ tris, flags, markers: shapes.markers })
-    if (!live) return
-    state.health = report.score
-    state.findings = report.findings.slice(0, 2)
-    state.stage = 'done'
-    emit()
+    const solid: AnalysisInput = { ...shapes, tris, flags }
+    if (state.needFolder) return solid
+    const { markers, ramps } = await wizardFinish({ solid: { tris, flags }, markers: sample.markers, wet })
+    state.map = { ...sample, markers, ramps }
+    return { ...withRamps(solid, ramps), markers: checkedMarkers(markers) }
   }
 
   run().catch((e) => { if (live) { state.error = (e as Error).message; state.stage = 'done'; emit() } }).finally(() => dispose())

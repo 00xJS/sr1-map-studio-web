@@ -41,7 +41,7 @@ export interface FloorGraph {
 const NEIGHBOURS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
 
 /** `ledges`: the climb ledges the export would write (ledges.ts), a way up where nothing else reaches. */
-export function buildFloor(bvh: Bvh, cell: number, maxDrop: number, ledges: readonly Ledge[] = []): FloorGraph {
+export function buildFloor(bvh: Bvh, cell: number, maxDrop: number, ledges: readonly Ledge[] = [], onProgress?: (done: number) => void): FloorGraph {
   const [minX, minY, minZ] = bvh.min, [maxX, maxY, maxZ] = bvh.max
   // Columns on multiples of the cell size, so a map that is point-symmetric about 0 gets a symmetric grid.
   const x0 = Math.floor(minX / cell) * cell, z0 = Math.floor(minZ / cell) * cell
@@ -51,6 +51,7 @@ export function buildFloor(bvh: Bvh, cell: number, maxDrop: number, ledges: read
   const px: number[] = [], py: number[] = [], pz: number[] = [], crouch: number[] = []
   const ys: number[] = [], tris: number[] = []
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    if (i === 0 && (j & 15) === 0) onProgress?.((0.5 * j) / nz)
     colStart[j * nx + i] = px.length
     const x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell
     bvh.column(x, z, top, bottom, SOLID, ys, tris)
@@ -78,6 +79,7 @@ export function buildFloor(bvh: Bvh, cell: number, maxDrop: number, ledges: read
   const colOf = new Int32Array(count)
   for (let c = 0; c < nx * nz; c++) for (let n = colStart[c]; n < colStart[c + 1]; n++) colOf[n] = c
   for (let a = 0; a < count; a++) {
+    if ((a & 8191) === 0) onProgress?.(0.5 + (0.5 * a) / count)
     edgeStart[a] = to.length
     const ci = colOf[a] % nx, cj = (colOf[a] / nx) | 0
     const ay = pos[a * 3 + 1]

@@ -79,6 +79,8 @@ export interface Sample {
   dressWith?: string[]
   /** Background sound: a retail map's ambience file (see AMBIENCE_OPTIONS in mapFeatures.ts). */
   ambience?: string
+  /** The invisible ramps over its stairs too tall to run up. Set (even to none) once the map is finished: its spawns and weapons are where players can use them, and it is built as it is (finishMap.ts). */
+  ramps?: import('./stairRamps').StairRun[]
 }
 
 export const ALL_MODES: GameMode[] = ['Gangsta Brawl', 'Team Gangsta Brawl', 'Big Ass Chains', 'Team Big Ass Chains', 'Protect Tha Pimp']

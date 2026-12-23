@@ -105,9 +105,9 @@ export function AiChat({ onClose }: { onClose: () => void }) {
   const newMap = async (a: Extract<AiAction, { do: 'generate_map' }>, reply: string, id: number) => {
     const plan = planFromAction(a, reply)
     patch(id, { text: `${plan.reply || 'Making a new map.'} Building “${plan.options.name}”…`, pending: true, thinking: undefined })
-    const { buildFrom } = await import('../lib/samples')
+    const { buildMap } = await import('../lib/buildMap')
     const sample = planSample(plan)
-    const p = await buildFrom({ ...sample, name: plan.options.name || sample.name }, (t) => patch(id, { note: t }))
+    const p = await buildMap({ sample: { ...sample, name: plan.options.name || sample.name } }, (t) => patch(id, { note: t }))
     await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
     void requestPersistence()
     if (plan.then.length) queueEdits(p.id, { actions: plan.then, label: 'AI: extras for ' + p.name, openChat: true })

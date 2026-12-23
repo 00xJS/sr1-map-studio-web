@@ -30,7 +30,7 @@ export function GeneratePath(p: PathProps & { initial?: WizardOptions; extras?: 
     <>
       <BuildWith on={g.on} setOn={g.setOn} />
       {extras && <p className="small muted">From your description, once it's built: {extras.actions.map(describeEdit).join('; ')}. <button className="link small" disabled={p.busy} onClick={() => setExtras(undefined)}>Leave these out</button></p>}
-      <MapWizard initial={p.initial} busy={p.busy} progress={p.progress} footer={p.footer} game={g.game} onCreate={(s) => p.onCreate({ sample: s, edits: extras })} />
+      <MapWizard initial={p.initial} busy={p.busy} progress={p.progress} done={p.done} footer={p.footer} game={g.game} onPieces={g.setOn} onCreate={(s) => p.onCreate({ sample: s, edits: extras })} />
     </>
   )
 }
@@ -55,7 +55,7 @@ export function CityPath(p: PathProps) {
         </div>
         <Link to="/city" className="btn sm" onClick={p.onClose}>Open Stilwater</Link>
       </div>
-      <CityWizard busy={p.busy} footer={p.footer} onCreate={(s) => p.onCreate({ sample: s })} />
+      <CityWizard busy={p.busy} progress={p.progress} done={p.done} footer={p.footer} onCreate={(s) => p.onCreate({ sample: s })} />
     </>
   )
 }

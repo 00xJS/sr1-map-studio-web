@@ -16,10 +16,6 @@
 .preview-top { position: absolute; right: 6px; bottom: 6px; width: 32%; aspect-ratio: 1; background: #0b0b0e; border-radius: 6px; border: 1px solid #2a2a30; }
 .preview-bar { position: absolute; left: 0; right: 0; top: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; background: linear-gradient(rgba(10, 8, 12, 0.85), rgba(10, 8, 12, 0)); }
 .preview-building { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 24px; background: rgba(10, 8, 12, 0.72); text-align: center; }
-.grade { padding: 1px 7px; border-radius: 4px; background: var(--bg-input); }
-.grade-A, .grade-B { color: var(--ok, #6c6); }
-.grade-C { color: var(--warn, #e0b050); }
-.grade-D, .grade-E { color: var(--bad, #e06060); }
 
 .open-menu { min-width: 250px; }
 .open-menu .menu-head { padding: 4px 8px 2px; }
