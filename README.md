@@ -110,8 +110,10 @@ where you put them, and wooden crates can smash into boards, both read from your
 
 ## Good to know
 
-- **One-time setup.** Building a map needs the template files from your own copy of the SR1 Map
-  Studio package. The site walks you through loading them once; they stay in your browser.
+- **One-time setup.** Putting a map in your game needs Saints Reborn and a few files from Kewizzle's
+  original SR1 Map Studio (version 1.13 or 1.15). They contain Saints Row files, so this site can't
+  offer them. The **Connect** page says what you need and loads them once; they stay in your browser.
+  Building, walking and saving maps works without them.
 - **Your game files never leave your computer.** The site never hosts or uploads Saints Row files.
 - **Your maps save automatically** in your browser. Sign in to keep them in the cloud and open them
   on another device.

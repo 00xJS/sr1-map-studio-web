@@ -260,10 +260,10 @@ describe('CTS files back into markers', () => {
   it('puts each record at its navpoint, in editor space (X mirrored, world-scale units)', () => {
     const [spawn] = of('Shared spawn')
     expect(spawn.position).toEqual([4, 1, 8])
-    // radians(-yaw) is what the exporter writes for a mirrored map.
     expect(spawn.yaw).toBeCloseTo(90, 3)
     expect(toEditor(frame, [-2, 10.5, 4])).toEqual([4, 1, 8])
-    expect(yawToEditor(-Math.PI / 2)).toBe(90)
+    // The game's heading 0 looks along +Z, the editor's yaw 0 along −Z; to the sides both agree (X is mirrored).
+    expect([0, Math.PI, -Math.PI / 2, Math.PI / 2, Math.PI / 4].map(yawToEditor)).toEqual([180, 0, 90, -90, -135])
   })
   it('tells whether a file has weapon pickups, not just item props', () => {
     const item = (type: string) => parseCts(`#Items\n$Item:\t"a"\n$Item type:\t"${type}"\n$Start nav:\t"a"\n\n#End\n`)
