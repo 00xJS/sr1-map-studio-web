@@ -32,9 +32,12 @@ export function value(L: any, expr: string): string {
   return v
 }
 
+/** Places the made-up city names a piece for: two on the street and one indoors. */
+export const CITY_PLACES: [string, number, number, string][] = [['here', 0, 0, 'sr_chunk01'], ['there', 500, 0, 'sr_chunk02b'], ['inside', 100, 0, 'sr_chunk01_shop']]
+
 /** Packfiles with just the files a mission touches, laid out as the game's are (none of it is the game's). */
 export function fakePacks(slot: string, lines = 40): Packs {
-  const cts = ['#Groups', '#Navpoints', '#Items', '#Triggers', '#End'].map((h) => `// -------\r\n${h}\r\n// -------\r\n\r\n`).join('')
+  const cts = ['#Groups', '#Navpoints', '#Items', '#Triggers', '#End'].map((h) => `// -------\r\n${h}\r\n// -------\r\n\r\n${h === '#Navpoints' ? CITY_PLACES.map(([n, x, z, piece]) => `$Navpoint:\t"${n}"\r\n$Type:\t\t"ground"\r\n$Pos:\t\t\t<${x} -4 ${z}>\r\n$Orient:\t\t[0.5]\r\n+Chunk:\t\t"${piece}"\r\n\r\n`).join('') : ''}`).join('')
   const strings = (n: number) => utf16(Array.from({ length: n }, (_, i) => `KEY_${i}=words ${i}\r\n`).join('') + String(n).padStart(14) + '\r\n')
   const shared = () => ({
     'sr_city.lua': 'function sr_city_init()\r\n\tCITY_READY = 1\r\nend\r\nfunction sr_city_main()\r\n\tCITY_MAIN = 1\r\nend',
@@ -52,7 +55,7 @@ export function applyMod(m: Mission | Mission[], packs: Packs, from = 0): Return
 }
 
 /** The same for a mod's files as they are. */
-export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { packs: Packs; log: string[]; written: string[]; failed: string } {
+export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { packs: Packs; log: string[]; written: string[]; failed: string; notes: string | null } {
   const L = newState()
   const out: Packs = Object.fromEntries(Object.entries(packs).map(([k, v]) => [k, { ...v }]))
   const log: string[] = [], written: string[] = []
@@ -74,15 +77,25 @@ export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { pac
     const path = arg(1), f = mod[path.replace(/^M:\/mods\//, '')], name = to_luastring('@' + path)
     if (!f) { lua.lua_pushnil(L); lua.lua_pushstring(L, to_luastring(`cannot open ${path}`)); return 2 }
     if (lauxlib.luaL_loadbuffer(L, f, f.length, name) !== lua.LUA_OK) { lua.lua_pushnil(L); lua.lua_insert(L, -2); return 2 }
-    lua.lua_pushvalue(L, 3)
-    lua.lua_setupvalue(L, -2, 1)
+    if (lua.lua_gettop(L) > 3) { lua.lua_pushvalue(L, 3); lua.lua_setupvalue(L, -2, 1) }
     return 1
   })
   lua.lua_setglobal(L, to_luastring('loadfile'))
-  run(L, `wml.mod_folder = "M:/mods/${MOD_FOLDER}"`)
+  // The one file patch.lua writes itself: which markers it made.
+  const at = `M:/mods/${MOD_FOLDER}/missions/markers.log`
+  run(L, `
+    NOTES = nil
+    io = { open = function(path, how)
+      if path ~= "${at}" then error("opened " .. path) end
+      if how == "r" and not NOTES then return nil, "not there" end
+      if how == "w" then NOTES = "" end
+      return { write = function(_, ...) NOTES = NOTES .. table.concat({ ... }) end, close = function() end }
+    end }
+    wml.mod_folder = "M:/mods/${MOD_FOLDER}"`)
   let failed = ''
   try { run(L, latin(mod[MOD_FOLDER + '/patch.lua']), 'patch.lua') } catch (e) { failed = (e as Error).message }
-  return { packs: out, log, written, failed }
+  const notes = value(L, 'NOTES')
+  return { packs: out, log, written, failed, notes: notes === 'nil' ? null : notes }
 }
 
 /** What a CTS places, as a Lua table for the stand-in engine. */
@@ -92,7 +105,7 @@ export function placesLua(cts: string): string {
   for (const b of cts.replace(/\r/g, '').split(/\n\s*\n/)) {
     const get = (k: string) => b.match(new RegExp('^\\' + k + ':\\s*"([^"]*)"', 'm'))?.[1]
     const n = (k: string) => get(k)
-    if (/^\$Navpoint/.test(b)) { const p = b.match(/<(\S+) (\S+) (\S+)>/)!; T.navs.push(`[${q(n('$Navpoint'))}] = { x = ${p[1]}, y = ${p[2]}, z = ${p[3]} }`) }
+    if (/^\$Navpoint/.test(b)) { const p = b.match(/<(\S+) (\S+) (\S+)>/)!; T.navs.push(`[${q(n('$Navpoint'))}] = { x = ${p[1]}, y = ${p[2]}, z = ${p[3]}, piece = ${q(n('+Chunk') ?? '')} ~= "" }`) }
     else if (/^\$Group/.test(b)) T.groups.push(`[${q(n('$Group'))}] = true`)
     else if (/^\$Trigger/.test(b)) T.triggers.push(`[${q(n('$Trigger'))}] = { nav = ${q(n('$Start nav'))}, radius = ${b.match(/\$Sphere radius:\s*(\S+)/)![1]}, press = ${/\+UseActivated/.test(b)} }`)
     else if (/^\$Human/.test(b)) T.people.push(`[${q(n('$Human'))}] = { group = ${q(n('+Group'))} }`)

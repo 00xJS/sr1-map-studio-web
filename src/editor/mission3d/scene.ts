@@ -4,9 +4,10 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { carObject } from '../../lib/vehicles/render'
 import { loadCar } from '../../lib/vehicles/client'
-import { loadIcon, loadItem, loadMarker, loadPerson, pose, type Motion } from '../../lib/mission/look'
-import { canPut, groundOf, type Ground } from '../../lib/mission/floors'
-import { PIN_COLOR, sameTarget, type Pin, type Target } from '../../lib/mission/pins'
+import { dropOwn, loadIcon, loadItem, loadMarker, loadOwnMarker, loadPerson, ownIcon, pose, type Motion } from '../../lib/mission/look'
+import { canPut, groundOf, tight, type Ground } from '../../lib/mission/floors'
+import { bodyOf, PIN_COLOR, sameTarget, type Pin, type Target } from '../../lib/mission/pins'
+import type { Room, RoomAsk } from '../../lib/mission/room'
 import type { CityMap } from '../../lib/gameObjects/worker'
 import { City3D, viewX } from './city3d'
 
@@ -14,6 +15,8 @@ export interface SceneEvents {
   onPlace(x: number, z: number, y: number | null, yaw: number): void
   /** What the mouse is over while something is being placed. */
   onAim(g: Ground): void
+  /** Whether there is room at a place, from the city's own geometry; null when that can't be read. */
+  onRoom(a: RoomAsk): Promise<Room | null>
   onSelect(t: Target | null): void
   onMove(t: Target, x: number, z: number, y: number | null, done: boolean): void
   onTurn(t: Target, yaw: number, done: boolean): void
@@ -28,6 +31,8 @@ const OVER: Record<string, number> = { person: 1.95, vehicle: 1.7, item: 0.5 }
 /** Length of the turning handle (m). */
 const REACH: Record<string, number> = { person: 2.2, vehicle: 4, item: 1.5 }
 const EYE = 1.7
+/** How long the mouse rests (ms) before the room there is looked at. */
+const REST = 120
 
 export interface Place { x: number; z: number; y?: number | null }
 
@@ -57,6 +62,8 @@ export class MissionScene {
   private ghostYaw = 0
   private mouse: { clientX: number; clientY: number } | null = null
   private ground: Ground = 'none'
+  /** The room at the place the mouse rests on: `found` once it's known. */
+  private room: { x: number; z: number; yaw: number; since: number; asked: boolean; found: Room | null } | null = null
 
   constructor(private canvas: HTMLCanvasElement, map: CityMap, private on: SceneEvents) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -104,7 +111,7 @@ export class MissionScene {
   set(pins: Pin[], selected: Target | null, path: Place[] | null) {
     const seen = new Set<string>()
     for (const pin of pins) {
-      const id = JSON.stringify(pin.target), look = JSON.stringify([pin.kind, pin.model, pin.marker, pin.icon, pin.label, pin.radius, pin.name])
+      const id = JSON.stringify(pin.target), look = JSON.stringify([pin.kind, pin.model, pin.marker, pin.icon, pin.label, pin.radius, pin.name, pin.own])
       seen.add(id)
       let e = this.things.get(id)
       if (e && e.key !== look) { this.remove(id); e = undefined }
@@ -134,10 +141,10 @@ export class MissionScene {
 
   /** What the next click puts down (its spot doesn't matter), or null when nothing is being placed. */
   place(pin: Pin | null) {
-    const key = pin ? JSON.stringify([pin.kind, pin.model, pin.marker, pin.radius]) : ''
+    const key = pin ? JSON.stringify([pin.kind, pin.model, pin.marker, pin.radius, pin.own]) : ''
     if ((this.ghost?.key ?? '') === key) return
     if (this.ghost) { this.drop3D(this.ghost.e); this.scene.remove(this.ghost.ring); this.ghost.ring.geometry.dispose(); (this.ghost.ring.material as THREE.Material).dispose(); this.ghost = null }
-    this.ground = 'none'
+    this.ground = 'none'; this.room = null
     if (!pin) return
     const e = this.make({ ...pin, icon: undefined, name: undefined, label: '' }, key)
     e.label.visible = false
@@ -153,14 +160,26 @@ export class MissionScene {
   private aim() {
     const g = this.ghost
     if (!g) return
-    const h = this.mouse && !this.drag?.moved ? this.city.hit(this.ray(this.mouse)) : null, on = groundOf(h)
+    const h = this.mouse && !this.drag?.moved ? this.city.hit(this.ray(this.mouse)) : null, floor = groundOf(h), on = floor === 'ok' ? this.roomUnder(g.e.pin, h!.x, h!.y!, h!.z) : floor
     if (this.mouse && on !== this.ground) { this.ground = on; this.on.onAim(on) }
     g.e.root.visible = g.ring.visible = !!h
     if (!h) return
     g.e.root.position.copy(h.point); g.ring.position.copy(h.point); g.ring.position.y += 0.06
     g.e.body.visible = canPut(on)
     g.e.body.rotation.y = Math.PI - this.ghostYaw;
-    (g.ring.material as THREE.MeshBasicMaterial).color.set(canPut(on) ? 0x5dd39e : 0xff4d4d)
+    (g.ring.material as THREE.MeshBasicMaterial).color.set(tight(on) ? 0xffb020 : canPut(on) ? 0x5dd39e : 0xff4d4d)
+  }
+  /** What is known about the room under the mouse: it's looked up once the mouse rests there. */
+  private roomUnder(pin: Pin, x: number, y: number, z: number): Ground {
+    const now = performance.now(), yaw = this.ghostYaw
+    let r = this.room
+    if (!r || Math.hypot(r.x - x, r.z - z) > 0.1 || r.yaw !== yaw) r = this.room = { x, z, yaw, since: now, asked: false, found: null }
+    if (!r.asked && now - r.since > REST) {
+      const asked = r
+      asked.asked = true
+      void this.on.onRoom({ x, y, z, yaw, body: bodyOf(pin) }).then((found) => { asked.found = found; this.stirred = performance.now() })
+    }
+    return r.found ?? 'ok'
   }
 
   /** Builds everything again: the game files have just been opened. */
@@ -201,8 +220,9 @@ export class MissionScene {
     }
     if (pin.model?.kind === 'vehicle') void car(pin.model.id).then((g) => { const c = g && g.clone(); if (c) c.scale.z = -1; swap(c) })
     if (pin.model?.kind === 'item') void loadItem(pin.model.id).then((m) => { const c = m && m.clone(); if (c) { c.position.y = 0.35; c.scale.setScalar(1.5) } swap(c) })
-    if (pin.marker) void loadMarker(pin.marker).then((mk) => {
-      if (!mk || !alive()) return
+    if (pin.marker) void (pin.own ? loadOwnMarker(pin.marker, pin.own) : loadMarker(pin.marker)).then((mk) => {
+      if (!mk) return
+      if (!alive()) { if (pin.own) for (const p of mk.parts) dropOwn(p.mesh); return }
       const over = pin.model ? OVER[kind] : 0
       for (const p of mk.parts) {
         const holder = new THREE.Group(), o = p.mesh.clone()
@@ -212,7 +232,7 @@ export class MissionScene {
         e.spin.push({ o, m: p.motion })
       }
     })
-    if (pin.icon) void loadIcon(pin.icon).then((c) => { if (c && alive()) { const next = this.label(pin.label, color, c); root.remove(e.label); this.free(e.label); next.userData.on = e.label.userData.on; e.label = next; root.add(next) } })
+    if (pin.icon) void (pin.own ? Promise.resolve(ownIcon(pin.own)) : loadIcon(pin.icon)).then((c) => { if (c && alive()) { const next = this.label(pin.label, color, c); root.remove(e.label); this.free(e.label); next.userData.on = e.label.userData.on; e.label = next; root.add(next) } })
     if (pin.radius) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, pin.radius - 0.15), pin.radius, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }))
       ring.position.y = 0.12
@@ -286,6 +306,8 @@ export class MissionScene {
     // The models are shared between everyone who wears them: only the labels are this one's own.
     this.free(e.label)
     if (e.name) this.free(e.name)
+    // A marker of the mission's own is nobody else's either.
+    if (e.pin.own) for (const s of e.spin) dropOwn(s.o)
   }
 
   // ---------------- the mouse ----------------

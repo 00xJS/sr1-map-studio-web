@@ -7,6 +7,7 @@ import { NO_SURFACE_PACK, TEST_BATCHES, UNBATCHED, buildTestMap, surfacePackRead
 import { db, requestPersistence } from '../lib/db'
 import { dataPackStatus } from '../lib/datapack'
 import { toastError } from '../ui'
+import { useOpenWhenDone } from './useOpenWhenDone'
 import './proven.css'
 
 const GROUPS: { state: FeatureState; title: string; hint: string }[] = [
@@ -68,6 +69,7 @@ function FeatureRow({ id, f }: { id: FeatureId; f: Feature }) {
 
 function BatchCard({ batch }: { batch: TestBatch }) {
   const navigate = useNavigate()
+  const openWhenDone = useOpenWhenDone()
   const [progress, setProgress] = useState<string | null>(null)
   const [printing, setPrinting] = useState(false)
   // Built, with something left out: the tester reads why before opening it.
@@ -98,7 +100,7 @@ function BatchCard({ batch }: { batch: TestBatch }) {
     try {
       const made = await makeTestMap(batch.id, setProgress)
       if (made.leftOut.length) { setBuilt(made); setProgress(null) }
-      else navigate(`/editor/${made.id}`)
+      else openWhenDone(`/editor/${made.id}`, batch.title)
     } catch (e) {
       toastError(e)
       setProgress(null)

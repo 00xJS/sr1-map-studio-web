@@ -8,7 +8,7 @@
 //    itself when it has said yes for five seconds with the player close by (someone who fell out of the world).
 //  - Reading or setting a global nobody declared stops the script, so every one is given a value at the top.
 import { carriedOver, names, sinceStep } from './cts'
-import { batches, hasCrew, lastBring, startIcon, type CrewStep, type Mission } from './model'
+import { batches, hasCrew, lastBring, lookOf, START_WEAPONS, type CrewStep, type Mission } from './model'
 
 const s = (v: string) => JSON.stringify(v)
 const PLAYER = '"#PLAYER#"'
@@ -16,6 +16,8 @@ const PLAYER = '"#PLAYER#"'
 const NEAR = 60, ARRIVED = 40
 /** Metres: how close the player comes to someone before they join, and before the attack on someone they protect begins. */
 const MEET = 5, GUARD = 30
+/** Metres: people on the street within this of a fight are sent off when it begins. */
+const STREET = 150
 /** How often the script looks at a fight, seconds, and how many looks in a row make someone gone. */
 const LOOK = 0.5, LOOKS = 10
 
@@ -64,6 +66,21 @@ export function missionScript(m: Mission, from = 0): string {
     '\tend', 'end',
   ])
   fn('empty', 'people, count', ['for i = 1, count, 1 do', '\ton_death("", people[i])', '\tremove_marker_npc(people[i])', 'end', `${p}_target = ""`])
+  // ---- the street: the gang that lives there would shoot at a rival, or at a friend of the player's, and decide the
+  // fight. The game's own missions turn off the gang members it brings in by itself (tss01, vk05), and take everyone
+  // off the street when the fight is right there (lc07). Its spawning_off() does nothing.
+  const alone = m.steps.some((x) => hasCrew(x) && !x.locals)
+  if (alone) {
+    fn('street_off', 'place', [
+      'ambient_gang_spawn_disable()', m.noPolice && 'ambient_cop_spawn_disable()', 'special_spawns_enable(false)',
+      // Whoever is there already goes, and passers-by come back at once, without the gang.
+      `if (get_dist_char_to_nav(${PLAYER}, place) < ${STREET}) then`, '\tspawning_peds(false)', '\tspawning_peds(true)', 'end',
+    ])
+    fn('street_on', '', ['ambient_gang_spawn_enable()', m.noPolice && 'ambient_cop_spawn_enable()', 'special_spawns_enable(true)'])
+  }
+  const streetOff = (st: CrewStep, place: string | undefined) => !st.locals && place !== undefined && `${p}_street_off(${s(place)})`
+  const streetOn = (st: CrewStep) => !st.locals && `${p}_street_on()`
+
   /**
    * A step's enemies: crew<i>(t) brings in the next batch whose time has come, `t` seconds into the step. One batch a
    * call, so a wave never comes in the same moment as the one before it.
@@ -145,22 +162,22 @@ export function missionScript(m: Mission, from = 0): string {
       ])
     } else if (st.kind === 'fight') {
       const c = crew(st, i)
-      fn(`clear${i}`, '', [c.clear, 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
-      fn(`step${i}`, '', [...say, ...(c.count ? [...c.begin, ...untilBeaten(c.turn)] : []), done, `${p}_clear${i}()`])
+      fn(`clear${i}`, '', [c.clear, streetOn(st), 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
+      fn(`step${i}`, '', [...say, ...(c.count ? [streetOff(st, n.enemy(i, 0)), ...c.begin, ...untilBeaten(c.turn)] : []), done, `${p}_clear${i}()`])
     } else if (st.kind === 'hold') {
       const c = crew(st, i)
       fn(`held${i}`, '', [done])
-      fn(`clear${i}`, '', [c.clear, 'mission_waypoint_remove()', 'hud_timer_stop()'])
+      fn(`clear${i}`, '', [c.clear, streetOn(st), 'mission_waypoint_remove()', 'hud_timer_stop()'])
       fn(`step${i}`, '', [
-        ...say, `hud_timer_set(${Math.round(st.seconds * 1000)}, "${p}_held${i}")`,
+        ...say, `hud_timer_set(${Math.round(st.seconds * 1000)}, "${p}_held${i}")`, streetOff(st, c.count ? n.enemy(i, 0) : undefined),
         ...(c.count ? c.begin : []), ...wait(c.count ? c.turn : undefined), `${p}_clear${i}()`,
       ])
     } else if (st.kind === 'protect') {
       const c = crew(st, i), timed = st.seconds > 0
       if (timed) fn(`held${i}`, '', [done])
-      fn(`clear${i}`, '', [c.clear, `on_death("", ${thing})`, `remove_marker_npc(${thing})`, 'damage_indicator_off()', 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
+      fn(`clear${i}`, '', [c.clear, streetOn(st), `on_death("", ${thing})`, `remove_marker_npc(${thing})`, 'damage_indicator_off()', 'mission_waypoint_remove()', 'objective_text_clear()', stopClock])
       fn(`step${i}`, '', [
-        ...say, `mission_waypoint_add(${thing})`, `group_create(${group}, true)`, `on_death("${p}_died", ${thing})`,
+        ...say, streetOff(st, n.thing(i)), `mission_waypoint_add(${thing})`, `group_create(${group}, true)`, `on_death("${p}_died", ${thing})`,
         `add_marker_npc(${thing}, MINIMAP_ICON_PROTECT_ACQUIRE, INGAME_EFFECT_PROTECT_ACQUIRE)`,
         // Nothing happens to them before the player can do something about it.
         `while (get_dist_char_to_nav(${PLAYER}, ${thing}) > ${GUARD}) do`, '\tthread_yield()', 'end',
@@ -188,7 +205,8 @@ export function missionScript(m: Mission, from = 0): string {
     } else if (st.kind === 'lose') {
       fn(`clear${i}`, '', [m.noPolice && 'notoriety_set_max("police", 0)', stopClock])
       fn(`step${i}`, '', [
-        ...say, m.noPolice && 'notoriety_set_max("police", 5)', `notoriety_set("police", ${st.stars})`, 'delay(1)',
+        // Near the top of its star: at the bottom of it the game takes it off again after six seconds, wherever the player is.
+        ...say, m.noPolice && 'notoriety_set_max("police", 5)', `notoriety_set("police", ${st.stars < 5 ? st.stars + 0.9 : 5})`, 'delay(1)',
         'while (notoriety_get("police") >= 1) do', `\tdelay(${LOOK})`, 'end', done, `${p}_clear${i}()`,
       ])
     } else if (st.kind === 'pickup') {
@@ -250,6 +268,8 @@ export function missionScript(m: Mission, from = 0): string {
       // After "try again" the screen is still black and the player is wherever they failed.
       : ['if (fade_get_percent() >= 1) then', `\tteleport(${PLAYER}, ${s(n.start)})`, 'end']),
     'fade_in(0.5)',
+    ...m.weapons.flatMap((id) => { const w = START_WEAPONS.find((x) => x.id === id); return w ? [`inv_item_add(${s(w.id)}, ${w.rounds})`] : [] }),
+    ...(m.weapons[0] ? ['if (not is_player_in_vehicle()) then', `\tinv_item_equip(${s(m.weapons[0])})`, 'end'] : []),
     m.noPolice && 'notoriety_set_max("police", 0)',
     ...Array.from({ length: from + 1 }, (_, k) => appear(k)).flat(),
     // A test: what the skipped steps would have left the player with.
@@ -269,29 +289,32 @@ export function missionScript(m: Mission, from = 0): string {
  */
 export function cityScript(m: Mission): string {
   const p = m.slot, n = names(p)
+  // When a mission ends, the game stops every script thread whose name begins with the mission's. What has to go on
+  // running in the city needs another name.
+  const own = `city_${p}`
   // The game's own missions pass "radar_genstarta", which isn't one of its icons: it draws the gang's start icon
-  // itself. A marker of ours has to name a real one.
-  const icon = s(startIcon(p))
+  // itself. A marker of ours has to name a real one, and looks the same as the first time.
+  const look = lookOf(m)
   return [
     '', comment(`SR1 Map Studio mission: ${p}`),
     `function ${p}_unlock()`,
     ...(m.opens === 'intro' ? ['\tif (is_mission_complete("tss01")) then', `\t\tmission_unlock(${s(p)})`, '\tend'] : [`\tmission_unlock(${s(p)})`]),
     'end',
     ...(m.replay ? [
-      `function ${p}_again()`, '\tif (not is_mission_active("")) then', `\t\tmission_start(${s(p)})`, '\tend', 'end',
+      `function ${own}_again()`, '\tif (not is_mission_active("")) then', `\t\tmission_start(${s(p)})`, '\tend', 'end',
       // The game takes a mission's marker off for good once it's won: this one takes its place.
-      `function ${p}_watch()`, '\tlocal on = false', '\twhile (true) do',
+      `function ${own}_watch()`, '\tlocal on = false', '\twhile (true) do',
       `\t\tlocal want = is_mission_complete(${s(p)}) and not is_mission_active("")`,
-      '\t\tif (want and not on) then', '\t\t\ton = true', `\t\t\ttrigger_enable(${s(n.again)})`, `\t\t\tadd_marker_trigger(${s(n.again)}, ${icon}, INGAME_EFFECT_LOCATION)`,
+      '\t\tif (want and not on) then', '\t\t\ton = true', `\t\t\ttrigger_enable(${s(n.again)})`, `\t\t\tadd_marker_trigger(${s(n.again)}, ${s(look.icon)}, ${s(look.effect)})`,
       '\t\telseif (on and not want) then', '\t\t\ton = false', `\t\t\ttrigger_disable(${s(n.again)})`, `\t\t\tremove_marker_trigger(${s(n.again)})`,
       '\t\tend', '\t\tdelay(1)', '\tend', 'end',
     ] : []),
     `${p}_city_init = sr_city_init`,
     'function sr_city_init()', `\t${p}_city_init()`,
     `\tmission_add(${s(p)}, "${p}_unlock", "${p}_cleanup", ${s(n.start)}, "${p}_start", "radar_genstarta", ${m.cash}, ${m.respect}, 0, "${p}_success")`,
-    ...(m.replay ? [`\ton_trigger("${p}_again", ${s(n.again)})`] : []),
+    ...(m.replay ? [`\ton_trigger("${own}_again", ${s(n.again)})`] : []),
     'end',
-    ...(m.replay ? [`${p}_city_main = sr_city_main`, 'function sr_city_main()', `\t${p}_city_main()`, `\tthread_new("${p}_watch")`, 'end'] : []),
+    ...(m.replay ? [`${p}_city_main = sr_city_main`, 'function sr_city_main()', `\t${p}_city_main()`, `\tthread_new("${own}_watch")`, 'end'] : []),
     '',
   ].join('\r\n')
 }

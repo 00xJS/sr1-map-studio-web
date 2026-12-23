@@ -9,10 +9,13 @@ import { TOOL_ENTRIES, chooseTool } from './Tools'
 import * as act from './actions'
 import { goToView, useSavedViews } from './savedViews'
 import { getViewer } from './Viewport'
+import { hiddenSet, layerHidden } from '../lib/layers'
+import { NUDGE_KEYS, nudge, nudgeDirection } from './act/nudge'
 import { toast, toastError } from '../ui'
 
 type St = ReturnType<typeof useEditor.getState>
-export interface Ctx { e: KeyboardEvent; st: St; mod: boolean; key: string; typing: boolean }
+/** `typing`: in a text field, whose keys are its own. `field`: on another control that uses keys itself (a list, a slider). */
+export interface Ctx { e: KeyboardEvent; st: St; mod: boolean; key: string; typing: boolean; field?: boolean }
 
 export interface Shortcut {
   /** As shown on the sheet: "Ctrl+Z", "W A S D", "Ctrl+C / Ctrl+V". */
@@ -26,6 +29,15 @@ export interface Shortcut {
   whileTyping?: boolean
   /** Handled somewhere else; listed for the sheet. */
   where?: 'canvas' | 'walk' | 'physics' | 'road' | 'touch'
+}
+
+/** Duplicates what's selected, saying where the copy went. */
+function duplicate(st: St) {
+  const items = selectedItems(), sel = st.selection
+  if (items.length) act.duplicateItems(items)
+  else if (sel && sel.kind !== 'item') act.duplicatePlaced(sel.kind, sel.index)
+  else return
+  toast(items.length > 1 ? `Copied ${items.length} objects beside the originals.` : 'Copied: the new one is beside it, and selected.', 'ok', 2200)
 }
 
 const tryIt = (fn: () => void) => { try { fn() } catch (err) { toastError(err) } }
@@ -64,8 +76,8 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Ctrl+Shift+Z / Ctrl+Y', what: 'Redo', group: 'Editing', whileTyping: true, test: ({ mod, key, e, typing }) => mod && !typing && (key === 'y' || (key === 'z' && e.shiftKey)), run: ({ st }) => st.redo() },
   { keys: 'Ctrl+Shift+S', what: 'Saved versions', group: 'Map', whileTyping: true, test: ({ mod, key, e }) => mod && e.shiftKey && key === 's', run: () => toggleOverlay('versions', true) },
   { keys: 'Ctrl+K', what: 'Find a tool, prefab, setting or action', group: 'Map', whileTyping: true, test: ({ mod, key }) => mod && key === 'k', run: () => toggleOverlay('palette') },
-  { keys: 'Ctrl+S', what: 'Save now', group: 'Map', whileTyping: true, test: ({ mod, key }) => mod && key === 's', run: () => { void saveNow(true).then(() => toast('Saved in this browser', 'ok', 1800)) } },
-  { keys: 'Ctrl+D', what: 'Duplicate', group: 'Editing', whileTyping: true, test: ({ mod, key, typing }) => mod && key === 'd' && !typing, run: () => { if (selectedItems().length) tryIt(() => act.duplicateItems(selectedItems())) } },
+  { keys: 'Ctrl+S', what: 'Save now', group: 'Map', whileTyping: true, test: ({ mod, key }) => mod && key === 's', run: () => { void saveNow(true).then((ok) => { if (ok) toast('Saved in this browser', 'ok', 1800); else toastError(new Error('Not saved: see the note at the top.')) }) } },
+  { keys: 'Ctrl+D', what: 'Duplicate', group: 'Editing', whileTyping: true, test: ({ mod, key, typing }) => mod && key === 'd' && !typing, run: ({ st, e }) => { if (!e.repeat) tryIt(() => duplicate(st)) } },
   { keys: '?', what: 'This sheet', group: 'Map', test: ({ e }) => e.key === '?' || (e.shiftKey && e.code === 'Slash'), run: () => toggleOverlay('keys') },
   {
     keys: 'Ctrl+C / Ctrl+V', what: 'Copy / paste (works across maps)', group: 'Editing',
@@ -82,11 +94,27 @@ export const SHORTCUTS: Shortcut[] = [
     },
   },
   { keys: 'Ctrl+G / Ctrl+Shift+G', what: 'Group / ungroup', group: 'Editing', test: ({ mod, key }) => mod && key === 'g', run: ({ e }) => tryIt(() => (e.shiftKey ? act.ungroupItems(selectedItems()) : act.groupItems(selectedItems()))) },
-  { keys: 'Ctrl+A', what: 'Select everything', group: 'Editing', test: ({ mod, key }) => mod && key === 'a', run: ({ st }) => st.selectItems(st.project?.scene_items.map((_, i) => i) ?? []) },
+  { keys: 'Ctrl+A', what: 'Select everything', group: 'Editing', test: ({ mod, key }) => mod && key === 'a', run: ({ st }) => {
+    // Not what a hidden layer holds: Delete would then take things nobody can see.
+    const hidden = st.project ? hiddenSet(st.project) : new Set<string>()
+    st.selectItems(st.project?.scene_items.flatMap((it, i) => (layerHidden(hidden, it) ? [] : [i])) ?? [])
+  } },
   {
     keys: 'Delete', what: 'Delete selection', group: 'Editing',
     test: ({ e, st }) => (e.key === 'Delete' || e.key === 'Backspace') && (st.multi.length > 1 || !!st.selection),
-    run: ({ st }) => (st.multi.length > 1 ? act.removeItems(st.multi) : act.removeSelected()),
+    // Held down, it deletes once.
+    run: ({ st, e }) => { if (e.repeat) return; if (st.multi.length > 1) act.removeItems(st.multi); else act.removeSelected() },
+  },
+  {
+    keys: 'Arrow keys', what: 'Move the selection one snap step (Page Up / Page Down: up and down)', group: 'Editing',
+    test: ({ e, key, st }) => NUDGE_KEYS.includes(key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !!st.selection,
+    run: ({ e, key }) => {
+      e.preventDefault()
+      const v = getViewer()
+      // In the plan view up the screen is always -Z.
+      const look = v && !useEditor.getState().plan ? v.lookDirection() : [0, -1, 0] as [number, number, number]
+      nudge(nudgeDirection(key, look), e.repeat)
+    },
   },
   { keys: 'Shift+click', what: 'Add to selection', group: 'Editing', where: 'canvas' },
   {
@@ -138,14 +166,21 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Camera buttons', what: 'Circle, zoom, see the whole map', group: 'Touch (tablet)', where: 'touch' },
 ]
 
+/** Inputs with no text in them: a tick box just clicked mustn't swallow Ctrl+Z. */
+const NO_TEXT = new Set(['checkbox', 'radio', 'color', 'button', 'file', 'range'])
+
 /** The editor's key handler: the first binding that matches runs. */
 export function handleKey(e: KeyboardEvent, st: St) {
   const t = e.target as HTMLElement
-  const typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
-  const c: Ctx = { e, st, mod: e.ctrlKey || e.metaKey, key: e.key.toLowerCase(), typing }
+  const input = t.tagName === 'INPUT', kind = (t as HTMLInputElement).type
+  const typing = t.tagName === 'TEXTAREA' || t.isContentEditable === true || (input && !NO_TEXT.has(kind))
+  // A list picks by letter and arrow, a slider and radio buttons move by arrow: only Ctrl keys are the editor's there.
+  const field = t.tagName === 'SELECT' || (input && (kind === 'range' || kind === 'radio'))
+  const c: Ctx = { e, st, mod: e.ctrlKey || e.metaKey, key: e.key.toLowerCase(), typing, field }
   for (const s of SHORTCUTS) {
     if (!s.test || !s.run) continue
     if (typing && !s.whileTyping) continue
+    if (field && !c.mod) continue
     if (!s.test(c)) continue
     // Copy and paste decide for themselves (copy leaves text selection alone).
     if (s.keys !== 'Ctrl+C / Ctrl+V' && (c.mod || ['?', 'r', 'delete', 'backspace'].includes(c.key))) e.preventDefault()

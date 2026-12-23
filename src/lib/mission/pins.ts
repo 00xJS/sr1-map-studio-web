@@ -1,6 +1,8 @@
 // The things a mission places, as pins on the city map: where each is, what it is, and how to change it.
 import { catalogs } from '../catalogs'
-import { BYSTANDERS, FRIENDS, hasCrew, OBJECTS, startEffect, startIcon, stepLabel, type Extra, type Friend, type Mission, type Spot } from './model'
+import type { OwnMarker } from './marker'
+import type { Body, RoomAsk } from './room'
+import { BYSTANDERS, FRIENDS, hasCrew, lookOf, OBJECTS, stepLabel, type Extra, type Friend, type Mission, type Spot } from './model'
 
 /** What a pin (or the panel) points at. `part` is the enemy in a group; -1 the person to protect. */
 export type Target = { at: 'start' } | { at: 'step'; step: number; part: number } | { at: 'extra'; extra: number }
@@ -14,10 +16,16 @@ export interface Pin { target: Target; spot: Spot; label: string; title: string;
   /** What the game shows over it: the marker in the world (an effect) and the icon on the map. */
   marker?: string
   icon?: string
+  /** The same two in the mission's own colour, or with its logo. */
+  own?: OwnMarker
 }
 
 /** The colour of each kind of thing, in both views. */
 export const PIN_COLOR: Record<Pin['kind'], string> = { start: '#ffd84d', place: '#5ac8ff', enemy: '#ff5a5a', friend: '#5dd39e', item: '#6ee787', vehicle: '#c69bff', extra: '#c9c9c9' }
+
+/** What needs room where a pin stands, and the question to ask of the city (null until its height is known). */
+export const bodyOf = (p: Pick<Pin, 'kind' | 'model'>): Body => (p.model?.kind === 'vehicle' ? 'vehicle' : p.kind === 'start' || p.model?.kind === 'person' ? 'person' : 'spot')
+export const roomAsk = (p: Pin): RoomAsk | null => (p.spot.y === null ? null : { x: p.spot.x, y: p.spot.y, z: p.spot.z, yaw: p.spot.yaw, body: bodyOf(p) })
 
 /** The part a step's panel opens on: the person to protect, or the first of everything else. */
 export const firstPart = (m: Mission, step: number) => (m.steps[step]?.kind === 'protect' ? -1 : 0)
@@ -27,7 +35,7 @@ const personPin = (f: Friend) => ({ kind: 'friend' as const, turns: true, model:
 
 export function pinsOf(m: Mission): Pin[] {
   const out: Pin[] = []
-  if (m.start) out.push({ target: { at: 'start' }, spot: m.start, label: 'S', title: 'Start', kind: 'start', turns: true, marker: startEffect(m.slot), icon: startIcon(m.slot) })
+  if (m.start) out.push({ target: { at: 'start' }, spot: m.start, label: 'S', title: 'Start', kind: 'start', turns: true, marker: lookOf(m).effect, icon: lookOf(m).icon, ...(m.marker ? { own: m.marker } : {}) })
   m.steps.forEach((s, step) => {
     const label = String(step + 1), title = `${step + 1}. ${stepLabel(s.kind)}`
     if (s.kind === 'lose') return

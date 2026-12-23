@@ -16,8 +16,9 @@ export function Minimap({ session, image, rect, size = 168 }: { session: PlaySes
     const [x0, z0, x1, z1] = rect
     const toMap = (x: number, z: number): [number, number] => [((x - x0) / (x1 - x0)) * size, ((z - z0) / (z1 - z0)) * size]
     let raf = 0
-    const draw = (now: number) => {
+    const draw = () => {
       raf = requestAnimationFrame(draw)
+      const now = session.now()
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
       g.fillStyle = '#0c0b0f'
       g.fillRect(0, 0, size, size)

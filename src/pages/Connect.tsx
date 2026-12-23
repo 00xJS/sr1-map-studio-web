@@ -13,6 +13,7 @@ import { UNLOCKS, refreshSetup, useSetup, type SetupItem } from '../lib/setup'
 import { folderPickerSupported, forgetGameFolder, pickGameFolder } from '../lib/sr1char/folder'
 import { forgetMapsFolder, installSupported, mapsFolder } from '../lib/install'
 import { buildIndex, useGameObjects } from '../lib/gameObjects/client'
+import { NoFolders, canReadGame } from './NeedsSetup'
 import { AI_AVAILABLE, KEPT_IN, PORTABLE, SITE_URL } from '../lib/portable'
 
 // The key form needs the AI's whole vocabulary (every prefab): loaded when opened.
@@ -48,9 +49,8 @@ export default function Connect() {
 
   const load = (fn: () => Promise<ImportReport>) => run(async () => {
     setReport(null)
-    const r = await fn()
+    const r = await fn().finally(() => setProgress(''))
     setReport(r)
-    setProgress('')
     await refreshSetup()
     void requestPersistence()
     await py.remountDataPack().catch(() => {})
@@ -66,6 +66,8 @@ export default function Connect() {
   })
 
   const status = s.datapack
+  // The desktop version found the game (its full path, where a picked folder only has a name): nothing to choose or forget.
+  const found = PORTABLE && !!s.gameFolder?.name.includes('\\')
   return (
     <div className="page page-narrow">
       <div className="col">
@@ -114,12 +116,12 @@ export default function Connect() {
       </Row>
 
       <Row id="gameFolder" ok={s.loaded ? !!s.gameFolder : null} status={s.gameFolder ? <>“{s.gameFolder.name}”{s.gameFolder.ready ? '' : ' · the browser asks again next time'}</> : s.loaded ? 'Not chosen' : 'Checking…'}>
-        <p className="small muted">Your Saints Reborn folder (or <code>dist\game\packfiles</code> inside it). The browser reads the packfiles it needs by byte range and remembers the folder, never the files.</p>
+        <p className="small muted">{found ? 'Found on this PC. If you play from another copy of Saints Reborn, choose that one.' : <>Your Saints Reborn folder (or <code>dist\game\packfiles</code> inside it). {PORTABLE ? 'Map Studio looked in the usual places and didn\'t find it.' : 'The browser reads the packfiles it needs by byte range and remembers the folder, never the files.'}</>}</p>
         <div className="row wrap">
           {folderPickerSupported()
             ? <button className="sm primary" disabled={busy} onClick={() => run(async () => { await pickGameFolder(); await refreshSetup() })}>{s.gameFolder ? 'Choose another folder…' : 'Choose folder…'}</button>
             : <span className="small faint">This browser can't remember folders (Chrome and Edge can). Pick the files where each feature asks for them.</span>}
-          {s.gameFolder && <button className="sm quiet" disabled={busy} onClick={() => run(async () => { await forgetGameFolder(); await refreshSetup() })}>Forget</button>}
+          {s.gameFolder && !found && <button className="sm quiet" disabled={busy} onClick={() => run(async () => { await forgetGameFolder(); await refreshSetup() })}>Forget</button>}
         </div>
       </Row>
 
@@ -128,22 +130,22 @@ export default function Connect() {
         <div className="row wrap">
           {lib.status === 'indexing'
             ? <span className="small"><b>Reading your game ({lib.progress ? `${lib.progress.done}/${lib.progress.total || '…'}` : '…'})</b></span>
-            : <button className="sm primary" disabled={busy} onClick={() => run(async () => { await buildIndex(true); await refreshSetup() })}>{lib.entries ? 'Read it again' : 'Read my game library'}</button>}
+            : !canReadGame() ? <NoFolders /> : <button className="sm primary" disabled={busy} onClick={() => run(async () => { await buildIndex(true); await refreshSetup() })}>{lib.entries ? 'Read it again' : 'Read my game library'}</button>}
           {lib.entries && <Link to="/game-pieces" className="small">Check which models it picks →</Link>}
           {lib.error && <span className="small warn">{lib.error}</span>}
         </div>
       </Row>
 
       <Row id="mapsFolder" ok={s.loaded ? !!s.mapsFolder : null} status={s.mapsFolder ? `“${s.mapsFolder}”` : s.loaded ? 'Not chosen' : 'Checking…'}>
-        <div className="row wrap">
+        {found ? <p className="small muted" style={{ margin: 0 }}>Found with your game.</p> : <div className="row wrap">
           {installSupported()
             ? <button className="sm primary" disabled={busy} onClick={() => run(async () => { await mapsFolder(true); await refreshSetup() })}>{s.mapsFolder ? 'Choose another folder…' : 'Choose SaintsReborn/dist/maps…'}</button>
             : <span className="small faint">This browser can't write to folders (Chrome and Edge can): Install in game downloads a zip to unpack there instead.</span>}
           {s.mapsFolder && <button className="sm quiet" disabled={busy} onClick={() => run(async () => { await forgetMapsFolder(); await refreshSetup() })}>Forget</button>}
-        </div>
+        </div>}
       </Row>
 
-      {!AI_AVAILABLE ? <div className="callout"><span className="small">The AI assistant (<b>Ask AI</b> and the smarter plan in <b>Describe it</b>) needs the <a href={SITE_URL} target="_blank" rel="noreferrer">online version</a>. Describe it still makes a map from your words here.</span></div> : <Row id="aiKey" ok={s.loaded ? s.aiKey : null} status={s.aiKey ? 'Saved in this browser' : s.loaded ? 'None' : 'Checking…'}>
+      {!AI_AVAILABLE ? <div className="callout"><span className="small">Build maps by talking to an AI app on this PC, like Claude: set it up in <Link to="/settings">Settings</Link>. The built-in assistant (<b>Ask AI</b>) needs the <a href={SITE_URL} target="_blank" rel="noreferrer">online version</a>.</span></div> : <Row id="aiKey" ok={s.loaded ? s.aiKey : null} status={s.aiKey ? 'Saved in this browser' : s.loaded ? 'None' : 'Checking…'}>
         {keyOpen
           ? <Suspense fallback={<span className="small muted">Loading…</span>}><KeySetup onSaved={() => { setKeyOpen(false); void refreshSetup() }} onCancel={() => { setKeyOpen(false); void refreshSetup() }} /></Suspense>
           : <div className="row wrap"><button className="sm primary" onClick={() => setKeyOpen(true)}>{s.aiKey ? 'Change key or model' : 'Add your free NVIDIA key'}</button></div>}

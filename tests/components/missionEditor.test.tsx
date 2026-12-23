@@ -9,11 +9,11 @@ import type { Mission } from '../../src/lib/mission/model'
 import { newMission } from '../../src/lib/mission/model'
 import { proofMission } from '../../src/lib/mission/proof'
 
-const s = vi.hoisted(() => ({ missions: [] as any[], floors: vi.fn(), at: 0, y: null as number | null, zip: vi.fn() }))
+const s = vi.hoisted(() => ({ missions: [] as any[], floors: vi.fn(), room: vi.fn(), at: 0, y: null as number | null, zip: vi.fn() }))
 vi.mock('../../src/lib/db', () => ({ db: { getMeta: async () => s.missions, setMeta: async (_: string, v: any[]) => { s.missions = v } }, requestPersistence: async () => true }))
 vi.mock('../../src/lib/exporter', () => ({ downloadBlob: s.zip }))
 vi.mock('../../src/lib/gameObjects/client', () => ({
-  loadCityMap: async () => ({ summaries: [] }), connectCity: async () => {}, buildCityMap: async () => null, workerCityFloors: s.floors, NeedGameFolder: class extends Error {},
+  loadCityMap: async () => ({ summaries: [] }), connectCity: async () => {}, buildCityMap: async () => null, workerCityFloors: s.floors, workerCityRoom: s.room, useGameObjects: (f: any) => f({ connected: true }), NeedGameFolder: class extends Error {},
 }))
 vi.mock('../../src/editor/MissionMap', () => ({
   MissionMap: (p: any) => <div><button onClick={() => { s.at += 10; p.onPlace(s.at, 100) }}>map</button><button onClick={() => p.onMove({ at: 'start' }, 500, 500, true)}>drag start</button><i data-testid="hint">{p.placing}</i><i data-testid="pins">{p.pins.length}</i></div>,
@@ -34,7 +34,7 @@ const saved = () => s.missions[0] as Mission
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
 const download = () => screen.getByRole('button', { name: 'Download the mod' }) as HTMLButtonElement
 
-beforeEach(() => { s.at = 0; s.y = null; s.floors.mockReset().mockResolvedValue([{ y: -4, room: Infinity }]); s.zip.mockReset() })
+beforeEach(() => { s.at = 0; s.y = null; s.floors.mockReset().mockResolvedValue([{ y: -4, room: Infinity }]); s.zip.mockReset(); s.room.mockReset().mockResolvedValue('ok') })
 afterEach(cleanup)
 
 describe('the mission creator', () => {
@@ -102,6 +102,46 @@ describe('the mission creator', () => {
     expect(s.floors.mock.calls.length).toBeLessThanOrEqual(3)
     expect(screen.getAllByText(/height of the start isn't known/).length).toBeGreaterThan(0)
     expect(within(document.body).getByText('Read the heights')).toBeTruthy()
+  })
+
+  it('warns about a place without room, once it has been looked at, and lets the mission go out', async () => {
+    s.room.mockImplementation(async (a: { x: number }) => (a.x === 500 ? 'shell' : 'ok'))
+    const m = proofMission()
+    await open(m)
+    // One look for each place, and none again for the same one.
+    await waitFor(() => expect(s.room).toHaveBeenCalledTimes(1 + m.steps.reduce((n, x) => n + ('enemies' in x ? x.enemies.length : 1), 0)))
+    expect(screen.queryByText(/closed building/)).toBeNull()
+    const before = s.room.mock.calls.length
+    click('drag start')
+    await waitFor(() => expect(screen.getAllByText('The start is inside a closed building: there seems to be no way in or out.')).toHaveLength(2))
+    expect(s.room.mock.calls.length).toBe(before + 1)
+    expect(download().disabled).toBe(false)
+    click('Undo')
+    await waitFor(() => expect(screen.queryByText(/closed building/)).toBeNull())
+  })
+
+  it('shows what it found even when the mission changed while it was looking', async () => {
+    let answer = (_: string) => {}
+    s.room.mockImplementation(() => new Promise((r) => { answer = r }))
+    const m = newMission('Slow')
+    m.start = { x: 1, y: -4, z: 1, yaw: 0 }
+    await open(m)
+    await waitFor(() => expect(s.room).toHaveBeenCalledTimes(1))
+    fireEvent.change(screen.getByLabelText('Mission name'), { target: { value: 'Slower' } })
+    answer('wall')
+    await waitFor(() => expect(screen.getAllByText('The start is too close to something solid, or partly inside it. Move it a little.')).toHaveLength(2))
+  })
+
+  it('keeps the local gang out of a fight until told otherwise', async () => {
+    await open(proofMission())
+    fireEvent.click(screen.getByText(/2\. Beat a group/).closest('button')!)
+    const box = screen.getByLabelText('Keep the local gang out of it') as HTMLInputElement
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+    await waitFor(() => expect(saved().steps[1]).toMatchObject({ locals: true }))
+    expect(screen.getByText(/the step may win or lose itself/)).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Keep the local gang out of it'))
+    await waitFor(() => expect((saved().steps[1] as { locals?: boolean }).locals).toBeUndefined())
   })
 
   it('puts things from the library into the world, as many as wanted, and says how each behaves', async () => {

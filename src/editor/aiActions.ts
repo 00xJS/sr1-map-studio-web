@@ -228,6 +228,21 @@ async function applyAiActions(actions: AiAction[], label: string, out: AiResult)
           for (const [x, z, rot] of spots(num(a.x), num(a.z), num(a.turn), a.mirror)) { live(); await placeGameObject(e.id, [x, 0, z], floorAt(x, z), rot, run); out.done++ }
           break
         }
+        case 'add_assembly': {
+          const { addAssembly } = await import('./assemblyActions')
+          live()
+          const add = quiet(addAssembly, 'addAssembly')
+          for (const [x, z, rot] of spots(num(a.x), num(a.z), num(a.turn), a.mirror)) { live(); await add(String(a.id), x, z, floorAt(x, z), rot, run); out.done++ }
+          break
+        }
+        case 'join_game_object': {
+          const i = item(a.index)
+          if (i === null) { skipped.push(`no object ${a.index}`); break }
+          const { joinObject } = await import('./assemblyActions')
+          live()
+          await quiet(joinObject, 'joinObject')(i, String(a.id), Math.max(0, Math.round(num(a.spot))), run); out.done++
+          break
+        }
         case 'add_shape': {
           if (!SHAPE_PRESETS[a.shape]) { skipped.push(`unknown shape "${a.shape}"`); break }
           const size = Array.isArray(a.size) && a.size.length === 3 ? a.size.map((v) => num(v, 1)) as Vec3 : undefined
@@ -264,8 +279,9 @@ async function applyAiActions(actions: AiAction[], label: string, out: AiResult)
         case 'duplicate': {
           const i = item(a.index)
           if (i === null) { skipped.push(`no object ${a.index}`); break }
-          act.duplicateItem(i)
-          const n = count() - 1
+          // The copy goes last, so the indices in the rest of the edits still fit; with a move of its own it starts from the same spot.
+          const n = currentProject()!.scene_items.length
+          act.duplicateItem(i, a.dx || a.dz ? 0 : undefined, n)
           if (a.dx || a.dz) st.update('Move', (d) => { const p = d.scene_items[n].position; d.scene_items[n].position = [p[0] + num(a.dx), p[1], p[2] + num(a.dz)] })
           out.done++
           break

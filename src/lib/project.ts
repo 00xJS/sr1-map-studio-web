@@ -188,6 +188,8 @@ export interface ProjectSettings {
   loading_mode?: 'auto' | 'custom' | 'none'
   /** The user's own loading picture (with loading_mode 'custom'). */
   loading_image?: string
+  /** The weapons players spawn with (startWeapons.ts), the first one in hand; needs the SR1 Map Studio mod. Unset or empty: the game's own. */
+  start_weapons?: string[]
   /** Background sound: the file name of a retail multiplayer map's ambience to include, or '' for none. */
   ambience?: string
 }

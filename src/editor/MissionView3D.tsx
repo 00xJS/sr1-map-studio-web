@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CityMap } from '../lib/gameObjects/worker'
 import { connectCity, NeedGameFolder, useGameObjects } from '../lib/gameObjects/client'
-import { loadIcon } from '../lib/mission/look'
-import { GROUND_TEXT, type Ground } from '../lib/mission/floors'
+import { loadIcon, ownIcon } from '../lib/mission/look'
+import type { OwnMarker } from '../lib/mission/marker'
+import { GROUND_TEXT, tight, type Ground } from '../lib/mission/floors'
 import { sameTarget, type Pin, type Target } from '../lib/mission/pins'
+import type { Room, RoomAsk } from '../lib/mission/room'
 import { toastError } from '../ui'
 import { MissionScene, type Place } from './mission3d/scene'
 
@@ -21,6 +23,7 @@ export function MissionView3D(props: {
   onSelect: (t: Target | null) => void
   onMove: (t: Target, x: number, z: number, y: number | null, done: boolean) => void
   onTurn: (t: Target, yaw: number, done: boolean) => void
+  onRoom: (a: RoomAsk) => Promise<Room | null>
 }) {
   const { map, pins, path, selected, placing, texts, ghost, tally } = props
   const ref = useRef<HTMLCanvasElement>(null), scene = useRef<MissionScene | null>(null)
@@ -37,7 +40,7 @@ export function MissionView3D(props: {
     let s: MissionScene
     try {
       s = new MissionScene(ref.current!, map, {
-        onPlace: (...a) => on.current.onPlace(...a), onSelect: (t) => on.current.onSelect(t), onMove: (...a) => on.current.onMove(...a), onTurn: (...a) => on.current.onTurn(...a), onCity: setCity, onAim: setGround,
+        onPlace: (...a) => on.current.onPlace(...a), onSelect: (t) => on.current.onSelect(t), onMove: (...a) => on.current.onMove(...a), onTurn: (...a) => on.current.onTurn(...a), onRoom: (a) => on.current.onRoom(a), onCity: setCity, onAim: setGround,
       })
     } catch { setFailed("This browser can't show 3D. Use the map from above."); return }
     scene.current = s
@@ -80,9 +83,9 @@ export function MissionView3D(props: {
         {pin && <button className="sm" onClick={() => scene.current?.lookAt(pin.spot.x, pin.spot.z, 14, pin.spot.y ?? undefined)} title="Close up on what's selected">Close up</button>}
         {pin && pin.spot.y !== null && <button className="sm" onClick={() => scene.current?.stand(pin.spot.x, pin.spot.y!, pin.spot.z, pin.spot.yaw)} title="Look from where it stands">Its view</button>}
       </div>
-      {failed ? <div className="mission-map-hint">{failed}</div> : placing ? <div className="mission-map-hint" role="status">{placing}{ghost?.turns && ' R turns it.'}{GROUND_TEXT[ground] && <b className="stop"> {GROUND_TEXT[ground]}</b>}</div> : play !== null ? (
+      {failed ? <div className="mission-map-hint">{failed}</div> : placing ? <div className="mission-map-hint" role="status">{placing}{ghost?.turns && ' R turns it.'}{GROUND_TEXT[ground] && <b className={tight(ground) ? 'warn' : 'stop'}> {GROUND_TEXT[ground]}</b>}</div> : play !== null ? (
         <div className="mission-hud" role="status">
-          {shown?.icon && <HudIcon name={shown.icon} />}
+          {shown?.icon && <HudIcon name={shown.icon} own={shown.own} />}
           <span>{play < 0 ? 'The mission starts here.' : texts[play] || '…'}</span>
         </div>
       ) : null}
@@ -104,8 +107,8 @@ export function MissionView3D(props: {
 }
 
 /** One of the game's own map icons, once it has been read. */
-export function HudIcon({ name, size = 22 }: { name: string; size?: number }) {
+export function HudIcon({ name, own, size = 22 }: { name: string; own?: OwnMarker; size?: number }) {
   const [src, setSrc] = useState(''), connected = useGameObjects((s) => s.connected)
-  useEffect(() => { let gone = false; setSrc(''); void loadIcon(name).then((c) => { if (c && !gone) setSrc(c.toDataURL()) }); return () => { gone = true } }, [name, connected])
+  useEffect(() => { let gone = false; setSrc(''); void (own ? Promise.resolve(ownIcon(own)) : loadIcon(name)).then((c) => { if (c && !gone) setSrc(c.toDataURL()) }); return () => { gone = true } }, [name, own, connected])
   return src ? <img src={src} alt="" width={size} height={size} style={{ objectFit: 'contain' }} /> : null
 }

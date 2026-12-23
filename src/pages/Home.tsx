@@ -7,9 +7,9 @@ import { downloadBlob } from '../lib/exporter'
 import { KEPT_IN, PORTABLE } from '../lib/portable'
 import { accountsEnabled, hubEnabled, useBackend, type HubMapMeta } from '../lib/backend'
 import { SAMPLE_CARDS as SAMPLES, type SampleCard as Sample } from '../lib/sampleCatalog'
-import { Modal, confirmDialog, timeAgo, toastError, useBusy } from '../ui'
-import { dropHasMap } from '../lib/mapFolder/files'
-import { openMapDrop } from '../lib/mapFolder/store'
+import { ErrorBoundary, LoadFailed, Modal, confirmDialog, timeAgo, toastError, useBusy } from '../ui'
+import { dropOnMaps } from './dropOnMaps'
+import { useOpenWhenDone } from './useOpenWhenDone'
 import { OpenOrImport } from './OpenOrImport'
 import { NeedsSetup } from './NeedsSetup'
 // The Start a map dialog is light, so it opens at once; each way's choices (which need every prefab) load when picked.
@@ -19,6 +19,7 @@ import './home.css'
 
 const CloudSection = lazy(() => import('./CloudSection').then((m) => ({ default: m.CloudSection })))
 const HeroReel = lazy(() => import('./HeroReel'))
+const SampleNote = lazy(() => import('./BuildWith').then((m) => ({ default: m.SampleNote })))
 const LANDING = 'sr1-home-landing'
 
 type Meta = Omit<ProjectRecord, 'project'>
@@ -69,6 +70,7 @@ function ShowcaseTeaser() {
 
 export default function Home() {
   const nav = useNavigate()
+  const openWhenDone = useOpenWhenDone()
   const [projects, setProjects] = useState<Meta[] | null>(null)
   const [run] = useBusy()
   const [picking, setPicking] = useState<null | 'first' | 'any'>(null)
@@ -78,7 +80,8 @@ export default function Home() {
   // People with maps land on them; the welcome and the samples fold away (and stay as they left them).
   const [landing, setLanding] = useState(() => { try { return localStorage.getItem(LANDING) === 'open' } catch { return false } })
   const showLanding = (v: boolean) => { setLanding(v); try { localStorage.setItem(LANDING, v ? 'open' : 'closed') } catch { /* this visit only */ } }
-  const refresh = () => db.listProjects().then(setProjects)
+  const [failed, setFailed] = useState(false)
+  const refresh = () => { setFailed(false); return db.listProjects().then(setProjects, () => setFailed(true)) }
   // A catalogue map walked but never started is cleared away first (walkFirst.ts).
   useEffect(() => { void sweepWalkFirst().finally(refresh) }, [])
 
@@ -86,12 +89,12 @@ export default function Home() {
     await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
     if (edits) queueEdits(p.id, edits)
     void requestPersistence()
-    nav('/editor/' + p.id + (first ? '?first=1' : ''))
+    openWhenDone('/editor/' + p.id + (first ? '?first=1' : ''), p.name)
   }
 
   const start = async (s: Sample) => {
     setProgress(`Building ${s.name}…`)
-    try { const { startFromSample } = await import('./sampleStart'); nav('/editor/' + (await startFromSample(s.id, false, (t) => setProgress(`${s.name}: ${t}`)))) }
+    try { const { startFromSample } = await import('./sampleStart'); openWhenDone('/editor/' + (await startFromSample(s.id, false, (t) => setProgress(`${s.name}: ${t}`))), s.name) }
     catch (e) { toastError(e); setProgress(null) }
   }
 
@@ -123,7 +126,7 @@ export default function Home() {
   const myMaps = (
       <section className="col"
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
-        onDrop={(e) => { if (!dropHasMap(e.dataTransfer)) return; e.preventDefault(); openMapDrop(e.dataTransfer).catch(toastError) }}>
+        onDrop={(e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); dropOnMaps(e.dataTransfer).then((id) => { if (id) nav('/editor/' + id) }).catch(toastError) }}>
         <div className="row between wrap">
           {returning ? <h1>My maps</h1> : <h2>My maps</h2>}
           <div className="row wrap">
@@ -165,11 +168,11 @@ export default function Home() {
             <button className="primary big" onClick={() => setPicking('first')}>Make your first map</button>
             <Link to="/maps" className="btn big">Browse {SAMPLES.length} sample maps</Link>
           </div>
-          <span className="small faint">Your maps save {KEPT_IN}{accountsEnabled ? ', and you can sync them to your account' : ''}.{PORTABLE && <> No internet needed. <Link to="/about#portable">How the portable version works</Link></>}</span>
+          <span className="small faint">Your maps save {KEPT_IN}{accountsEnabled ? ', and you can sync them to your account' : ''}.{PORTABLE && <> No internet needed. <Link to="/about#desktop">How the desktop version works</Link></>}</span>
         </div>
         <div className={'home-reel' + (live ? ' live' : '')}>
           <img src={`/samples/${reel.id}.webp`} alt={`${reel.name}, a sample map`} />
-          <Suspense fallback={null}><HeroReel sampleId={reel.id} onReady={() => setLive(true)} /></Suspense>
+          <ErrorBoundary quiet><Suspense fallback={null}><HeroReel sampleId={reel.id} onReady={() => setLive(true)} /></Suspense></ErrorBoundary>
           <span className="reel-label">{live ? '● Live' : 'Sample map'} · {reel.name}</span>
         </div>
       </section>
@@ -197,6 +200,7 @@ export default function Home() {
 
       <section className="col">
         <div className="row between wrap"><h2>Start from a sample map</h2><Link to="/maps" className="small">All {SAMPLES.length} maps in the catalog →</Link></div>
+        {(landing || !projects?.length) && <ErrorBoundary quiet><Suspense fallback={null}><SampleNote /></Suspense></ErrorBoundary>}
         <div className="home-catalog">
           {catalogPicks(6).map((s) => (
             <button key={s.id} className="catalog-tile" disabled={!!progress} onClick={() => start(s)} title={s.description}>
@@ -223,11 +227,11 @@ export default function Home() {
   </>
   return (
     <div className="page home">
-      {projects === null ? <p className="muted">Loading…</p> : returning ? <>
+      {projects === null && failed ? <LoadFailed what="your maps" onRetry={() => void refresh()} /> : projects === null ? <p className="muted">Loading…</p> : returning ? <>
       {myMaps}
 
       <NeedsSetup what="datapack">One-time setup before you put maps in your game: load your data pack</NeedsSetup>
-      {accountsEnabled && <Suspense fallback={null}><CloudSection /></Suspense>}
+      {accountsEnabled && <ErrorBoundary><Suspense fallback={null}><CloudSection /></Suspense></ErrorBoundary>}
 
         <details className="home-landing" open={landing} onToggle={(e) => showLanding((e.currentTarget as HTMLDetailsElement).open)}>
           <summary>Getting started, sample maps and your own models</summary>
@@ -238,7 +242,7 @@ export default function Home() {
       <NeedsSetup what="datapack">One-time setup before you put maps in your game: load your data pack</NeedsSetup>
       {myMaps}
 
-      {accountsEnabled && <Suspense fallback={null}><CloudSection /></Suspense>}
+      {accountsEnabled && <ErrorBoundary><Suspense fallback={null}><CloudSection /></Suspense></ErrorBoundary>}
 
         {more}
       </>}

@@ -10,13 +10,13 @@
     "build": "npm run bundle:py && tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:game": "vitest run --mode game tests/gameObjects.test.ts tests/gameLook.test.ts tests/city.test.ts tests/sr1char.test.ts tests/gameSky.test.ts tests/mapFolder.test.ts tests/gameLight.test.ts tests/vehicles.test.ts tests/wizardGameInstall.test.ts tests/cityStudy.test.ts tests/placementGame.test.ts tests/wizardModulesGame.test.ts tests/missionGame.test.ts tests/missionLook.test.ts",
+    "test:game": "vitest run --mode game tests/gameObjects.test.ts tests/gameLook.test.ts tests/city.test.ts tests/sr1char.test.ts tests/gameSky.test.ts tests/mapFolder.test.ts tests/gameLight.test.ts tests/vehicles.test.ts tests/wizardGameInstall.test.ts tests/cityStudy.test.ts tests/placementGame.test.ts tests/wizardModulesGame.test.ts tests/missionGame.test.ts tests/missionMarkerGame.test.ts tests/missionLook.test.ts",
     "test:full": "vitest run --mode full",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test:e2e": "playwright test",
     "thumbs": "node scripts/render-thumbs.mjs",
-    "portable": "node scripts/build-portable.mjs"
+    "desktop": "node scripts/build-portable.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
@@ -40,6 +40,7 @@
     "@types/react-dom": "^18.3.0",
     "@types/three": "^0.169.0",
     "@vitejs/plugin-react": "^4.3.2",
+    "esbuild": "^0.21.5",
     "eslint": "^9.13.0",
     "eslint-plugin-react-hooks": "^5.0.0",
     "fake-indexeddb": "^6.2.6",

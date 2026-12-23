@@ -6,6 +6,8 @@ import * as act from '../actions'
 import { getViewer } from '../Viewport'
 import { More } from '../More'
 import { GameFilesButton } from '../RetailMarkerFields'
+import { WeaponPicks } from '../../WeaponPicks'
+import { ModDownload } from '../../ModDownload'
 import { Check, Field, FileButton, NumberInput, Status, infoDialog, toastError } from '../../ui'
 import { statusSentence, triedInGame } from '../../lib/featureStatus'
 import { minimapMode, minimapPad } from '../../lib/minimap'
@@ -14,6 +16,7 @@ import { dataPackStatus, hasGroup, type DataPackStatus } from '../../lib/datapac
 import { db } from '../../lib/db'
 import { GAME_MODES, baseName, dryInteriors, type ProjectSettings } from '../../lib/project'
 import { checkModes, levelEntries, unusedModeMarkers } from '../../lib/levels'
+import { moreStartWeapons, startWeapons } from '../../lib/startWeapons'
 import { MODE_HINTS } from '../../lib/labels'
 import { MP_PACK } from '../../lib/gameFiles'
 import { gameSkyAvailable, gameSkyWanted, SKY_SOURCE } from '../../lib/gameSky'
@@ -33,6 +36,7 @@ export function GameTab() {
   return (
     <>
       <Modes />
+      <StartingWeapons />
       <Weather />
       <Sound />
       <div className="section">
@@ -93,6 +97,23 @@ function Modes() {
           </table>
         </More>
       )}
+    </div>
+  )
+}
+
+/** The weapons players spawn with, given by the mod (startWeapons.ts). */
+export function StartingWeapons() {
+  const s = useEditor((st) => st.project!.settings)
+  const set = useSet()
+  const chosen = startWeapons(s).map((w) => w.id)
+  return (
+    <div className="section">
+      <span className="section-title">Starting weapons <Status id="start_weapons" /></span>
+      <WeaponPicks value={chosen} more={moreStartWeapons(s)} none="The game's own. Choose…" onChange={(ids) => set('Starting weapons', 'start_weapons', ids)} />
+      <span className="faint small">{chosen.length
+        ? "Players get these each time they spawn, with ammo, the first one in hand. It needs the SR1 Map Studio mod in the host's game: without it they get the game's own weapons. Weapons the host turns on in the lobby are given instead of these."
+        : 'Players spawn with what the game gives in each mode. Choosing your own needs the SR1 Map Studio mod in the host\'s game.'}</span>
+      {chosen.length > 0 && <ModDownload />}
     </div>
   )
 }

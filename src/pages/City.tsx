@@ -2,7 +2,8 @@
 // that piece of the city, or scan it (or the whole city) for spots that look finished but aren't: floors you'd
 // fall through and buildings with no roof. Everything is read from this device's game files and stays here.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { NoFolders, canReadGame } from './NeedsSetup'
+import { useOpenWhenDone } from './useOpenWhenDone'
 import { db, requestPersistence } from '../lib/db'
 import { downloadBlob } from '../lib/exporter'
 import { buildCityMap, connectCity, loadCityMap, NeedGameFolder, workerCityScan, workerCityTextures } from '../lib/gameObjects/client'
@@ -11,7 +12,7 @@ import type { CityMap } from '../lib/gameObjects/worker'
 import { MAP, chunksIn, type Hole, type Rect } from '../lib/city/city'
 import { MAX_SIDE, cityProject } from '../lib/city/build'
 import { extent, picture, toGame, toMap } from '../lib/city/picture'
-import { toastError } from '../ui'
+import { Choice, toastError } from '../ui'
 
 const NEAR_STREET = 6
 /** Ready-made squares: the game's own multiplayer maps are 45 to 120 m across; 300 m is the most a cut can be. */
@@ -31,7 +32,7 @@ async function areaTextures(map: CityMap, r: Rect): Promise<{ mb: number; pictur
 const around = (x: number, z: number, half: number): Rect => ({ x0: x - half, z0: z - half, x1: x + half, z1: z + half })
 
 export default function City() {
-  const nav = useNavigate()
+  const openWhenDone = useOpenWhenDone()
   const [map, setMap] = useState<CityMap | null | undefined>(undefined)
   const [progress, setProgress] = useState<string | null>(null)
   const [sel, setSel] = useState<Rect | null>(null)
@@ -91,7 +92,7 @@ export default function City() {
     const p = await cityProject(sel, map, setProgress)
     await db.putProject({ id: p.id, name: p.name, updated_at: p.updated_at, project: p })
     void requestPersistence()
-    nav('/editor/' + p.id + '?first=1')
+    openWhenDone('/editor/' + p.id + '?first=1', p.name)
   })
   const scan = (all: boolean) => map && run('Opening your game files…', async () => {
     await connectCity(true, map)
@@ -127,7 +128,7 @@ export default function City() {
       {!map ? (
         <div className="card col" style={{ gap: 10 }}>
           <p>Read the city from your Saints Reborn install once (about a minute or two); the map is kept on this device after that.</p>
-          <div className="row"><button className="primary" disabled={!!progress} onClick={build}>Choose your game folder and read the city</button>{progress && <span className="small muted">{progress}</span>}</div>
+          <div className="row wrap">{canReadGame() ? <button className="primary" disabled={!!progress} onClick={build}>Choose your game folder and read the city</button> : <NoFolders />}{progress && <span className="small muted">{progress}</span>}</div>
         </div>
       ) : (
         <div className="city-layout">
@@ -137,10 +138,10 @@ export default function City() {
               <span className="section-title">Area</span>
               <div className="row wrap" style={{ gap: 6 }} title="A square of this size round the middle of the area (or of the city)">
                 {PRESETS.map(([m, label]) => (
-                  <button key={m} className={'sm' + (sel && size(sel)[0] === m && size(sel)[1] === m ? ' on' : '')} onClick={() => {
+                  <Choice key={m} on={!!sel && size(sel)[0] === m && size(sel)[1] === m} onClick={() => {
                     const [cx, cz] = sel ? [(sel.x0 + sel.x1) / 2, (sel.z0 + sel.z1) / 2] : [0, 400]
                     setSel(around(cx, cz, m / 2))
-                  }}>{label}</button>
+                  }}>{label}</Choice>
                 ))}
               </div>
               {sel ? <>

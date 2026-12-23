@@ -107,22 +107,26 @@ export async function removeAsset(index: number): Promise<boolean> {
   return true
 }
 
-export function duplicateItem(index: number) {
+/** How far a copy lands from what it's a copy of (2 m each way): on top of it, it would look like nothing happened. */
+export const COPY_OFFSET = 4
+
+/** `to`: where in the list the copy goes, right after the original unless given. */
+export function duplicateItem(index: number, by = COPY_OFFSET, to = index + 1) {
   const p = currentProject()
   const it = p?.scene_items[index]
   if (!p || !it) return
   if (isGlass(it) && p.scene_items.filter(isGlass).length >= catalogs.limits.max_native_objects) throw new UserError(`This build supports up to ${catalogs.limits.max_native_objects} native objects.`)
-  update('Duplicate ' + it.name, (d) => { d.scene_items.splice(index + 1, 0, { ...structuredClone(it), uid: uid(), name: it.name + ' Copy' }) })
-  useEditor.getState().select({ kind: 'item', index: index + 1 })
-  log('Duplicated ' + it.name + ' at the same transform; move it with the gizmo.')
+  update('Duplicate ' + it.name, (d) => { d.scene_items.splice(to, 0, { ...structuredClone(it), uid: uid(), name: it.name + ' Copy', position: [it.position[0] + by, it.position[1], it.position[2] + by] }) })
+  useEditor.getState().select({ kind: 'item', index: to })
+  log('Duplicated ' + it.name + (by ? ', shifted a little so you can see it.' : '.'))
 }
 
 export function removeItem(index: number) {
   const it = currentProject()?.scene_items[index]
   if (!it) return
   update('Remove ' + it.name, (d) => { d.scene_items.splice(index, 1) })
-  const n = currentProject()!.scene_items.length
-  useEditor.getState().select(n ? { kind: 'item', index: Math.min(index, n - 1) } : null)
+  // Nothing takes its place in the selection: a second press of Delete would take that too.
+  useEditor.getState().select(null)
 }
 
 export function moveItem(index: number, to: number) {

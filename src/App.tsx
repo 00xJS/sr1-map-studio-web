@@ -8,8 +8,12 @@ import Home from './pages/Home'
 import Connect from './pages/Connect'
 import { OpenOrImport } from './pages/OpenOrImport'
 import About from './pages/About'
+import { RouteEffects } from './pages/RouteEffects'
 import { ThemeToggle } from './ThemeToggle'
 import { PORTABLE, SITE_URL } from './lib/portable'
+import { AiAppHost } from './mcp/AiAppHost'
+import { UpdateNote } from './pages/UpdateNote'
+import { AutoSetup } from './pages/AutoSetup'
 
 const Editor = lazy(() => import('./editor/EditorPage'))
 const Hub = lazy(() => import('./pages/Hub'))
@@ -25,6 +29,7 @@ const Missions = lazy(() => import('./pages/Missions'))
 const MissionEditor = lazy(() => import('./pages/MissionEditor'))
 const OpenMapHost = lazy(() => import('./pages/OpenMapDialog'))
 const Proven = lazy(() => import('./pages/Proven'))
+const Settings = PORTABLE ? lazy(() => import('./pages/Settings')) : null
 // Development only: checking the game library's names and roles against pictures.
 const GameLabels = import.meta.env.DEV ? lazy(() => import('./pages/GameLabels')) : null
 
@@ -49,6 +54,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {hubEnabled ? <NavLink to="/showcase">Showcase</NavLink> : accountsEnabled && <NavLink to="/gallery" title="Maps to play in the browser, built from the site's own pieces">Gallery</NavLink>}
           <NavLink to="/connect" title="Connect your game: the data pack, your game folder and library, the maps folder and an AI key">Connect</NavLink>
           <NavLink to="/about">About</NavLink>
+          {PORTABLE && <NavLink to="/settings" title="Updates, and building maps with an AI app">Settings</NavLink>}
           {admin && <NavLink to="/admin/labels" title="Your labelling desk (only you see this)">Labels</NavLink>}
         </nav>
         <OpenOrImport />
@@ -57,10 +63,10 @@ export function Shell({ children }: { children: ReactNode }) {
           : <Link to="/account" className="btn">Sign in</Link>)}
         <ThemeToggle />
       </header>
-      {children}
+      <ErrorBoundary label="This page hit an error">{children}</ErrorBoundary>
       <footer className="site-footer">
         <span>Free and open source. Original SR1 Map Studio by <Kewizzle /> · Rebuilt and expanded for the web by <ZeroXJS /></span>
-        {PORTABLE && <span>Portable version · <Link to="/about#portable">How it works</Link> · <a href={SITE_URL} target="_blank" rel="noreferrer">Online version</a></span>}
+        {PORTABLE && <span>Desktop version · <Link to="/about#desktop">How it works</Link> · <a href={SITE_URL} target="_blank" rel="noreferrer">Online version</a></span>}
         <a href="https://github.com/00xJS/sr1-map-studio-web" target="_blank" rel="noreferrer">Source on GitHub</a>
       </footer>
     </div>
@@ -70,7 +76,7 @@ export function Shell({ children }: { children: ReactNode }) {
 const HubOff = () => (
   <div className="page page-narrow">
     <h1>Showcase</h1>
-    <p className="muted">The public Showcase is turned off on this site. To share a map, use <b>Backup</b> on <Link to="/">My maps</Link> and send the <code>.sr1map.zip</code>; the other person opens it with <b>Import project…</b>.</p>
+    <p className="muted">The public Showcase is turned off on this site. To share a map, use <b>Backup</b> on <Link to="/">My maps</Link> and send the <code>.sr1map.zip</code>; the other person opens it with <b>Open or import…</b>.</p>
   </div>
 )
 
@@ -82,6 +88,7 @@ const Loading = () => <div className="page"><p className="muted">Loading…</p><
 export default function App() {
   return (
     <>
+      {PORTABLE && <><AiAppHost /><UpdateNote /><AutoSetup /></>}
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/editor/:id" element={<ErrorBoundary label="The editor hit an error"><Editor /></ErrorBoundary>} />
@@ -96,6 +103,7 @@ export default function App() {
           <Route path="/game-pieces" element={<Shell><ErrorBoundary label="The game pieces page hit an error"><Suspense fallback={null}><GamePiecesCheck /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/admin/labels" element={<Shell><ErrorBoundary label="The labelling desk hit an error"><Suspense fallback={null}><AdminLabels /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/connect" element={<Shell><Connect /></Shell>} />
+          {Settings && <Route path="/settings" element={<Shell><ErrorBoundary label="The settings page hit an error"><Suspense fallback={null}><Settings /></Suspense></ErrorBoundary></Shell>} />}
           <Route path="/setup" element={<Navigate to="/connect" replace />} />
           <Route path="/about" element={<Shell><About /></Shell>} />
           <Route path="/proven" element={<Shell><ErrorBoundary label="The tried-in-game page hit an error"><Suspense fallback={null}><Proven /></Suspense></ErrorBoundary></Shell>} />
@@ -109,6 +117,7 @@ export default function App() {
           <Route path="*" element={<Shell><div className="page"><h1>Page not found</h1><Link to="/">Back to my maps</Link></div></Shell>} />
         </Routes>
       </Suspense>
+      <RouteEffects />
       <OpenMap />
       <Dialogs />
       <Toasts />

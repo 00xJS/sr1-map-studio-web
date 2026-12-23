@@ -67,7 +67,7 @@ export function TextureStudio({ index, mat, onClose }: { index: number; mat: str
   })
 
   return (
-    <Modal title={`Texture for ${mat}`} onClose={onClose} wide footer={<>
+    <Modal title={`Texture for ${mat}`} onClose={onClose} wide keepOpen footer={<>
       <Field label="Surface (footsteps, impacts)">
         <select value={surface} onChange={(e) => setSurface(+e.target.value)}>
           {catalogs.surface_types.map((n, i) => <option key={n} value={i}>{n}</option>)}

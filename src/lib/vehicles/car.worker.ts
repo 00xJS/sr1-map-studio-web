@@ -17,18 +17,7 @@ export type CarReply = { id: number; ok: true; value: unknown } | { id: number; 
 
 const post = (m: CarReply, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer)
 
-/** Byte ranges of a URL, shaped like the Blob slices openVpp reads (development only). */
-function rangeSource(url: string, size: number): Blob {
-  const slice = (a = 0, b = size) => ({
-    async arrayBuffer() {
-      const r = await fetch(url, { headers: { Range: `bytes=${a}-${Math.min(b, size) - 1}` } })
-      if (r.status !== 206 && r.status !== 200) throw new Error('could not read ' + url)
-      return r.arrayBuffer()
-    },
-  })
-  return { size, slice } as unknown as Blob
-}
-const open = (src: PackSource, label: string) => openVpp(src instanceof Blob ? src : rangeSource(src.url, src.size), label)
+const open = (src: PackSource, label: string) => openVpp(src, label)
 
 let cmesh: Promise<Vpp> | null = null
 let variants: Promise<Vpp> | null = null

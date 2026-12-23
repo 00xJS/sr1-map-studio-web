@@ -505,6 +505,7 @@ describe('city modules: only ones with walls', () => {
     const o = { setting: 'downtown' as const, seed: 1, rule, groups: [] }
     const without = new GameCity([bad], o)
     expect([without.stats.hollow, without.ready]).toEqual([1, false])
+    expect(without.stats.leftOut).toEqual([{ name: 'bad', why: 'Open at street level, with no walls or floors of its own' }])
     const checked = new GameCity([bad], { ...o, cityLabels: { groups: {}, modules: { bad: { ok: true } } } })
     expect([checked.stats.hollow, checked.ready]).toEqual([0, true])
     // The mark follows the module it was made for when a rebuild has given it another id.

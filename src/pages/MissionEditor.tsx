@@ -7,17 +7,21 @@ import { HudIcon, MissionView3D } from '../editor/MissionView3D'
 import { catalogs } from '../lib/catalogs'
 import { chunksIn } from '../lib/city/city'
 import { downloadBlob } from '../lib/exporter'
-import { buildCityMap, connectCity, loadCityMap, NeedGameFolder, workerCityFloors } from '../lib/gameObjects/client'
+import { buildCityMap, connectCity, loadCityMap, NeedGameFolder, useGameObjects, workerCityFloors, workerCityRoom } from '../lib/gameObjects/client'
 import type { CityMap } from '../lib/gameObjects/worker'
 import { canExport, checkMission } from '../lib/mission/check'
 import { pickFloor, type Floor } from '../lib/mission/floors'
+import { logoFromFile } from '../lib/mission/logoFile'
+import { ICON, iconPixels, LOGO, signPixels, type OwnMarker } from '../lib/mission/marker'
 import { missionZip, zipName } from '../lib/mission/mod'
 import {
-  atOnce, BYSTANDERS, COMES, comesOf, ENEMY_WEAPONS, FRIENDS, GANGS, hasCrew, MAX_CROWD, MAX_EXTRAS, MAX_GROUP, MAX_STEPS, newEnemy, newMission, newStep, OBJECTS, PICKUPS, ROLES, SLOTS, spot, STEP_KINDS, stepCentre, stepLabel, WEAPONS,
-  type Comes, type Enemy, type Extra, type Friend, type Mission, type Slot, type Step, type StepKind, type Toughness,
+  atOnce, BYSTANDERS, COMES, comesOf, ENEMY_WEAPONS, FRIENDS, GANGS, hasCrew, LOOKS, MAX_CROWD, MAX_EXTRAS, MAX_GROUP, MAX_START_WEAPONS, MAX_STEPS, newEnemy, newMission, newStep, OBJECTS, PICKUPS, ROLES, moreWeapons, SLOTS, spot, STEP_KINDS, stepCentre, stepLabel, WEAPONS,
+  type Comes, type Enemy, type Extra, type Friend, type Look, type Mission, type Slot, type Step, type StepKind, type Toughness,
 } from '../lib/mission/model'
-import { charLabel, extraName, firstPart, pinsOf, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
+import { charLabel, extraName, firstPart, pinsOf, roomAsk, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
+import { roomKey, SIGHT, type Room, type RoomAsk } from '../lib/mission/room'
 import { getMission, listMissions, saveMission } from '../lib/mission/store'
+import { WeaponPicks } from '../WeaponPicks'
 import { Check, Field, NumberInput, Status, toast, toastError } from '../ui'
 
 /** What the next click on the map puts down. */
@@ -53,6 +57,34 @@ function Pick<T extends string>({ value, options, onChange, label }: { value: T;
       {!options.some(([v]) => v === value) && <option value={value}>{value}</option>}
       {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select>
+  )
+}
+/** A small picture from its pixels. */
+function Pixels({ rgba, side, label }: { rgba: Uint8Array; side: number; label: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => { const g = ref.current?.getContext('2d'); if (g) { const d = g.createImageData(side, side); d.data.set(rgba); g.putImageData(d, 0, 0) } }, [rgba, side])
+  return <canvas ref={ref} width={side} height={side} role="img" aria-label={label} style={{ width: 56, height: 56, borderRadius: 6 }} />
+}
+/** The mission's own marker: its colour, and a logo if it has one. */
+function MarkerFields({ marker, onChange }: { marker: OwnMarker; /** `done` false while a colour is still being chosen: it's one undo step in all. */ onChange: (m: OwnMarker, done: boolean) => void }) {
+  const file = useRef<HTMLInputElement>(null)
+  const sign = useMemo(() => signPixels(marker), [marker]), icon = useMemo(() => iconPixels(marker), [marker])
+  const pick = async (f: File | undefined) => { if (f) try { onChange({ ...marker, logo: await logoFromFile(f) }, true) } catch (e) { toastError(e) } }
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <Field label="Its color"><input type="color" value={marker.color} onChange={(e) => onChange({ ...marker, color: e.target.value }, false)} onBlur={() => onChange(marker, true)} /></Field>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <input ref={file} type="file" accept="image/*" hidden aria-label="Logo picture" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+        <button type="button" className="sm" onClick={() => file.current?.click()}>{marker.logo ? 'Change the logo' : 'Add a logo'}</button>
+        {marker.logo && <button type="button" className="sm quiet" onClick={() => onChange({ color: marker.color }, true)}>Remove the logo</button>}
+      </div>
+      <div className="row" style={{ gap: 10 }}>
+        {sign && <Pixels rgba={sign} side={LOGO} label="The sign in the street" />}
+        <Pixels rgba={icon} side={ICON} label="The icon on the map" />
+        <span className="small muted">{sign ? 'The turning sign in the street, and the icon on the map.' : "The icon on the map. In the street, the gang's emblem turns in your color."}</span>
+      </div>
+      <span className="small muted">{marker.logo ? 'A square picture with a see-through background works best. The color shows behind it. ' : ''}The game makes the marker from its own files on your PC. Only your color and logo are in the mod.</span>
+    </div>
   )
 }
 const VEHICLES = catalogs.vehicles.map(([l, v]) => [v, l] as const)
@@ -156,6 +188,30 @@ export default function MissionEditor() {
   }, [map, readFloors])
   useEffect(() => { void fill() }, [m, fill])
 
+  /** The room at a place, read once; null without the game files (nobody is asked for them just for this). */
+  const roomsRead = useRef(new Map<string, Room>()), [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(roomsRead.current)
+  const readRoom = useCallback(async (a: RoomAsk): Promise<Room | null> => {
+    const k = roomKey(a), known = roomsRead.current.get(k)
+    if (known || !map) return known ?? null
+    try {
+      await connectCity(false, map)
+      const r = await workerCityRoom(a, chunksIn(map.summaries, { x0: a.x - SIGHT, z0: a.z - SIGHT, x1: a.x + SIGHT, z1: a.z + SIGHT }))
+      roomsRead.current.set(k, r)
+      setRooms(new Map(roomsRead.current))
+      return r
+    } catch { return null }
+  }, [map])
+  // Everything placed is looked at a moment after the last change, one place at a time.
+  const connected = useGameObjects((s) => s.connected)
+  useEffect(() => {
+    let gone = false
+    const t = setTimeout(async () => {
+      const todo = m && !before.current ? pinsOf(m).flatMap((p) => { const a = roomAsk(p); return a && !roomsRead.current.has(roomKey(a)) ? [a] : [] }) : []
+      for (const a of todo) if (gone || !(await readRoom(a))) break
+    }, 300)
+    return () => { gone = true; clearTimeout(t) }
+  }, [m, readRoom, connected])
+
   // The floors at the selected place, for choosing another (a roof, under a bridge).
   const at = m && sel ? spotOf(m, sel) : null
   const selKey = sel ? JSON.stringify(sel) : ''
@@ -192,7 +248,7 @@ export default function MissionEditor() {
     else if (tool.put === 'extra' ? m.extras.length + 1 >= MAX_EXTRAS : tool.put !== 'enemy' || (t.at === 'step' && t.part + 1 >= MAX_CROWD)) setTool(null)
   }
 
-  const issues = useMemo(() => (m ? checkMission(m, others) : []), [m, others])
+  const issues = useMemo(() => (m ? checkMission(m, others, (a) => rooms.get(roomKey(a))) : []), [m, others, rooms])
   const pins = useMemo(() => (m ? pinsOf(m) : []), [m])
   const path = useMemo(() => (m ? [...(m.start ? [m.start] : []), ...m.steps.flatMap((s) => { const c = stepCentre(s); return c ? [c] : [] })] : []), [m])
 
@@ -201,13 +257,13 @@ export default function MissionEditor() {
   const like = hasCrew(last) ? last.enemies[last.enemies.length - 1] : undefined
   const ghost = useMemo((): Pin | null => {
     if (!tool || !m) return null
-    const at = spot(0, 0, 0), empty = { ...newMission(), slot: m.slot }
+    const at = spot(0, 0, 0), empty: Mission = { ...newMission(), slot: m.slot, look: m.look, marker: m.marker }
     if (tool.put === 'start') empty.start = at
     else if (tool.put === 'step') empty.steps = [newStep(tool.kind, at)]
     else if (tool.put === 'enemy') empty.steps = [{ ...newStep('fight', at), enemies: [newEnemy(at, like)] } as Step]
     else empty.extras = [{ ...tool.like, spot: at }]
     return pinsOf(empty)[0] ?? null
-  }, [tool, m?.slot, like?.char, like?.weapon, like?.spare])
+  }, [tool, m?.slot, m?.look, m?.marker, like?.char, like?.weapon, like?.spare])
   const tally = useMemo(() => {
     const all = pins.filter((p) => p.model?.kind === 'person').length, i = tool?.put === 'enemy' ? tool.step : sel?.at === 'step' ? sel.step : -1, s = m?.steps[i]
     return hasCrew(s) ? `Step ${i + 1}: ${atOnce(s)} of ${MAX_GROUP} people at once` : all ? `${all} ${all === 1 ? 'person' : 'people'} in the mission` : ''
@@ -307,6 +363,8 @@ export default function MissionEditor() {
         <div className="col" style={{ gap: 6 }}>
           <span className="small muted">Enemies ({s.enemies.length} placed, {atOnce(s)} of at most {MAX_GROUP} people at once)</span>
           {s.enemies.map((e, j) => enemyRow(s, i, e, j))}
+          <Check checked={!s.locals} onChange={(away) => setStep(i, (c) => ({ ...c, locals: away ? undefined : true }))}>Keep the local gang out of it</Check>
+          {s.locals && <span className="small muted">Gang members who live there can join in. They shoot at rivals, so the step may win or lose itself.</span>}
           <button className="sm" disabled={s.enemies.length >= MAX_CROWD} onClick={() => setTool({ put: 'enemy', step: i })}>Add enemies on the map</button>
         </div>
       )}
@@ -372,7 +430,7 @@ export default function MissionEditor() {
         {map ? (
           flat
             ? <MissionMap map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} onPlace={(x, z) => place(x, z)} onSelect={setSel} onMove={(t, x, z, done) => move(t, x, z, null, done)} onTurn={turn} />
-            : <MissionView3D map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} texts={m.steps.map((s) => s.text)} ghost={ghost} tally={tally} onPlace={place} onSelect={setSel} onMove={move} onTurn={turn} />
+            : <MissionView3D map={map} pins={pins} path={path} selected={sel} placing={hint(tool)} texts={m.steps.map((s) => s.text)} ghost={ghost} tally={tally} onPlace={place} onSelect={setSel} onMove={move} onTurn={turn} onRoom={readRoom} />
         ) : (
           <div className="card col mission-map" style={{ gap: 10 }}>
             <p>The map is drawn from your own game. Read the city once (about a minute or two); it's kept on this device after that.</p>
@@ -441,8 +499,14 @@ export default function MissionEditor() {
             <summary className="section-title">Mission settings</summary>
             <div className="col" style={{ gap: 8, marginTop: 8 }}>
               <Field label="Made by"><input value={m.author} maxLength={40} onChange={(e) => change((c) => ({ ...c, author: e.target.value }))} /></Field>
+              <Field label="Starting weapons" hint="Given to the player when the mission starts, with ammo. The first one is in hand.">
+                <WeaponPicks value={m.weapons} more={m.weapons.length < MAX_START_WEAPONS ? moreWeapons(m.weapons) : []} onChange={(weapons) => change((c) => ({ ...c, weapons }))} />
+              </Field>
               <Field label="Cash for winning" hint="Paid the first time only."><NumberInput value={m.cash} min={0} max={100000} step={100} onChange={(cash) => change((c) => ({ ...c, cash: Math.round(cash) }))} /></Field>
               <Field label="Respect for winning"><NumberInput value={m.respect} min={0} max={10000} step={100} onChange={(respect) => change((c) => ({ ...c, respect: Math.round(respect) }))} /></Field>
+              <Field label="Its look in the game" hint="The marker, the map icon and the title."><Pick label="Its look in the game" value={m.look} options={LOOKS.map((l) => [l.id, l.label] as [Look, string])} onChange={(look) => change((c) => ({ ...c, look }))} /></Field>
+              <Check checked={!!m.marker} onChange={(own) => change((c) => ({ ...c, marker: own ? { color: '#20c0a0' } : undefined }))}>A marker with my own color or logo</Check>
+              {m.marker && <MarkerFields marker={m.marker} onChange={(marker, done) => { if (!done || before.current || marker !== m.marker) change((c) => ({ ...c, marker }), done) }} />}
               <Field label="Its marker appears"><Pick label="Its marker appears" value={m.opens} options={[['intro', 'after the first story mission'], ['now', 'from the start of a new game']]} onChange={(opens) => change((c) => ({ ...c, opens }))} /></Field>
               <Check checked={m.noPolice} onChange={(noPolice) => change((c) => ({ ...c, noPolice }))}>Keep the police out of it</Check>
               <Check checked={m.replay} onChange={(replay) => change((c) => ({ ...c, replay }))}>Can be played again after winning</Check>

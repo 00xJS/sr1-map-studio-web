@@ -1,4 +1,6 @@
 // The camera pad's saved views: the list (Alt+1 … 9 or Shift+1 … 9 go to them), saving where the camera is, deleting one.
+import { useEffect } from 'react'
+import { useMenuKeys } from './menuKeys'
 import { goToView, removeView, saveCurrentView, useSavedViews } from './savedViews'
 import { toast } from '../ui'
 
@@ -6,12 +8,19 @@ export function ViewsMenu() {
   const { views, open } = useSavedViews()
   const close = () => useSavedViews.setState({ open: false })
   const save = () => { const name = saveCurrentView(); if (name) toast(`Saved as ${name}: Alt+${useSavedViews.getState().views.length} comes back to it.`, 'ok', 2400) }
+  const { list, onKeyDown } = useMenuKeys(open, close)
+  // A click elsewhere closes it, as the top bar's menus do.
+  useEffect(() => {
+    if (!open) return
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
   return (
-    <div className="menu-wrap">
+    <div className="menu-wrap" onPointerDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
       <button className={'sm' + (open ? ' on' : '')} title="Saved views (Alt+1 … 9 or Shift+1 … 9)" aria-label="Saved views" aria-expanded={open}
         onClick={() => useSavedViews.setState({ open: !open })}>📍</button>
       {open && (
-        <div className="menu views-menu" role="menu" aria-label="Saved views">
+        <div ref={list} className="menu views-menu" role="menu" aria-label="Saved views">
           {views.map((v, i) => (
             <div className="row" key={i}>
               <button className="menu-item grow" role="menuitem" title={`Alt+${i + 1}`} onClick={() => { goToView(i); close() }}>

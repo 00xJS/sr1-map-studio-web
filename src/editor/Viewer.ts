@@ -71,12 +71,16 @@ export interface ViewOptions {
   plan?: boolean
   /** The site's own shapes and prefabs drawn with retail-style layered surfaces (gameMaterial.ts; the view only). */
   layeredLook?: boolean
+  /** Every light's reach as a circle; without it only the selected light's and the one under the mouse. */
+  lightReach?: boolean
 }
 
 export interface ViewerEvents {
   onPick(sel: ViewOptions['selection'], additive?: boolean): void
   onSurface(point: Vec3, item: number, sourceFace: number, mode: 'click' | 'drop', data?: string, normal?: Vec3): void
   onTransform(kind: 'item' | 'marker' | 'light', index: number, t: { position: Vec3; rotation?: Vec3; scale?: number; yaw?: number }, done: boolean): void
+  /** A click with a tool that puts something down, where there is nothing to put it on. */
+  onNothing?(tool: string): void
   /** Eraser click: whatever is under the cursor (marker, light or object). */
   onErase(target: NonNullable<ViewOptions['selection']>): void
   /** The gizmo moved several objects at once. */
@@ -202,7 +206,8 @@ export class Viewer {
     this.gizmo.addEventListener('objectChange', () => this.emitTransform(false))
     this.loaded.onLoad = () => this.requestRender()
     this.bindInput()
-    this.renderer.domElement.addEventListener('pointermove', (e) => this.moveGhost(e.clientX, e.clientY))
+    this.renderer.domElement.addEventListener('pointermove', (e) => { this.moveGhost(e.clientX, e.clientY); this.moveOverLights(e) })
+    this.renderer.domElement.addEventListener('pointerleave', () => this.setHoverLight(-1))
     this.renderer.domElement.addEventListener('pointerleave', () => { if (this.ghost?.visible) { this.ghost.visible = false; this.requestRender() } })
     this.resizeObs = new ResizeObserver(() => this.resize())
     this.resizeObs.observe(host)
@@ -377,7 +382,7 @@ export class Viewer {
       if (!data) return
       e.preventDefault()
       const hit = this.raycast(e.clientX, e.clientY)
-      const point = hit ? hit.point : this.orbit.target.toArray() as Vec3
+      const point = hit ? hit.point : this.openGround(e.clientX, e.clientY) ?? this.orbit.target.toArray() as Vec3
       this.events.onSurface(point, hit?.item ?? -1, hit?.face ?? -1, 'drop', data, hit?.normal)
     })
   }
@@ -395,6 +400,15 @@ export class Viewer {
 
   /** A surface under the cursor, else the point on the ground; null looking at the sky. */
   pointAt(x: number, y: number): Vec3 | null { return this.picker.point(x, y) }
+
+  /** The height of the map's lowest floor (0 on an empty map), where a piece goes when it's put down beside the map. */
+  private floorY = 0
+
+  /** Where the cursor meets the ground beside the map (or on an empty one), so a first floor has somewhere to go. In
+   *  the plan view the camera is far up, so only the slanted view has a limit: near the horizon a click is miles off. */
+  private openGround(x: number, y: number): Vec3 | null {
+    return this.picker.ground(x, y, this.floorY, this.view.plan ? Infinity : Math.max(400, this.orbit.getDistance() * 4))
+  }
 
   /** Plan view on or off (the gizmo follows the camera that's showing). */
   private setPlan(on: boolean) {
@@ -632,8 +646,12 @@ export class Viewer {
     }
     if (placing) {
       if (surface) this.events.onSurface(surface.point, surface.item, surface.face, 'click', undefined, surface.normal)
-      // Measuring works off the map too: on the ground, at the guide grid's height.
-      else if (placing === 'measure') { const p = this.picker.point(x, y); if (p) this.events.onSurface(p, -1, -1, 'click') }
+      // Measuring works off the map too: on the ground, at the guide grid's height. So do shapes and prefabs.
+      else if (placing === 'measure' || placing === 'shape') {
+        const p = placing === 'shape' ? this.openGround(x, y) : this.picker.point(x, y)
+        if (p) this.events.onSurface(p, -1, -1, 'click')
+        else this.events.onNothing?.(placing)
+      } else this.events.onNothing?.(placing)
       return
     }
     if (handle) { this.events.onPick(handle); return }
@@ -664,9 +682,8 @@ export class Viewer {
   /** Moves the ghost to where a click at (x, y) would place it, snapped like a real placement. */
   private moveGhost(x: number, y: number) {
     if (!this.ghost) return
-    const hit = this.host.dataset.place === 'shape' && !this.walker ? this.raycast(x, y) : null
-    if (!hit) { if (this.ghost.visible) { this.ghost.visible = false; this.requestRender() } return }
-    const p = hit.point
+    const p = this.host.dataset.place === 'shape' && !this.walker ? this.raycast(x, y)?.point ?? this.openGround(x, y) : null
+    if (!p) { if (this.ghost.visible) { this.ghost.visible = false; this.requestRender() } return }
     const r = (v: number) => (this.opts.snap ? Math.round(v / (this.opts.step || 1)) * (this.opts.step || 1) : v)
     this.ghost.position.set(r(p[0]), p[1], r(p[2]))
     this.ghost.visible = true
@@ -953,9 +970,26 @@ export class Viewer {
       ring.scale.setScalar(l.range)
       ;(ring.material as THREE.LineBasicMaterial).color = color
       ;(ring.material as THREE.LineBasicMaterial).opacity = l.enabled ? 0.8 : 0.25
-      const selected = this.opts.selection?.kind === 'light' && this.opts.selection.index === i
-      ring.visible = selected || l.enabled
+      ring.visible = this.reachShown(i)
     })
+  }
+
+  /** The light under the mouse (its reach shows), or -1. */
+  private hoverLight = -1
+  /** A big map's reaches all at once bury the map, so by default only one shows. */
+  private reachShown(i: number) {
+    return !!this.opts.lightReach || i === this.hoverLight || (this.opts.selection?.kind === 'light' && this.opts.selection.index === i)
+  }
+  private moveOverLights(e: PointerEvent) {
+    if (this.walker || e.pointerType === 'touch') return
+    const h = !e.buttons && this.lightRoot.children.length ? this.picker.handle(e.clientX, e.clientY) : null
+    this.setHoverLight(h?.kind === 'light' ? h.index : -1)
+  }
+  private setHoverLight(i: number) {
+    if (i === this.hoverLight) return
+    this.hoverLight = i
+    this.lightRoot.children.forEach((g, k) => { g.children[1].visible = this.reachShown(k) })
+    this.requestRender()
   }
 
   private get many() { return (this.opts.multi?.length ?? 0) > 1 }
@@ -1084,6 +1118,7 @@ export class Viewer {
     const all = new THREE.Box3().setFromObject(this.mapRoot).union(new THREE.Box3().setFromObject(this.batch.root))
     const floor = all.isEmpty() ? box.min.y : Math.min(all.min.y, box.min.y)
     this.grid.position.y = floor - Math.max(0.05, size * 0.002)
+    this.floorY = floor
     this.scene.add(this.grid)
     this.requestRender()
   }
@@ -1134,6 +1169,9 @@ export class Viewer {
   /** Back to a saved view; the plan view must already match (the editor sets it first). */
   setCameraView(v: CameraView) { if (v.plan === this.view.plan) this.view.setView(v) }
 
+  /** The way the camera looks (for the arrow keys: ahead is away from it). */
+  lookDirection(): Vec3 { return this.camera.getWorldDirection(new THREE.Vector3()).toArray() as Vec3 }
+
   /** Point at the camera target (used to place things "in front of you"). */
   center(): Vec3 { return this.orbit.target.toArray() as Vec3 }
 
@@ -1147,22 +1185,27 @@ export class Viewer {
     return [r(cx - half), r(cz - half), r(cx + half), r(cz + half)]
   }
 
+  /**
+   * Everything drawn over the map for the person editing it, which no picture of the map should show: the grid,
+   * markers (with any car from the player's game), lights' circles, the selection, what a tool is measuring or about
+   * to put down, and the health checks' tiles and lines.
+   */
+  drawings(): THREE.Object3D[] {
+    const onItems = [...this.items.values()].flatMap((n) => (n.overlay ? [n.overlay] : []))
+    return [this.grid, this.markerRoot, this.lightRoot, this.box, this.gizmo.getHelper(), ...this.helpers, ...(this.ghost ? [this.ghost] : []), ...(this.overlay ? [this.overlay] : []), ...onItems]
+  }
+
   /** Straight-down picture of `rect` for the minimap (viewer/capture.ts). */
   captureTopDown(o: { size: number; rect: MinimapRect; mirror?: boolean }): Promise<Blob | null> {
-    return captureTopDown(this, [this.markerRoot, this.lightRoot, this.grid, this.box, this.gizmo.getHelper(), ...this.helpers, ...(this.ghost ? [this.ghost] : [])], o)
+    return captureTopDown(this, this.drawings(), o)
   }
 
   /**
-   * The view as the camera sees it, for the map's thumbnail, its loading picture and a share's preview. Leaves out
-   * the editor's own drawings and anything a marker draws from the player's game (the car at a Vehicle spawn).
+   * The view as the camera sees it, for the map's thumbnail, its loading picture and a share's preview, without the
+   * editor's own drawings.
    */
   capture(width = 640, height = 360): Promise<Blob | null> {
-    return captureView({ ...this.captureHost(), camera: this.view.perspective() }, [this.box, this.gizmo.getHelper(), ...this.helpers, ...(this.ghost ? [this.ghost] : []), ...this.markerModels()], width, height)
-  }
-
-  /** What markers draw from the player's game (vehicleModels.ts: a Vehicle spawn's car). */
-  private markerModels(): THREE.Object3D[] {
-    return this.markerRoot.children.flatMap((g) => { const car = g.getObjectByName('vehicle'); return car ? [car] : [] })
+    return captureView({ ...this.captureHost(), camera: this.view.perspective() }, this.drawings(), width, height)
   }
 
   /**
@@ -1235,7 +1278,9 @@ function markerObject(type: string): THREE.Group {
 
 function lightObject(): THREE.Group {
   const g = new THREE.Group()
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffd9a6 }))
+  // Seen (and clicked) through walls, as the spawns' markers are.
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffd9a6, depthTest: false, transparent: true, opacity: 0.95 }))
+  bulb.renderOrder = 10
   const pts: THREE.Vector3[] = []
   for (let i = 0; i < 64; i++) { const a = (i / 64) * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))) }
   const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffd9a6, transparent: true, opacity: 0.8 }))

@@ -2,14 +2,32 @@
 --
 -- The one mod for everything made with SR1 Map Studio. patch.lua puts the
 -- missions in the missions folder into the game before it starts; this file
--- is for testing maps:
+-- gives them their look and is for testing maps:
+--   looks.lua     which gang's marker and title each mission has, or the
+--                 marker of its own that marker.lua made for it;
 --   surfaces.lua  custom textures get the surface their name asks for
 --                 (footsteps and bullet impacts), not concrete;
 --   reload.lua    reloads the multiplayer map you're playing, on a key or
 --                 by itself when the map is installed again;
+--   loadout.lua   gives players the weapons the map says they start with;
 --   playtest.lua  records where you went, fell, got stuck or pressed End,
 --                 in a text file for each match.
 -- Settings are in mod.ini. Written for Lua 5.4 (Windows) and 5.5 (Mac).
+
+local function setting(name, default)
+  local v = wml.setting(name, default)
+  if type(default) == "string" then
+    v = tostring(v)
+    if v == '""' then v = "" end
+  end
+  return v
+end
+
+if setting("missions", true) == true then
+  -- Without it the missions still work, in the look of the names they have.
+  local ok, err = pcall(function() require("looks").install() end)
+  if not ok then wml.log("Mission looks off: " .. tostring(err)) end
+end
 
 -- The map helpers used to be a mod of their own. With that one still on,
 -- everything here would happen twice, so this leaves the maps to it. It is
@@ -39,15 +57,6 @@ if old then
   return
 end
 
-local function setting(name, default)
-  local v = wml.setting(name, default)
-  if type(default) == "string" then
-    v = tostring(v)
-    if v == '""' then v = "" end
-  end
-  return v
-end
-
 local debug = setting("debug", false) == true
 
 if setting("surface_fix", true) == true then
@@ -69,6 +78,11 @@ wml.hook(0x82209E30, function(ctx)
   ctx:call_original()
   RELOAD.update(ctx)
 end)
+
+if setting("start_weapons", true) == true then
+  local ok, err = pcall(function() require("loadout").install(RELOAD, debug) end)
+  if not ok then wml.log("Starting weapons off: " .. tostring(err)) end
+end
 
 if setting("playtest_log", true) == true then
   -- A missing or broken playtest.lua turns the log off, not the mod.

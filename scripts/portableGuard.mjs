@@ -1,4 +1,4 @@
-// What may never be in the portable download: files from the game, and secrets. Checked on every file the build is
+// What may never be in the desktop download: files from the game, and secrets. Checked on every file the build is
 // about to zip (scripts/build-portable.mjs), and tested in tests/portable.test.ts.
 
 /** The only kinds of file app/ may hold. A game file (.vpp_xbox2, .bbchunk_xbox2, .xtbl, .cts…) is none of them. */

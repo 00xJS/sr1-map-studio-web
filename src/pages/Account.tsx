@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { accountsEnabled, backendMode, hubEnabled, setUser, useAuthReady, useBackend, useUser, type CloudProjectMeta, type HubMapMeta, type HubReport, type User } from '../lib/backend'
 import { db } from '../lib/db'
 import { fmtBytes } from '../lib/files'
-import { Avatar, Field, confirmDialog, timeAgo, toast, toastError, useBusy } from '../ui'
+import { Avatar, Field, LoadFailed, confirmDialog, timeAgo, toast, toastError, useBusy } from '../ui'
 import { openCloudProject } from './CloudSection'
 import { AccountsOff, HubCard } from './Hub'
 import { SharePictures, ShareReports } from './ShareReports'
@@ -29,7 +29,7 @@ function SignIn() {
     <div className="page page-narrow">
       <div className="hero" style={{ paddingTop: 8 }}>
         <h1>Sign <b>in</b></h1>
-        <p>An account adds cloud saves (open your maps on any device) and lets you publish to and remix from the Showcase. Your Saints Row game files and data pack never leave this device.</p>
+        <p>An account adds cloud saves (open your maps on any device){hubEnabled ? ' and lets you publish to and remix from the Showcase' : hostedShares ? ', makes play links that don\'t expire and lets you put maps in the Gallery' : ''}. Your Saints Row game files and data pack never leave this device.</p>
       </div>
       {local && <div className="callout warn"><p className="small">Local test server: accounts, cloud saves and the Showcase are simulated in this browser. Signing in is instant and the first account becomes a moderator.</p></div>}
       <div className="card">
@@ -93,7 +93,8 @@ function CloudSaves() {
   const navigate = useNavigate()
   const [items, setItems] = useState<CloudProjectMeta[] | null>(null)
   const [run, busy] = useBusy()
-  const load = () => b?.listCloudProjects().then(setItems, toastError)
+  const [failed, setFailed] = useState(false)
+  const load = () => { setFailed(false); return b?.listCloudProjects().then(setItems, () => setFailed(true)) }
   useEffect(() => { void load() }, [b])
   const remove = (p: CloudProjectMeta) => run(async () => {
     if (!(await confirmDialog('Delete cloud save?', `"${p.name}" is removed from the cloud. A copy on this device, if there is one, is kept.`, { confirm: 'Delete', danger: true }))) return
@@ -105,7 +106,7 @@ function CloudSaves() {
   return (
     <section className="col">
       <div className="section-title">Cloud saves</div>
-      {!items ? <p className="muted">Loading…</p> : items.length === 0 ? (
+      {failed ? <LoadFailed what="your cloud saves" onRetry={() => void load()} /> : !items ? <p className="muted">Loading…</p> : items.length === 0 ? (
         <p className="muted">Nothing here yet. In the editor, use <b>Save to cloud</b> to keep a copy in your account.</p>
       ) : (
         <div className="list cloud-list">
@@ -129,11 +130,13 @@ function CloudSaves() {
 function Published() {
   const b = useBackend()
   const [items, setItems] = useState<HubMapMeta[] | null>(null)
-  useEffect(() => { b?.myPublished().then(setItems, toastError) }, [b])
+  const [failed, setFailed] = useState(false)
+  const load = () => { setFailed(false); return b?.myPublished().then(setItems, () => setFailed(true)) }
+  useEffect(() => { void load() }, [b])
   return (
     <section className="col">
       <div className="section-title">My published maps</div>
-      {!items ? <p className="muted">Loading…</p> : items.length === 0
+      {failed ? <LoadFailed what="your published maps" onRetry={() => void load()} /> : !items ? <p className="muted">Loading…</p> : items.length === 0
         ? <p className="muted">You haven't published anything yet. Open a map in the editor and choose <b>Publish</b>. <Link to="/showcase">Browse the Showcase</Link></p>
         : <div className="grid-cards">{items.map((m) => <HubCard key={m.id} m={m} />)}</div>}
     </section>

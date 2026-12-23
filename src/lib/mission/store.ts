@@ -10,10 +10,12 @@ export async function listMissions(): Promise<Mission[]> {
 }
 export const getMission = async (id: string) => (await listMissions()).find((m) => m.id === id)
 
-// One write at a time: two quick saves would each start from the same list.
+// What can't be read (saved by a newer version) is kept as it is. One write at a time: two quick saves would each
+// start from the same list.
 let last: Promise<unknown> = Promise.resolve()
+const unread = (raw: unknown[]) => raw.filter((m) => { try { readMission(m); return false } catch { return true } })
 const change = (f: (all: Mission[]) => Mission[]) => {
-  const p = last.then(async () => db.setMeta(KEY, f(await listMissions())))
+  const p = last.then(async () => db.setMeta(KEY, [...f(await listMissions()), ...unread((await db.getMeta<unknown[]>(KEY)) ?? [])]))
   last = p.catch(() => {})
   return p
 }

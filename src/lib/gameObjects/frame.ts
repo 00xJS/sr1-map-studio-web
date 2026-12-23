@@ -6,6 +6,8 @@
 import type { Part, Tex } from '../sampleKit'
 import type { WizardSetting } from '../mapWizard'
 import type { GameObjectEntry } from './indexer'
+import { DISTRICT_SETTINGS } from './cityStudy'
+import type { TextureInfo, TextureLibrary, TextureUse } from './textureUse'
 
 export interface FrameLook {
   ground?: Tex
@@ -82,9 +84,50 @@ const PREFS: Record<WizardSetting, Record<SettingSlot, string[]>> = {
 
 const stem = (t: string) => t.toLowerCase().replace(/\.[^.]+$/, '')
 
-/** The frame's textures for a setting, from the models in the library that carry them (the lightest of each). */
-export function frameLook(entries: GameObjectEntry[], setting: WizardSetting): FrameLook {
-  const prefs: Record<Slot, string[]> = { ...COMMON, ...PREFS[setting] }
+/** What a picture may be used for in the game to go on each part of the frame, most fitting first (textureUse.ts). */
+const USES: Record<Slot, TextureUse[]> = {
+  ground: ['road', 'ground', 'sidewalk'], road: ['road'], walk: ['sidewalk', 'ground'], grass: ['ground'], rock: ['ground', 'wall'],
+  wall: ['wall'], wallTop: ['ground', 'sidewalk', 'wall', 'trim', 'roof'], deckTop: ['floor', 'ground', 'sidewalk', 'wall'], deckSide: ['wall', 'trim', 'ground'],
+  cross: ['decal', 'road'], line: ['decal', 'road'],
+}
+/** How sure a judgement has to be to count for or against a picture. */
+const SURE = 0.7
+/** Least area (m²) of it in the city, and placed models wearing it, for a picture picked by its use alone. */
+const COMMON_ENOUGH = { area: 5000, worn: 20 }
+/** Parts of the frame a picture may be picked for by its use alone (the others need a certain look: grass, a wooden deck). */
+const BY_USE: ReadonlySet<Slot> = new Set<Slot>(['wall'])
+/** Pictures of brick, stone and concrete, by the surface in their names. */
+const MASONRY = /_c[oe]\.\w+$/
+/** Whole far-away copies of buildings, painted on one picture: never a surface. */
+const WHOLE_BUILDING = /_al[a-c]?\d*|flat-|_mp\d*\./
+
+/**
+ * The pictures for one part of the frame, best first: the ones named for it in their order, less any the game surely
+ * uses for something else (a trim on a wall), which come last. On walls the ones it uses as walls go before the ones
+ * nothing sure is known of, and when there are none, the commonest wall picture of the setting's own districts does.
+ */
+export function byUse(slot: Slot, named: string[], setting: WizardSetting, uses: TextureLibrary | null | undefined, worn: (stem: string) => boolean): string[] {
+  if (!uses) return named
+  const info = (s: string): TextureInfo | undefined => uses.textures[s + '.tga']
+  const fits = (s: string) => { const i = info(s); return !!i && USES[slot].includes(i.use.value) }
+  const have = named.filter(worn), wrong = have.filter((s) => (info(s)?.use.sure ?? 0) >= SURE && !fits(s)), may = have.filter((s) => !wrong.includes(s))
+  if (!BY_USE.has(slot)) return [...may, ...wrong]
+  const good = may.filter(fits), rest = may.filter((s) => !fits(s))
+  if (good.length) return [...good, ...rest, ...wrong]
+  const here = (i: TextureInfo) => !!i.districts?.slice(0, 3).some((d) => DISTRICT_SETTINGS[d]?.includes(setting))
+  const found = Object.values(uses.textures)
+    .filter((i) => i.use.value === USES[slot][0] && i.use.sure >= SURE && MASONRY.test(i.tex) && i.area >= COMMON_ENOUGH.area && i.worn >= COMMON_ENOUGH.worn && !WHOLE_BUILDING.test(i.tex) && here(i) && worn(stem(i.tex)))
+    .sort((a, b) => b.area - a.area || (a.tex < b.tex ? -1 : 1)).slice(0, 1).map((i) => stem(i.tex))
+  return [...found, ...rest, ...wrong]
+}
+
+/**
+ * The frame's textures for a setting, from the models in the library that carry them (the lightest of each), chosen by
+ * what the game uses each picture for when the library knows (`uses`).
+ */
+export function frameLook(entries: GameObjectEntry[], setting: WizardSetting, uses?: TextureLibrary | null): FrameLook {
+  const all = new Set(entries.flatMap((e) => e.tex.map(stem)))
+  const prefs = Object.fromEntries(Object.entries({ ...COMMON, ...PREFS[setting] }).map(([slot, names]) => [slot, byUse(slot as Slot, names, setting, uses, (s) => all.has(s))])) as Record<Slot, string[]>
   const wanted = new Set(Object.values(prefs).flat())
   const carrier = new Map<string, { e: GameObjectEntry; tex: string }>()
   for (const e of entries) for (const t of e.tex) {

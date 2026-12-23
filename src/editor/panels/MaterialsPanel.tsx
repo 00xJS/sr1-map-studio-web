@@ -85,7 +85,7 @@ export function MaterialsPanel() {
                     </div>
                   </td>
                   <td>
-                    <input type="checkbox" checked={r.alpha} disabled={r.native} title={r.native ? 'Use the Scene tab opacity control for custom breakables. Fixed panes use their glass style.' : ''}
+                    <input type="checkbox" checked={r.alpha} disabled={r.native} title={r.native ? 'Breakables: select the object and use Opacity under More settings. Fixed panes keep their glass look.' : ''}
                       onChange={(e) => update('Use alpha', (d) => { d.scene_items[r.index].alpha[r.mat] = e.target.checked })} />
                   </td>
                   <td>

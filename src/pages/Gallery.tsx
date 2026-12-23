@@ -5,15 +5,16 @@
 // show once a moderator approves them. Play one in the browser, rate it,
 // report it, or remix it into a map of your own.
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useUser } from '../lib/backend'
 import { MODE_NAMES } from '../play/share'
 import { PORTABLE, SITE_URL } from '../lib/portable'
 import { NotOpenYet, hostedShares, listGallery, rateShare, reportShare, type GalleryItem, type GallerySort } from '../play/shareApi'
 import { remixShare } from '../play/remixShare'
-import { toast, toastError, useBusy } from '../ui'
+import { LoadFailed, toast, useBusy } from '../ui'
 import { HubCard } from './Hub'
 import { RateStars, ReportDialog } from './HubMap'
+import { useOpenWhenDone } from './useOpenWhenDone'
 import './home.css'
 
 const PAGE_SIZE = 24
@@ -27,7 +28,7 @@ const plays = (n: number) => `${n} play${n === 1 ? '' : 's'}`
 
 export default function Gallery() {
   const user = useUser()
-  const navigate = useNavigate()
+  const openWhenDone = useOpenWhenDone()
   const [params, setParams] = useSearchParams()
   const search = params.get('q') || ''
   const sort = (SORTS.find((s) => s.id === params.get('sort'))?.id ?? 'new') as GallerySort
@@ -54,15 +55,18 @@ export default function Gallery() {
   }, [text])
 
   const [closed, setClosed] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     let live = true
+    setFailed(false)
     listGallery({ search, sort, page, pageSize: PAGE_SIZE }).then((r) => live && setRes(r), (e) => {
       if (!live) return
       if (e instanceof NotOpenYet) setClosed(true)
-      else toastError(e)
+      else setFailed(true)
     })
     return () => { live = false }
-  }, [search, sort, page, user?.id])
+  }, [search, sort, page, user?.id, tries])
 
   if (!hostedShares) return (
     <div className="page page-narrow">
@@ -77,11 +81,11 @@ export default function Gallery() {
     </div>
   )
 
-  const remix = (token: string) => run(async () => {
+  const remix = ({ token, title }: GalleryItem) => run(async () => {
     try {
       const id = await remixShare(token, (t) => setProgress({ token, text: t }))
       toast('Remix created in My maps.', 'ok')
-      navigate(`/editor/${id}`)
+      openWhenDone(`/editor/${id}`, title)
     } finally { setProgress(null) }
   })
   const rate = (m: GalleryItem, stars: number) => run(async () => {
@@ -104,10 +108,10 @@ export default function Gallery() {
       <div className="row wrap">
         <input className="grow" type="search" placeholder="Search maps and authors…" value={text} onChange={(e) => setText(e.target.value)} style={{ minWidth: 200 }} aria-label="Search maps" />
         <div className="btn-group" role="group" aria-label="Sort">
-          {SORTS.map((s) => <button key={s.id} className={sort === s.id ? 'on' : ''} onClick={() => setParam({ sort: s.id === 'new' ? null : s.id })}>{s.label}</button>)}
+          {SORTS.map((s) => <button key={s.id} className={sort === s.id ? 'on' : ''} aria-pressed={sort === s.id} onClick={() => setParam({ sort: s.id === 'new' ? null : s.id })}>{s.label}</button>)}
         </div>
       </div>
-      {!res ? <p className="muted">Loading…</p> : res.items.length === 0 ? (
+      {failed ? <LoadFailed what="the gallery" onRetry={() => setTries((n) => n + 1)} /> : !res ? <p className="muted">Loading…</p> : res.items.length === 0 ? (
         <div className="card" style={{ alignItems: 'center', textAlign: 'center', padding: 40 }}>
           <h3>{search ? 'No maps match' : 'No maps yet'}</h3>
           <p className="muted">{search ? 'Try other words.' : <>Build a map from shapes and prefabs, choose <b>Share</b> in the editor, and tick <b>List it in the gallery</b>.</>}</p>
@@ -123,7 +127,7 @@ export default function Gallery() {
                 <div className="small faint">{m.modes.map((k) => MODE_NAMES[k] ?? k).join(' · ')}{m.players ? ` · ${m.players} spawn${m.players === 1 ? '' : 's'}` : ''} · {plays(m.plays)}</div>
                 <div className="row wrap small">
                   <Link className="btn sm primary" to={`/play/s/${m.token}`}>Play</Link>
-                  <button className="sm" disabled={busy} onClick={() => remix(m.token)}>{progress?.token === m.token ? `${progress.text}…` : 'Remix in editor'}</button>
+                  <button className="sm" disabled={busy} onClick={() => remix(m)}>{progress?.token === m.token ? `${progress.text}…` : 'Remix in editor'}</button>
                   {user && user.id !== m.author.id && <RateStars value={m.my_rating ?? 0} disabled={busy} onRate={(n) => rate(m, n)} />}
                   <button className="sm quiet" onClick={() => setReporting(m.token)}>Report</button>
                 </div>

@@ -3,6 +3,9 @@
 // these need every prefab.
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Choice } from '../ui'
+import { describeEdit } from '../lib/aiReview'
+import type { PendingEdits } from '../lib/pendingEdits'
 import { SAMPLES, THEMES, THEME_INFO, hasCompact, type Sample, type Theme } from '../lib/samples'
 import { BuildWith, useBuildWith, useGameSource } from './BuildWith'
 import { MapWizard } from './MapWizard'
@@ -19,17 +22,20 @@ function useGame() {
   return { on, setOn, game: on && !!src.entries }
 }
 
-export function GeneratePath(p: PathProps & { initial?: WizardOptions }) {
+/** `extras`: what Describe it had planned on top, when its map is fine-tuned here. */
+export function GeneratePath(p: PathProps & { initial?: WizardOptions; extras?: PendingEdits }) {
   const g = useGame()
+  const [extras, setExtras] = useState(p.extras)
   return (
     <>
       <BuildWith on={g.on} setOn={g.setOn} />
-      <MapWizard initial={p.initial} busy={p.busy} progress={p.progress} footer={p.footer} game={g.game} onCreate={(s) => p.onCreate({ sample: s })} />
+      {extras && <p className="small muted">From your description, once it's built: {extras.actions.map(describeEdit).join('; ')}. <button className="link small" disabled={p.busy} onClick={() => setExtras(undefined)}>Leave these out</button></p>}
+      <MapWizard initial={p.initial} busy={p.busy} progress={p.progress} footer={p.footer} game={g.game} onCreate={(s) => p.onCreate({ sample: s, edits: extras })} />
     </>
   )
 }
 
-export function DescribePath(p: PathProps & { onTune: (o: WizardOptions) => void }) {
+export function DescribePath(p: PathProps & { onTune: (o: WizardOptions, extras?: PendingEdits) => void }) {
   const g = useGame()
   return (
     <>
@@ -74,11 +80,11 @@ export function CatalogPath(p: PathProps & { onBlank?: () => void }) {
       <BuildWith on={g.on} setOn={g.setOn} />
       <div className="row wrap">
         {THEMES.map((t) => (
-          <button key={t} className={'sm' + (theme === t ? ' on' : '')} onClick={() => setTheme(t)}>
+          <Choice key={t} on={theme === t} onClick={() => setTheme(t)}>
             {t} <span className="faint">{SAMPLES.filter((s) => s.theme === t).length}</span>
-          </button>
+          </Choice>
         ))}
-        <button className={'sm' + (theme === 'gallery' ? ' on' : '')} onClick={() => setTheme('gallery')} title="Every object, a category at a time, to check how each looks">🧪 Object gallery</button>
+        <Choice on={theme === 'gallery'} onClick={() => setTheme('gallery')} title="Every object, a category at a time, to check how each looks">🧪 Object gallery</Choice>
       </div>
       {theme === 'gallery' && <Gallery busy={p.busy} onPick={(s) => p.onCreate({ sample: s })} />}
       {theme === 'gallery' && g.game && <span className="faint small">The gallery shows the site's own objects; your game's are on the <Link to="/game-pieces" onClick={p.onClose}>Check game pieces</Link> page.</span>}

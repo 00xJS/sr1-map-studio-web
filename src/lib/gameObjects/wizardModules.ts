@@ -15,12 +15,13 @@ import { over } from '../sampleScale'
 import type { Vec3 } from '../project'
 import { KEEP_OUT, busyness, busyOf, rng, type Half, type Rng, type WizardOptions, type WizardSetting } from '../mapWizard'
 import { UNITS_PER_M } from '../player'
-import { cityModules, groups as cityGroups, type CityGroup, type CityModule, type EdgeKind, type ModuleEdge, type ModulePart, type PartLayer, type PlacementRule, type Side } from './cityModules'
+import { cityModules, groups as cityGroups, structures as cityStructures, type CityGroup, type CityStructure, type CityModule, type EdgeKind, type ModuleEdge, type ModulePart, type PartLayer, type PlacementRule, type Side } from './cityModules'
 import type { GameObjectEntry } from './indexer'
-import { PAINT_LAYER, identify } from './identity'
+import { PAINT_LAYER, identify, type GameIdentity } from './identity'
 import { placementRules } from './placement'
-import { matchCity, withCityLabels, withPlacementLabels, type CityLabels } from './labels'
+import { matchCity, withCityLabels, withLabels, withPlacementLabels, type CityLabels } from './labels'
 import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, exactStandIn, type CityHooks, type PiecesOptions } from './wizardPieces'
+import { chunkSettings, completeParts, held, openOf, structureGroups, structureModules, units } from './wholes'
 
 const M = UNITS_PER_M
 const EPS = 0.05
@@ -266,8 +267,14 @@ export interface CityStats {
   kinds: number
   groups: number
   wallProps: number
-  /** Modules left out because their walls are missing (hollow()). */
+  /** Things put on flat roofs. */
+  roofProps: number
+  /** Modules for this setting left out because their walls are missing (hollow()), and why each was. */
   hollow: number
+  leftOut: { name: string; why: string }[]
+  /** Pieces that came with one they are never without, and pieces left out for want of theirs (wholes.ts). */
+  completed: number
+  dropped: number
   /** Areas left open (a park, how busy, nothing fitting, or the budget spent). */
   open: number
   triangles: number
@@ -280,6 +287,8 @@ export interface CityOptions extends PiecesOptions {
   /** What to build from (the tests pass their own; by default the Stilwater study's, cityModules.ts). */
   modules?: CityModule[]
   groups?: CityGroup[]
+  /** Joined pieces to place as one (the library's own by default; none when the tests pass their own modules). */
+  structures?: CityStructure[]
   rule?: (e: GameObjectEntry) => PlacementRule
   /** The player's corrections to modules and groups (labels.ts: the ones marked wrong are left out). */
   cityLabels?: CityLabels
@@ -292,6 +301,19 @@ function libraryRule(entries: GameObjectEntry[], o: CityOptions): (e: GameObject
   if (!rules) rulesFor.set(entries, rules = placementRules(entries))
   const base = (e: GameObjectEntry) => rules!.get(e.id) ?? { attach: 'ground', mayVary: ['turn'] } as PlacementRule
   return o.labels ? withPlacementLabels(o.labels, base) : base
+}
+
+/** The structures that stand on their own, as the wizard places them: buildings, and things for open ground. */
+const standing = (all: CityStructure[], lib: Map<string, GameObjectEntry>, mods: CityModule[]) => {
+  const where = all.length ? chunkSettings(mods) : new Map<string, WizardSetting[]>()
+  return { modules: structureModules(all, lib, where), groups: structureGroups(all, lib, where) }
+}
+/** The library's own, worked out once per library. */
+const ownStructures = new WeakMap<GameObjectEntry[], ReturnType<typeof standing>>()
+function librarysOwn(entries: GameObjectEntry[], lib: Map<string, GameObjectEntry>, mods: CityModule[]) {
+  let s = ownStructures.get(entries)
+  if (!s) ownStructures.set(entries, s = standing(cityStructures(entries), lib, mods))
+  return s
 }
 
 /** How solid (GameObjectEntry.eye) a shell or a hull has to be to count as walls. */
@@ -347,7 +369,7 @@ export interface PlacedGroup extends Rect { g: CityGroup; rot: number; x: number
  */
 export class GameCity implements CityHooks {
   readonly pieces: GamePieces
-  readonly stats: CityStats = { modules: 0, kinds: 0, groups: 0, wallProps: 0, open: 0, triangles: 0, textures: 0, names: [], hollow: 0 }
+  readonly stats: CityStats = { modules: 0, kinds: 0, groups: 0, wallProps: 0, roofProps: 0, open: 0, triangles: 0, textures: 0, names: [], hollow: 0, leftOut: [], completed: 0, dropped: 0 }
   /** What the build found wrong, in plain words (shown in the wizard's summary). */
   readonly problems: string[] = []
   /** Red's half, as placed (the tests look at it). */
@@ -361,13 +383,20 @@ export class GameCity implements CityHooks {
   private readonly groupList: GroupCand[]
   /** Each model's placement rule (placement.ts, with the player's corrections). */
   readonly rule: (e: GameObjectEntry) => PlacementRule
+  /** What each model is, with the player's corrections. */
+  private readonly who: (e: GameObjectEntry) => GameIdentity
   private readonly r: Rng
   private readonly palette = new Map<string, number>()
   private readonly groupPalette = new Set<string>()
+  /** Modules with a side that has no wall (openOf), by id: the game stands another building against it. */
+  private readonly openTo = new Map<string, Side[]>()
+  /** What completeParts did, by the parts it made. */
+  private readonly mended = new Map<ModulePart[], { added: number; dropped: number }>()
 
   constructor(entries: GameObjectEntry[], o: CityOptions) {
     for (const e of entries) this.lib.set(e.id, e)
     this.rule = o.rule ?? libraryRule(entries, o)
+    this.who = o.labels ? withLabels(o.labels, o.identify ?? identify) : o.identify ?? identify
     this.pieces = new GamePieces(entries, { ...o, rule: this.rule })
     this.pieces.city = this
     this.r = rng((o.seed ^ 0x2c1b3c6d) >>> 0)
@@ -388,19 +417,39 @@ export class GameCity implements CityHooks {
     const cut = o.modules ?? cityModules(entries)
     // (By what a correction was made for: a module's id can go to another one when the library is rebuilt.)
     const mine = cl ? matchCity(cut, cl.modules).keys : null
-    for (const m of o.modules ?? (cl ? withCityLabels(cut, cl.modules) : cut)) {
+    // Loose pieces the city joins into something whole: buildings for the plots, free-standing things for open ground.
+    const own = o.structures || o.modules ? standing(o.structures ?? [], this.lib, cut) : librarysOwn(entries, this.lib, cut)
+    /** With every part's partners, and nothing that needs one it can't have (as the player left it when they checked it). */
+    const whole = <T extends { parts: ModulePart[] }>(g: T): T => {
+      const c = completeParts(g.parts, this.lib, this.rule, this.who)
+      if (!c.added && !c.dropped) return g
+      const out = { ...g, parts: c.parts }
+      this.mended.set(out.parts, c)
+      return out
+    }
+    for (const m0 of [...(o.modules ?? (cl ? withCityLabels(cut, cl.modules) : cut)), ...own.modules]) {
+      const checked = !!cl?.modules[mine?.get(m0.id) ?? '']?.ok
+      if (!suits(m0.settings) && !(o.setting === 'docks' && m0.settings.includes('industrial'))) continue
+      const m = checked || !m0.parts.every((p) => this.lib.has(p.id)) ? m0 : whole(m0)
       // (The docks have few whole buildings of their own: the industrial yards' sheds and warehouses fill in, half as often.)
       const c = cost(m.parts), weight = suits(m.settings) || (o.setting === 'docks' && m.settings.includes('industrial') ? 1 : 0)
       // Every part must be in this player's library, or the module isn't whole.
       if (!c || !weight || !m.parts.length) continue
       // Bits of a building whose walls are elsewhere stay out, unless the player has checked it and says it is right.
-      if (!cl?.modules[mine?.get(m.id) ?? '']?.ok && hollow(m, this.lib)) { this.stats.hollow++; continue }
+      const open = openOf(m.parts, this.lib)
+      if (open.length && !checked) this.openTo.set(m.id, open)
+      const why = checked ? null : hollow(m, this.lib) ?? (open.length > 1 ? 'Only whole with other buildings against it on more than one side' : null)
+      if (why) { this.stats.hollow++; this.stats.leftOut.push({ name: m.name, why }); continue }
       this.modules.push({ m, tris: Math.max(m.tris, c.tris), tex: c.tex, weight })
     }
     this.groupList = []
-    for (const g0 of o.groups ?? (cl ? withCityLabels(cityGroups(entries), cl.groups) : cityGroups(entries))) {
+    const cutGroups = o.groups ?? cityGroups(entries), mineG = cl ? matchCity(cutGroups, cl.groups).keys : null
+    for (const g00 of [...(o.groups ?? (cl ? withCityLabels(cutGroups, cl.groups) : cutGroups)), ...own.groups]) {
+      if (!suits(g00.settings)) continue
+      const g0 = !cl?.groups[mineG?.get(g00.id) ?? '']?.ok && g00.parts.every((p) => this.lib.has(p.id)) ? whole(g00) : g00
       const g = onItsWall(g0, (id) => { const e = this.lib.get(id); return !!e && this.rule(e).attach === 'wall' })
-      if (!g) continue
+      // Roof things (a rooftop's lamps) don't go on the ground, whatever the study called where they stood.
+      if (!g || g.parts.some((p) => { const e = this.lib.get(p.id); return !!e && this.rule(e).attach === 'roof' })) continue
       const c = cost(g.parts), weight = suits(g.settings)
       if (!c || !weight || !g.parts.length || g.anchor === 'roof') continue
       this.groupList.push({ g, tris: c.tris, tex: c.tex, weight: weight * (1 + Math.log10(1 + g.seen) / 2) })
@@ -425,6 +474,16 @@ export class GameCity implements CityHooks {
     return mirror(...this.placed.map((p) => box(KEEP_OUT, [r2(p.x1 - p.x0), 8, r2(p.z1 - p.z0)], [r2(p.x), 1, r2(p.z)], PB.concrete)))
   }
 
+  edgeAt(x: number, z: number, nx: number, nz: number): EdgeKind | undefined {
+    if (!this.used) return undefined
+    // (Blue's half is red's turned round.)
+    for (const [px, pz, d] of [[x, z, dirOf(nx, nz)], [-x, -z, dirOf(-nx, -nz)]] as [number, number, Dir][]) for (const p of this.placed) {
+      const e = edgeToward(p, d), [u, v] = along(d) === 0 ? [px, pz] : [pz, px]
+      if (Math.abs(v - e.at) <= 1 && u >= e.from - 1 && u <= e.to + 1) return e.kind
+    }
+    return undefined
+  }
+
   // ---- filling the layout ----
 
   fill(h: Half, o: WizardOptions): boolean {
@@ -445,9 +504,12 @@ export class GameCity implements CityHooks {
     for (const p of this.placed) h.take({ x: p.x, z: p.z, w: p.x1 - p.x0, d: p.z1 - p.z0 })
     this.placeGroups(h, fill)
     this.wallProps(h, fill)
+    this.roofProps(fill)
     this.check(h)
     for (const p of this.placed) h.parts.push(...this.standIns(p.m.parts, p.x, p.z, p.rot, p.m.name))
-    for (const g of this.placedGroups) h.parts.push(...this.standIns(g.g.parts, g.x, g.z, g.rot, g.g.name))
+    for (const g of this.placedGroups) h.parts.push(...this.standIns(g.g.parts, g.x, g.z, g.rot, g.g.name, !!g.wall))
+    h.parts.push(...this.onRoofs)
+    for (const c of [...this.placed.map((p) => p.m.parts), ...this.placedGroups.map((g) => g.g.parts)].map((l) => this.mended.get(l))) if (c) { this.stats.completed += 2 * c.added; this.stats.dropped += 2 * c.dropped }
     const counts = [...this.palette.entries()].sort((a, b) => b[1] - a[1])
     this.stats.kinds = counts.length
     this.stats.names = counts.map(([id]) => this.modules.find((c) => c.m.id === id)!.m.name)
@@ -537,6 +599,7 @@ export class GameCity implements CityHooks {
       else if (dir && gap < ALLEY - EPS) return false
       if (dir && gap < FENCE_GAP && fencedReach(p.m, q.m)) return false
     }
+    if (this.openTo.has(p.m.id) && !this.openTo.get(p.m.id)!.every((s) => this.closed(p, sideDir(s, p.rot)))) return false
     // Each keeps a way out onto open ground: openings that only lead into each other close both in.
     const all = [...this.placed, p]
     for (const x of [p, ...this.placed.filter((q) => apart(p, q).gap <= EPS && apart(p, q).dir)]) if (hasOpenings(x.m) && !freeOpening(x, all)) return false
@@ -547,6 +610,32 @@ export class GameCity implements CityHooks {
       if (room + 3 < ALLEY && edgeToward(p, d).spans.length) return false
     }
     return true
+  }
+
+  /** A placed module's stand-ins, worked out once. */
+  private partsOf(p: Placed): Part[] {
+    let parts = this.settled.get(p)
+    if (!parts) { parts = this.standIns(p.m.parts, p.x, p.z, p.rot, p.m.name); this.settled.set(p, parts) }
+    return parts
+  }
+
+  /**
+   * Whether a building with no wall on the side facing `d` has another building's wall right against it there, all
+   * along and nearly as high (one with a wall on that side of its own): then nobody sees in.
+   */
+  private closed(p: Placed, d: Dir): boolean {
+    const next = this.placed.filter((q) => apart(p, q).gap <= EPS && !this.openTo.get(q.m.id)?.some((s) => sideDir(s, q.rot) === OPP[d]))
+    if (!next.length) return false
+    const id = p.m.parts.find((q) => q.layer === 'shell')?.id, shell = this.standIns(p.m.parts, p.x, p.z, p.rot, p.m.name).find((q) => q.game!.id === id)
+    if (!shell) return false
+    const flat = (shell.rot ?? 0) % 180 === 90, [w, dp] = flat ? [shell.size[2], shell.size[0]] : [shell.size[0], shell.size[2]]
+    const by = next.flatMap((q) => this.partsOf(q))
+      .filter((q) => (this.lib.get(q.game!.id)?.eye ?? 0) >= SOLID_WALLS && q.at[1] <= FLOOR + 0.3 * M && q.at[1] + q.size[1] >= FLOOR + 0.8 * (shell.at[1] + shell.size[1] - FLOOR))
+    const out = 0.4 * M
+    return [-0.45, -0.2, 0, 0.2, 0.45].every((f) => {
+      const x = shell.at[0] + (d === 'E' ? w / 2 + out : d === 'W' ? -w / 2 - out : f * w), z = shell.at[2] + (d === 'S' ? dp / 2 + out : d === 'N' ? -dp / 2 - out : f * dp)
+      return by.some((q) => over(q, x, z, 0.1 * M))
+    })
   }
 
   // ---- groups and wall things ----
@@ -606,19 +695,29 @@ export class GameCity implements CityHooks {
   }
 
   /**
-   * Whether the module's own models are right behind a thing w across (units) at `t` along `spot`'s wall, from the
-   * floor to `top` metres: a side the study calls a wall may be a low kit wall, or the building set back from it.
+   * How far in from `spot`'s side the module's own wall is behind a thing w across (units) at `t` along it, from the
+   * floor to `top` metres; null when there is none right behind it: a side the study calls a wall may be a low kit
+   * wall, or the building set back from it. The thing goes flush on that wall, not on the module's edge.
    */
-  private walled(spot: { p: Placed; d: Dir }, t: number, w: number, top: number): boolean {
+  private walled(spot: { p: Placed; d: Dir }, t: number, w: number, top: number): number | null {
     const { p, d } = spot
-    let parts = this.settled.get(p)
-    if (!parts) { parts = this.standIns(p.m.parts, p.x, p.z, p.rot, p.m.name); this.settled.set(p, parts) }
-    const inset = 0.3 * M
-    const at = (u: number): [number, number] => d === 'S' ? [u, p.z1 - inset] : d === 'N' ? [u, p.z0 + inset] : d === 'E' ? [p.x1 - inset, u] : [p.x0 + inset, u]
-    return [-0.4, 0, 0.4].every((f) => {
-      const [x, z] = at(t + f * w)
-      return parts.some((q) => q.at[1] <= FLOOR + 0.3 * M && q.at[1] + q.size[1] >= FLOOR + top * M && over(q, x, z, 0.4 * M))
-    })
+    const parts = this.partsOf(p)
+    const out = d === 'S' || d === 'E' ? 1 : -1, edge = d === 'S' ? p.z1 : d === 'N' ? p.z0 : d === 'E' ? p.x1 : p.x0, k = along(d) === 0 ? 2 : 0
+    // The outermost solid model behind each of three points across it.
+    const face = (u: number) => {
+      let best = Infinity
+      for (const q of parts) {
+        if (q.at[1] > FLOOR + 0.3 * M || q.at[1] + q.size[1] < FLOOR + top * M || (this.lib.get(q.game!.id)?.eye ?? 1) < SOLID_WALLS || Math.min(q.size[0], q.size[2]) < 0.1 * M) continue
+        const turned = (q.rot ?? 0) % 180 === 90, half = (k === 2) === turned ? q.size[0] / 2 : q.size[2] / 2, own = this.lib.get(q.game!.id)?.walls?.[SIDES.indexOf(sideFacing(q.rot ?? 0, d))] ?? 0, in_ = (edge - (q.at[k] + out * half)) * out + own * M
+        if (own < 0) continue
+        if (in_ < -0.1 * M || in_ > WALL_SET_BACK * M || in_ >= best) continue
+        const at = edge - out * (in_ + 0.1 * M)
+        if (over(q, k === 2 ? u : at, k === 2 ? at : u, 0)) best = in_
+      }
+      return best
+    }
+    const f = [-0.4, 0, 0.4].map((s) => face(t + s * w))
+    return Math.max(...f) - Math.min(...f) <= 0.1 * M ? Math.max(...f) : null
   }
   private readonly settled = new Map<Placed, Part[]>()
 
@@ -646,8 +745,9 @@ export class GameCity implements CityHooks {
       const r = this.againstWall(spot, t, w, dep)
       // Room to walk past in front of it.
       const ahead = this.againstWall(spot, t, w, dep + ALLEY)
-      if (!this.free(h, r, M, spot.p) || !this.free(h, ahead, 0, spot.p) || !this.walled(spot, t, w, wallTop(c.g, this.lib))) continue
-      this.useGroup(c, { ...r, g: c.g, rot, x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, wall: spot.d })
+      let back: number | null
+      if (!this.free(h, r, M, spot.p) || !this.free(h, ahead, 0, spot.p) || (back = this.walled(spot, t, w, wallTop(c.g, this.lib))) === null) continue
+      this.useGroup(c, { ...r, g: c.g, rot, ...against(r, spot.d, back), wall: spot.d })
       h.take({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0 })
       k++
     }
@@ -674,7 +774,8 @@ export class GameCity implements CityHooks {
     const mount = (e: GameObjectEntry) => this.rule(e).mountHeight ?? 0
     const things = [...this.lib.values()].filter((e) => {
       const rl = this.rule(e)
-      return rl.attach === 'wall' && !rl.onlyOn?.length && !rl.needs?.length && (rl.mountHeight !== undefined || e.size[2] <= WALL_PROP_MAX_H) && e.seen >= 2 && e.tris <= 4000
+      // (Never a loose piece of a building: a window, a handrail.)
+      return rl.attach === 'wall' && this.who(e).role === 'prop' && !rl.onlyOn?.length && !rl.needs?.length && (rl.mountHeight !== undefined || e.size[2] <= WALL_PROP_MAX_H) && e.seen >= 2 && e.tris <= 4000
     }).sort((a, b) => b.seen - a.seen || a.id.localeCompare(b.id)).slice(0, 40)
     if (!things.length) return
     const walls = this.wallSpots()
@@ -699,14 +800,50 @@ export class GameCity implements CityHooks {
       const t = spot.from + w / 2 + this.r.next() * (spot.to - spot.from - w)
       const r = this.againstWall(spot, t, w, dep)
       const clear = this.againstWall(spot, t, w, dep + Math.max(ALLEY, (rl.clearFront ?? 0) * M))
-      if (!this.free(h, r, M, spot.p) || !this.free(h, clear, 0, spot.p) || !this.walled(spot, t, w, mount(e) + e.size[2])) continue
+      let back: number | null
+      if (!this.free(h, r, M, spot.p) || !this.free(h, clear, 0, spot.p) || (back = this.walled(spot, t, w, mount(e) + e.size[2])) === null) continue
       const g: CityGroup = { id: 'wall:' + e.id, name: e.name, kind: 'decor', settings: [], anchor: 'wall', size: own, parts: [{ id: e.id, at: [0, mount(e), 0], yaw: 0, layer: 'prop', ext: own }], seen: e.seen, examples: [] }
-      this.placedGroups.push({ ...r, g, rot, x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, wall: spot.d })
+      this.placedGroups.push({ ...r, g, rot, ...against(r, spot.d, back), wall: spot.d })
       h.take({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0 })
       this.pieces.spend(e.tris * 2, new Set(e.tex.map((t) => t.toLowerCase())))
       used.add(e.id)
       this.stats.wallProps += 2
       k++
+    }
+  }
+
+  /** Stand-ins on the modules' roofs (red's half). */
+  private readonly onRoofs: Part[] = []
+
+  /**
+   * Roof things (an air conditioner, a vent: their rule says 'roof') on the flat roofs of modules that have few of
+   * their own, where the building's middle is: a roof is flat when one of the module's levels is just under its top.
+   */
+  private roofProps(fill: number) {
+    const things = [...this.lib.values()].filter((e) => {
+      const rl = this.rule(e)
+      return rl.attach === 'roof' && this.who(e).role === 'prop' && !rl.needs?.length && !rl.onlyOn?.length && e.seen >= 3 && e.tris <= 1500
+        && e.size[0] <= ROOF_THING.long && e.size[2] >= ROOF_THING.low && e.size[2] <= ROOF_THING.high
+    }).sort((a, b) => b.seen - a.seen || a.id.localeCompare(b.id)).slice(0, 12)
+    if (!things.length) return
+    const used = new Set<string>()
+    for (const p of this.placed) {
+      const shellPart = p.m.parts.find((q) => q.layer === 'shell'), e = shellPart && this.lib.get(shellPart.id)
+      if (!e || (e.eye ?? 0) < SOLID_WALLS || !this.r.chance(0.4 + fill / 2)) continue
+      const roof = Math.max(0, ...p.m.levels.map((l) => l.height)), top = shellPart.at[1] + e.size[2]
+      if (!roof || top - roof > PARAPET || top - roof < -0.1) continue
+      const parts = this.partsOf(p), shell = parts.find((q) => q.game!.id === e.id)
+      if (!shell) continue
+      const y = shell.at[1] + (roof - shellPart.at[1]) * M
+      const pool = things.filter((t) => used.has(t.id) || used.size < 2), t = pool[Math.floor(this.r.next() * pool.length)]
+      const tex = new Set(t.tex.map((x) => x.toLowerCase()))
+      if (!this.fits(t.tris * 2, tex)) continue
+      const x = shell.at[0], z = shell.at[2], clear = t.size[0] * M
+      if (parts.some((q) => q !== shell && q.at[1] + q.size[1] > y + 0.2 * M && over(q, x, z, clear))) continue
+      this.onRoofs.push(exactStandIn(t, 'Stilwater prop', [x, y, z], p.rot, p.m.name))
+      this.pieces.spend(t.tris * 2, tex)
+      used.add(t.id)
+      this.stats.roofProps += 2
     }
   }
 
@@ -729,18 +866,18 @@ export class GameCity implements CityHooks {
 
   // ---- stand-ins ----
 
-  /** Stand-ins for a module's or group's parts, its frame's origin at (x, z) turned `rot` (units, degrees), set down on the floor (settle). */
-  standIns(parts: ModulePart[], x: number, z: number, rot: number, from: string): Part[] {
+  /** Stand-ins for a module's or group's parts, its frame's origin at (x, z) turned `rot` (units, degrees), set down on the floor (settle), less what nothing holds up. `atWall`: its back is to a module's wall, which holds its wall things. */
+  standIns(parts: ModulePart[], x: number, z: number, rot: number, from: string, atWall = false): Part[] {
     const placed = parts.map((q) => {
       const [dx, dz] = gamePoint(q.at[0], q.at[2], rot)
       // The box only stands in for the model in the passes that follow; the model itself goes exactly here.
       // Its box the part's own size across, where the study gives it.
       return exactStandIn(this.lib.get(q.id)!, 'Stilwater ' + q.layer, [x + dx, FLOOR + q.at[1] * M, z + dz], rot + q.yaw, from, q.ext)
     })
-    return settle(placed, parts.map((q) => q.layer), (p) => {
+    return held(settle(placed, parts.map((q) => q.layer), (p) => {
       const e = this.lib.get(p.game!.id), a = e && this.rule(e).attach
       return a === 'wall' || a === 'hang' ? a : a === 'ground' || a === 'roof' || onGround(e) ? 'ground' : 'hang'
-    })
+    }, units(parts, this.lib, this.rule, this.who)), FLOOR, atWall ? (p) => { const e = this.lib.get(p.game!.id); return !!e && this.rule(e).attach === 'wall' } : undefined)
   }
 }
 
@@ -760,9 +897,10 @@ const onGround = (e: GameObjectEntry | undefined) => !e?.sits?.n || e.sits.groun
  * all in and on it; every model standing on the ground outside it (`how`) comes down (or up) onto the floor, and
  * what stands on that model with it; what hangs on a model moves with the model. A module's wall things outside its
  * building with none of its models behind them (on a wall the study didn't cut out) are left out. (A group placed
- * against a wall has that wall behind it.)
+ * against a wall has that wall behind it.) `unit`: parts with the same number come down as one, as their lowest does
+ * (a fence and its posts).
  */
-export function settle(parts: Part[], layers: PartLayer[], how: (p: Part) => 'ground' | 'wall' | 'hang'): Part[] {
+export function settle(parts: Part[], layers: PartLayer[], how: (p: Part) => 'ground' | 'wall' | 'hang', unit?: number[]): Part[] {
   const shells = parts.filter((_, i) => layers[i] === 'shell')
   const inShell = (p: Part, margin: number) => shells.some((s) => over(s, p.at[0], p.at[2], margin))
   const kinds = parts.map(how), ground = kinds.map((k) => k === 'ground')
@@ -784,7 +922,7 @@ export function settle(parts: Part[], layers: PartLayer[], how: (p: Part) => 'gr
   const feet = shells.length ? Math.min(...shells.map((s) => s.at[1])) : FLOOR
   const round = parts.map((p, i) => (outside[i] && ground[i] && held[i] < 0 && inShell(p, 3 * M) ? p.at[1] - feet : NaN)).filter((v) => !isNaN(v)).sort((a, b) => a - b)
   const sinkBy = shells.length && round.length ? Math.min(MAX_SETTLE * M, Math.max(0, round[Math.floor(round.length / 2)])) : 0
-  const lift = parts.map(() => NaN)
+  const lift = parts.map(() => NaN), joint: [number, number][] = []
   parts.forEach((_, i) => { if (!outside[i]) lift[i] = FLOOR - feet - sinkBy })
   // Bottom up, so what a model stood on has moved before it.
   const order = parts.map((_, i) => i).filter((i) => outside[i] && ground[i]).sort((a, b) => parts[a].at[1] - parts[b].at[1])
@@ -801,6 +939,12 @@ export function settle(parts: Part[], layers: PartLayer[], how: (p: Part) => 'gr
     })
     lift[i] = best >= 0 ? lift[best] : FLOOR - feet - sinkBy
   })
+  if (unit) parts.forEach((_, i) => {
+    let low = i
+    unit.forEach((u, j) => { if (u === unit[i] && (ground[j] && !ground[low] || ground[j] === ground[low] && parts[j].at[1] < parts[low].at[1])) low = j })
+    if (low !== i) joint.push([i, lift[low]])
+  })
+  for (const [i, l] of joint) lift[i] = l
   // On a wall that is there: a model standing next to it (within 0.4 m) as high as its middle.
   const backed = (p: Part) => parts.some((q, j) => ground[j] && q !== p && q.at[1] <= p.at[1] + 0.1 * M && q.at[1] + q.size[1] >= p.at[1] + p.size[1] / 2
     && over(q, p.at[0], p.at[2], 0.4 * M + Math.max(p.size[0], p.size[2]) / 2))
@@ -830,6 +974,13 @@ function wallTop(g: CityGroup, lib: Map<string, GameObjectEntry>): number {
 }
 /** How near a group's side (metres) its wall things must be for it to go with that side against a wall. */
 const WALL_EDGE = 0.6
+
+/** Metres: how far a flat roof may lie under the top of its building (its parapet), and what goes on it. */
+const PARAPET = 1.3, ROOF_THING = { long: 4, low: 0.5, high: 3 }
+/** How far (metres) a module's wall may stand in from its edge for things to go on it there. */
+const WALL_SET_BACK = 0.7
+/** The middle of a footprint `r` against a side facing `d`, moved `back` units in to where the wall itself is. */
+const against = (r: Rect, d: Dir, back: number) => ({ x: (r.x0 + r.x1) / 2 - (d === 'E' ? back : d === 'W' ? -back : 0), z: (r.z0 + r.z1) / 2 - (d === 'S' ? back : d === 'N' ? -back : 0) })
 
 /** How well each kind of edge does facing a street. */
 const FRONT: Partial<Record<EdgeKind, number>> = { street: 3, sidewalk: 3, open: 1.5, alley: 1, yard: 1, wall: 0.3 }

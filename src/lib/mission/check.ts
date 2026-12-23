@@ -1,7 +1,10 @@
 // What would stop a mission working, found before it's exported. 'stop' blocks the export; 'look' is worth a look.
 // The distances come from how the game's own missions are laid out, not from a tested limit.
-import { atOnce, ENEMY_WEAPONS, gangOf, hasCrew, lastBring, MAX_CROWD, MAX_GROUP, MAX_PARTY, MAX_STEPS, stepCentre, stepLabel, stepSpots, type Mission, type Spot } from './model'
+import { atOnce, ENEMY_WEAPONS, gangOf, hasCrew, lastBring, MAX_CROWD, MAX_GROUP, MAX_PARTY, MAX_STEPS, SLOTS, stepCentre, stepLabel, stepSpots, type Mission, type Spot } from './model'
+import { rgbOf } from './marker'
 import { SEA } from './floors'
+import { pinsOf, roomAsk } from './pins'
+import type { Room, RoomAsk } from './room'
 import { cleanText } from './text'
 
 export interface MissionIssue {
@@ -13,9 +16,11 @@ export interface MissionIssue {
   extra?: number
 }
 
+const EXTRA = { item: 'object', vehicle: 'parked vehicle', person: 'person' }
 const far = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z)
 
-export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | 'slot'>[] = []): MissionIssue[] {
+/** `room`: what is known about the room at a place (nothing for one not looked at yet). */
+export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | 'slot' | 'marker'>[] = [], room: (a: RoomAsk) => Room | undefined = () => undefined): MissionIssue[] {
   const out: MissionIssue[] = []
   const stop = (at: MissionIssue['at'], text: string) => out.push({ level: 'stop', at, text })
   const look = (at: MissionIssue['at'], text: string) => out.push({ level: 'look', at, text })
@@ -36,6 +41,12 @@ export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | '
   if (m.steps.length > MAX_STEPS) stop('mission', `At most ${MAX_STEPS} steps.`)
   const same = others.find((o) => o.id !== m.id && o.slot === m.slot)
   if (same) look('mission', `"${same.name}" uses the same slot, so only one of the two can be in the game. Pick another slot under Mission settings.`)
+
+  if (m.marker) {
+    const first = others.find((o) => o.id !== m.id && o.marker && SLOTS.indexOf(o.slot) < SLOTS.indexOf(m.slot))
+    if (first) look('mission', `"${first.name}" has its own marker too. The game's map has room for one icon like that, and that mission's slot comes first. With both in the game, this one shows its gang's icon on the map.`)
+    if (Math.max(...rgbOf(m.marker.color)) < 90) look('mission', "The marker's color is very dark: its light will hardly show.")
+  }
 
   let last: { x: number; z: number } | null = m.start
   const taken = new Set<string>()
@@ -91,13 +102,23 @@ export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | '
   })
   m.extras.forEach((e, extra) => {
     const before = out.length
-    place('mission', e.kind === 'item' ? 'object' : e.kind === 'vehicle' ? 'parked vehicle' : 'person', e.spot)
+    place('mission', EXTRA[e.kind], e.spot)
     if (e.kind === 'person' && e.role === 'guard' && !gangOf(e.type)) stop('mission', `A person who attacks has to be from one of the three gangs.`)
     if (e.kind === 'person' && e.vital && e.role === 'guard') look('mission', "Someone attacks the player and mustn't die: that is hard to do.")
     for (const x of out.slice(before)) x.extra = extra
   })
   const crowd = m.extras.filter((e) => e.kind === 'person').length
   if (crowd > MAX_GROUP) look('mission', `${crowd} people standing around. The game keeps about 12 models for everyone on the street, so some may not appear.`)
+  for (const p of pinsOf(m)) {
+    const a = roomAsk(p), r = a && room(a), t = p.target
+    if (!r || r === 'ok') continue
+    const what = t.at === 'start' ? 'start' : t.at === 'extra' ? EXTRA[m.extras[t.extra].kind] : stepSpots(m.steps[t.step])[m.steps[t.step].kind === 'protect' ? t.part + 1 : t.part].what
+    const who = /^enemy/.test(what) ? what.replace('e', 'E') : `The ${what}`
+    out.push({
+      level: 'look', at: t.at === 'start' ? 'start' : t.at === 'extra' ? 'mission' : t.step, ...(t.at === 'extra' ? { extra: t.extra } : {}),
+      text: r === 'shell' ? `${who} is inside a closed building: there seems to be no way in or out.` : `${who} is too close to something solid, or partly inside it. Move it a little.`,
+    })
+  }
   return out
 }
 

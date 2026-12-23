@@ -19,10 +19,12 @@ import { identify, type BuildingFacts, type GameIdentity, type PropKind } from '
 import type { GameObjectEntry } from './indexer'
 import { withLabels, type GameLabels } from './labels'
 import { frameLook, type FrameLook } from './frame'
+import type { TextureLibrary } from './textureUse'
 import { catalogEntry, withCorrections, type CatalogEntry } from './catalog'
 import { sameKind } from './placeholders'
 import { ALL_PREFABS } from '../prefabRegistry'
-import type { PlacementRule, Side } from './cityModules'
+import { cityModules, groups, structures, type EdgeKind, type PlacementRule, type Side } from './cityModules'
+import { partnerSpots } from './wholes'
 
 /** What a stand-in stands for. */
 export interface GamePart {
@@ -62,6 +64,8 @@ export interface CityHooks {
    * (the stand-ins only roughly match the game's models there), then taken away again. Empty when nothing was.
    */
   keepOut(): Part[]
+  /** What the side of a module at (x, z) facing (nx, nz) is; undefined when there is none there. */
+  edgeAt?(x: number, z: number, nx: number, nz: number): EdgeKind | undefined
 }
 
 /**
@@ -215,6 +219,8 @@ export function prepare(entries: GameObjectEntry[], setting: WizardSetting, base
     if (!l?.ok && !l?.role && (id.role !== 'building' ? PART_NAMES.has(id.name) : NOT_BUILDINGS.has(id.name))) continue
     // Players could see through it at eye height (measured by the player, or when the game files were read).
     if (id.role === 'building' && (l?.cover ?? e.eye ?? 1) < SOLID_COVER) continue
+    // A building with a side missing only makes sense against another one: never alone in a plot.
+    if (id.role === 'building' && e.open && !l?.ok) continue
     const [a, b, h] = id.role === 'building' && id.building ? [...id.building.footprint, id.building.height] : e.size
     // A building is fitted with a margin all round: its footprint can come out a little smaller than the model cut out.
     const pad = id.role === 'building' ? 2 * BUILDING_MARGIN : 0
@@ -326,6 +332,8 @@ export interface PiecesOptions {
   seed: number
   /** The model identity to choose by (the tests pass their own). */
   identify?: Identify
+  /** What each of the game's pictures is used for (textureUse.ts), for the frame's surfaces. */
+  textures?: TextureLibrary | null
   /** The player's labels, and their version (labels.ts). */
   labels?: GameLabels
   labelsVersion?: number
@@ -352,13 +360,24 @@ function footOf(e: GameObjectEntry, byId?: Map<string, GameObjectEntry>): GameOb
   return b && e.bases![0].n >= 0.5 * e.seen && b.size[2] <= FOOT_H && b.size[0] <= Math.max(1.5, e.size[0] * 1.5) ? b : null
 }
 
+/** Each model's size across its own X and Z (metres), for the ones the study measured in place (ModulePart.ext); once per library. */
+const extents = new WeakMap<GameObjectEntry[], Map<string, [number, number]>>()
+export function extentsOf(entries: GameObjectEntry[]): Map<string, [number, number]> {
+  let m = extents.get(entries)
+  if (!m) {
+    extents.set(entries, m = new Map())
+    for (const g of [...cityModules(entries), ...groups(entries), ...structures(entries)]) for (const p of g.parts) if (p.ext && !m.has(p.id)) m.set(p.id, p.ext)
+  }
+  return m
+}
+
 const frames = new WeakMap<GameObjectEntry[], Map<WizardSetting, FrameLook>>()
 /** The frame's game surfaces for a setting, worked out once per library. */
-function framesFor(entries: GameObjectEntry[], setting: WizardSetting): FrameLook {
+function framesFor(entries: GameObjectEntry[], setting: WizardSetting, uses?: TextureLibrary | null): FrameLook {
   let m = frames.get(entries)
   if (!m) frames.set(entries, m = new Map())
   let f = m.get(setting)
-  if (!f) m.set(setting, f = frameLook(entries, setting))
+  if (!f) m.set(setting, f = frameLook(entries, setting, uses))
   return f
 }
 
@@ -378,11 +397,13 @@ export class GamePieces {
   city?: CityHooks
   private readonly rule?: (e: GameObjectEntry) => PlacementRule
   private readonly byId = new Map<string, GameObjectEntry>()
+  private readonly ext: Map<string, [number, number]>
 
   constructor(entries: GameObjectEntry[], o: PiecesOptions) {
     this.lib = prepare(entries, o.setting, o.identify ?? identify, o.labels, o.labelsVersion)
-    this.frame = framesFor(entries, o.setting)
+    this.frame = framesFor(entries, o.setting, o.textures)
     this.rule = o.rule
+    this.ext = extentsOf(entries)
     for (const e of entries) this.byId.set(e.id, e)
     // Its own random numbers, so the layout stays the one the same seed gives without game pieces.
     this.r = rng((o.seed ^ 0x5bd1e995) >>> 0)
@@ -410,8 +431,8 @@ export class GamePieces {
     if (!rl) return true
     // On the ground, not a kit piece, and not something the game keeps up a building's stairs.
     if (rl.attach !== 'ground' || rl.onlyOn?.length || rl.reach) return false
-    const has = new Set((c.e.assembly ?? []).map((a) => a.id))
-    return (rl.needs ?? []).every((id) => has.has(id) && this.byId.has(id))
+    // (Its own parts, or the whole it is part of: never a building.)
+    return (rl.needs ?? []).every((id) => { const e = this.byId.get(id); return !!e && identify(e).role !== 'building' && partnerSpots(c.e, id, this.byId).length > 0 })
   }
 
   /** A model from `list`: a fitting one (fit > 0), the ones already in use far likelier, within the budget. Null when none. */
@@ -423,7 +444,7 @@ export class GamePieces {
     let total = 0
     for (const c of list) {
       const f = fit(c)
-      if (f <= 0 || this.tris + c.e.tris * times(c) > limit || !this.loose(c)) continue
+      if (f <= 0 || this.tris + this.trisOf(c) * times(c) > limit || !this.loose(c)) continue
       const mine = used.has(c.e.id)
       if (!mine) {
         if (used.size >= cap) continue
@@ -437,6 +458,11 @@ export class GamePieces {
     const pick = ok.find(([, w]) => (x -= w) <= 0)?.[0] ?? ok[ok.length - 1][0]
     if (commit) this.use(pick, palette, times(pick))
     return pick
+  }
+
+  /** Its triangles with those of the models its rule places with it. */
+  private trisOf(c: Cand): number {
+    return (this.rule?.(c.e)?.needs ?? []).reduce((a, id) => a + (this.byId.get(id)?.tris ?? 0), c.e.tris)
   }
 
   /** The textures a model brings with it: its own, its foot's, and those of the parts its rule places with it. */
@@ -527,7 +553,7 @@ export class GamePieces {
    * barrier, a parked vehicle; 1.3 to 3.5 m tall) no wider across than `room` units, turned across `across` (degrees,
    * the heading of the long open run it breaks). Null when nothing fits.
    */
-  cover(x: number, z: number, room: number, across: number, copies = 2): Part | null {
+  cover(x: number, z: number, room: number, across: number, copies = 2): Part[] | null {
     const kinds: PropKind[] = ['cover', 'vehicle', 'machine']
     const fit = (c: Cand) => {
       const h = c.h, reach = Math.hypot(c.long, c.short) / 2 * M, cover = c.cat.measures.cover.value
@@ -541,7 +567,9 @@ export class GamePieces {
       const c = this.choose(this.lib.props.get(kind) ?? [], 'cover', fit, copies)
       if (!c) continue
       this.stats.props += copies
-      return this.standIn(c, 'Game cover', [r2(x), 1, r2(z)], ((across + 90) % 360 + 360) % 360, c.long, c.short)
+      const at: Vec3 = [r2(x), 1, r2(z)], rot = ((across + 90) % 360 + 360) % 360
+      // With what it is never without (a dumpster's lid); nothing else is in its way here (the caller checked).
+      return this.placeLoose(c, 'Game cover', at, rot, [], [], copies, false) ?? [this.standIn(c, 'Game cover', at, rot, c.long, c.short)]
     }
     return null
   }
@@ -569,14 +597,14 @@ export class GamePieces {
   fence(x: number, z: number, w: number, d: number, y: number, minH: number, copies = 2): Part[] | null {
     const len = Math.max(w, d) / M
     const runs = (c: Cand) => Math.max(1, Math.ceil(len / c.long - 1e-6))
-    const c = this.choose(this.lib.fences, 'fence', (c) => (c.long <= len && c.h * M >= minH && c.long >= len / 6 ? c.long / len : 0), (c) => copies * runs(c))
+    const c = this.choose(this.lib.fences, 'fence', (c) => (c.long <= len && c.h * M >= minH && c.long >= len / 6 && this.runs(c) ? c.long / len : 0), (c) => copies * runs(c))
     if (!c) { this.stats.kept++; return null }
     const n = runs(c)
     const along = w >= d, step = n > 1 ? (len - c.long) / (n - 1) : 0
     const out: Part[] = []
     for (let k = 0; k < n; k++) {
       const t = (n > 1 ? -len / 2 + c.long / 2 + k * step : 0) * M
-      out.push(this.standIn(c, 'Game fence', [r2(along ? x + t : x), y, r2(along ? z : z + t)], along ? 0 : 90, c.long, c.short))
+      out.push(...this.fenceRun(c, [r2(along ? x + t : x), y, r2(along ? z : z + t)], along ? 0 : 90, copies))
     }
     this.stats.fences += n * copies
     return out
@@ -627,13 +655,15 @@ export class GamePieces {
   /**
    * Stand-ins for a single model at a site piece's spot, as its rule asks: turned only if it may be, the floor in
    * front of it clear, and the models it needs placed with it, where the game places them. Null when it can't stand
-   * there. `parts`: the map so far; `own`: the site piece it replaces (not in the way).
+   * there. `parts`: the map so far; `own`: the site piece it replaces (not in the way). `copies`: as withPartners. `faced`: it was turned for
+   * its front already.
    */
-  private placeLoose(c: Cand, label: string, at: Vec3, rot: number, parts: Part[], own: Part[]): Part[] | null {
+  private placeLoose(c: Cand, label: string, at: Vec3, rot: number, parts: Part[], own: Part[], copies = 1, faced = true): Part[] | null {
     // On its foot: the base where the game puts it, and on it one of the variations the game stands there (the same
     // one on both halves of the map, by where it stands), each exactly where the game has it on that base.
     const foot = c.cat.structure.value === 'top' ? footOf(c.e, this.byId) : null
-    if (foot) {
+    const needs = this.rule?.(c.e).needs ?? [], more = foot && needs.includes(foot.id) && needs.length > 1
+    if (foot && !more) {
       const variants = (foot.tops ?? []).filter((t) => t.n >= Math.max(2, 0.1 * foot.seen) && this.byId.has(t.id) && this.canStand(this.byId.get(t.id)!, c.e)
         && this.texFits(this.byId.get(t.id)!.tex))
       const pick = variants.length ? variants[(Math.round(Math.abs(at[0])) * 31 + Math.round(Math.abs(at[2]))) % variants.length] : null
@@ -641,28 +671,56 @@ export class GamePieces {
       const off = pick ?? foot.tops?.find((t) => t.id === c.e.id)
       if (off) {
         const [dx, dz] = turn(-off.at[0] * M, off.at[2] * M, rot)
-        if (top !== c.e) this.spend(top.tris, top.tex)
-        this.spend(foot.tris, foot.tex)
+        if (top !== c.e) this.spend(top.tris * copies, top.tex)
+        this.spend(foot.tris * copies, foot.tex)
         return together(foot, [exactStandIn(foot, label, at, rot), exactStandIn(top, label, [at[0] + dx, at[1] + off.at[1] * M, at[2] + dz], rot + (off.yaw * 180) / Math.PI)])
       }
     }
     const rl = this.rule?.(c.e)
     if (!rl || (!rl.needs?.length && !rl.clearFront)) return [this.standIn(c, label, at, rot, c.long, c.short)]
     const turns = rl.mayVary.includes('turn') ? [0, 90, 180, 270] : [0]
+    // (Its long side where it was asked for, unless it has a front, which was turned to face the right way already.)
+    const long = rl.facing && faced ? 0 : this.longTurn(c.e)
     for (const t of turns) {
-      const r = (rot + t) % 360
+      const r = (rot + long + t) % 360
       if (rl.clearFront && !this.clearAhead(c.e, rl, at, r, parts, own)) continue
-      const out = [exactStandIn(c.e, label, at, r)]
-      for (const id of rl.needs ?? []) {
-        const a = c.e.assembly!.find((q) => q.id === id)!, e = this.byId.get(id)!
-        const [dx, dz] = turn(-a.at[0] * M, a.at[2] * M, r)
-        out.push(exactStandIn(e, label, [at[0] + dx, at[1] + a.at[1] * M, at[2] + dz], r + (a.yaw * 180) / Math.PI))
-        this.spend(e.tris, e.tex)
-      }
-      return together(c.e, out)
+      return this.withPartners(c.e, label, at, r, copies)
     }
     return null
   }
+
+  /**
+   * A model at `at` turned `rot`, and the models its rule never places it without where the game has them round it.
+   * `copies`: how many times the map will hold them (2 when mirrored for the other team after this).
+   */
+  private withPartners(e: GameObjectEntry, label: string, at: Vec3, rot: number, copies = 1): Part[] {
+    const out = [exactStandIn(e, label, at, rot, undefined, this.ext.get(e.id))]
+    for (const id of this.rule?.(e).needs ?? []) {
+      const a = partnerSpots(e, id, this.byId)[0], q = this.byId.get(id)
+      if (!a || !q) continue
+      const [dx, dz] = turn(-a.at[0] * M, a.at[2] * M, rot)
+      out.push(exactStandIn(q, label, [at[0] + dx, at[1] + a.at[1] * M, at[2] + dz], rot + (a.yaw * 180) / Math.PI, undefined, this.ext.get(id)))
+      this.spend(q.tris * copies, q.tex)
+    }
+    // The lowest of them stands on the floor (a fence stands up on its base, not the base down in the ground).
+    const up = at[1] - Math.min(...out.map((p) => p.at[1]))
+    return together(e, up > 0.005 ? out.map((p) => ({ ...p, at: [p.at[0], r2(p.at[1] + up), p.at[2]] as Vec3 })) : out)
+  }
+
+  /** How much further a model placed exactly is turned to have its long side where a stand-in has it (along X). */
+  private longTurn(e: GameObjectEntry): number {
+    const x = this.ext.get(e.id)
+    return (x ? x[1] > x[0] * 1.05 : e.long === 'z') ? 90 : 0
+  }
+
+  /** One length of a fence run, with its posts and feet when it is never without them. */
+  private fenceRun(c: Cand, at: Vec3, rot: number, copies: number): Part[] {
+    if (!this.rule?.(c.e).needs?.length) return [this.standIn(c, 'Game fence', at, rot, c.long, c.short)]
+    return this.withPartners(c.e, 'Game fence', at, (rot + this.longTurn(c.e)) % 360, copies)
+  }
+
+  /** Whether a fence can go in a run: one that comes with others needs its own size across known, to be turned right. */
+  private runs(c: Cand): boolean { return !this.rule?.(c.e).needs?.length || this.ext.has(c.e.id) || !!c.e.long }
 
   /**
    * A model named `name` (identify()'s name, best first) that `fit` likes, for an area kit (areaKits.ts), counted
@@ -678,6 +736,9 @@ export class GamePieces {
     this.use(c, 'kit:' + c.id.name, copies)
     if (c.id.role === 'fence') this.stats.fences += copies; else this.stats.props += copies
   }
+
+  /** Kerb things at the kerb (gameDress.ts), by the sides of the modules placed. */
+  readonly kerbs = { at: (x: number, z: number, nx: number, nz: number) => this.city?.edgeAt?.(x, z, nx, nz) }
 
   /** Whether the library has anything under that name. */
   hasNamed(name: string) { return !!this.lib.named.get(name)?.length }
@@ -706,14 +767,14 @@ export class GamePieces {
   fenceAlong(x: number, z: number, len: number, rot: number, y: number, minH: number, copies = 2): Part[] | null {
     const m = len / M
     const runs = (c: Cand) => Math.max(1, Math.ceil(m / c.long - 1e-6))
-    const c = this.choose(this.lib.fences, 'fence', (c) => (c.long <= m && c.h * M >= minH && c.long >= m / 8 ? c.long / m : 0), (c) => copies * runs(c))
+    const c = this.choose(this.lib.fences, 'fence', (c) => (c.long <= m && c.h * M >= minH && c.long >= m / 8 && this.runs(c) ? c.long / m : 0), (c) => copies * runs(c))
     if (!c) { this.stats.kept++; return null }
     const n = runs(c), step = n > 1 ? (m - c.long) / (n - 1) : 0
     const [ax, az] = turn(1, 0, rot)
     const out: Part[] = []
     for (let k = 0; k < n; k++) {
       const t = (n > 1 ? -m / 2 + c.long / 2 + k * step : 0) * M
-      out.push(this.standIn(c, 'Game fence', [r2(x + ax * t), y, r2(z + az * t)], ((rot % 360) + 360) % 360, c.long, c.short))
+      out.push(...this.fenceRun(c, [r2(x + ax * t), y, r2(z + az * t)], ((rot % 360) + 360) % 360, copies))
     }
     this.stats.fences += n * copies
     return out

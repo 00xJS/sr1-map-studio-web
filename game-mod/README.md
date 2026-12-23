@@ -5,7 +5,8 @@ everything SR1 Map Studio adds to the game: your missions, and helpers that
 make testing maps faster and make them sound right.
 
 - **Missions.** The missions you make on SR1 Map Studio's Missions page. Each
-  download is this whole mod with the mission in its `missions` folder.
+  download is this whole mod with the mission in its `missions` folder. Each
+  has the look chosen for it: a gang's marker, map icon and title.
 
 - **Surface sounds.** Without the mod, every custom map plays as concrete:
   footsteps, bullet impacts and their marks are the same on metal pipes, wood,
@@ -15,12 +16,17 @@ make testing maps faster and make them sound right.
   from its files. Installing the map again from SR1 Map Studio's **Install to
   game** button reloads it by itself. Edit, install, and you're walking around
   the new version a few seconds later, with no need to restart the game.
+- **Starting weapons.** A map can say what players spawn with (**Starting
+  weapons** in SR1 Map Studio's Game tab). This mod gives them out.
 - **Playtest log.** Every match you play is recorded to a small file: where
   you went, where you fell, got stuck or the camera was pushed in, and the
   spots you marked with **End**.
 
-> **Status: new and not yet tested in game.** If something goes wrong, turn on
-> `debug` (see Settings) and look at `mods/wml.log`.
+> **Status:** tried in the game on 2026-12-22 and 23 (Windows, Saints Reborn
+> 1.3): missions with every kind of step from marker to end, three missions at
+> once, failing, trying again and playing one again, and a custom map with its
+> automatic reload. Co-op hasn't been. If something goes wrong, turn on `debug`
+> (see Settings) and look at `mods/wml.log`.
 
 ## Install
 
@@ -77,6 +83,23 @@ it up.
 
 Reload only the map you play **on your own**. If friends are in the match,
 their game doesn't reload with yours.
+
+## Starting weapons
+
+Choose them in the map's **Game** tab in SR1 Map Studio, export the map and
+play it with this mod on. Everyone in the match gets them each time they
+spawn, with ammo, the first one in hand.
+
+- Only the host needs the mod. Without it, players get the game's own weapons.
+- Weapons the host turns on in the lobby are given instead of the map's.
+- Other maps keep the game's own weapons.
+- After a reload (F7, or installing the map again) you get them once. The match's
+  rules are off from then on, so you have none after dying: start a new match.
+- Tried in the game with one player (2026-12-22), not yet with others.
+
+The export writes them in the map's `MAP_STUDIO_EXPORT.txt`, as
+`Starting weapons: ak47 150, desert eagle 40` (the game's name for each, and
+its rounds). Keep that file with the map when you share it.
 
 ## Playtest log
 
@@ -144,6 +167,7 @@ Edit `mod.ini` in the mod's folder:
 |---|---|---|
 | `missions` | `true` | Put the missions in the `missions` folder into the city. |
 | `surface_fix` | `true` | The surface sounds fix. |
+| `start_weapons` | `true` | Give players the weapons the map says they start with. |
 | `reload_key` | `F7` | Key that reloads the map (`""` = none). On a Mac keyboard hold Fn for the F-keys. |
 | `auto_reload` | `true` | Reload when the map you're playing is installed again. |
 | `poll_seconds` | `1.0` | How often to check for a new install. |
@@ -172,6 +196,9 @@ Set `debug = true` in `mod.ini`, play, and open `SaintsReborn/dist/mods/wml.log`
   yours, report it with the log (with `debug = true` it lists the clothes,
   body sliders and colours before and after).
 
+- `Starting weapons on <map>: ...` is written the first time a map's weapons are
+  given. No such line means the map has none in its `MAP_STUDIO_EXPORT.txt`, or
+  you aren't the host.
 - `Playtest: recording <map> to <file>` starts each recorded match, and
   `Playtest: mark N at [...]` follows each End. `can't write` means the
   mod's folder is read-only.

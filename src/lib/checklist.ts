@@ -1,6 +1,7 @@
 // "Ready to play" checklist: what a map still needs before it can go into the
 // game ('needed' blocks Play), and what would make it better ('suggested').
 import { PIMP_EXIT, SPAWN_TYPES, gameSkyWanted, isCustomNative, isGlass, type Project } from './project'
+import { hiddenSet, layerHidden } from './layers'
 import { retailChecklist } from './retailModes'
 import { isDummy, dummyRefOf } from './dummies/standIn'
 import { MANY_LOOKS, MAX_DUMMIES, lookKey } from './dummies/models'
@@ -11,6 +12,8 @@ export type Fix =
   | { kind: 'samples' }
   | { kind: 'modes' }
   | { kind: 'setup' }
+  /** Show the Layers list. */
+  | { kind: 'layers' }
   | { kind: 'select'; index: number }
   /** Select a marker (and show it). */
   | { kind: 'marker'; index: number }
@@ -58,6 +61,11 @@ export function mapChecklist(p: Project, dataPack: boolean | null): CheckItem[] 
     id: 'textures', state: 'needed', fix: { kind: 'select', index: bare[0] }, action: 'Show',
     text: `${bare.length === 1 ? '1 object has' : `${bare.length} objects have`} a surface with no texture`,
   })
+
+  // Hidden in the editor, but players will meet them.
+  const hidden = hiddenSet(p)
+  const unseen = p.export_hidden_layers === false ? 0 : p.scene_items.filter((it) => layerHidden(hidden, it)).length
+  if (unseen) add({ id: 'hidden-layers', state: 'suggested', text: `${unseen} object${unseen === 1 ? ' is' : 's are'} in hidden layers: you don't see ${unseen === 1 ? 'it' : 'them'} here, but ${unseen === 1 ? 'it' : 'they'} will be in the game`, fix: { kind: 'layers' }, action: 'Show layers' })
 
   const spawns = p.markers.filter((m) => SPAWN_TYPES.includes(m.type)).length
   const spawnFix: Fix = { kind: 'tool', tool: 'spawn', spawn: 'Shared spawn' }

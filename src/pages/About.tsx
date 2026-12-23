@@ -8,18 +8,19 @@ export default function About() {
     <div className="page page-narrow">
       <h1>About</h1>
       {PORTABLE && (
-        <div className="card" id="portable">
-          <h3>Portable version</h3>
-          <p className="small">This is the whole of Map Studio running from a folder on your PC. Making, editing, generating, checking and exporting maps all work without internet, and nothing you make leaves this PC.</p>
+        <div className="card" id="desktop">
+          <h3>Desktop version</h3>
+          <p className="small">This is the whole of Map Studio running from a folder on your PC. Making, editing, generating, checking and exporting maps all work without internet, and Map Studio sends nothing you make anywhere.</p>
           <ul className="small" style={{ margin: '0 0 10px', paddingLeft: 18, display: 'grid', gap: 4 }}>
             <li><b>Your maps</b> are in the <code>data</code> folder next to the program. Keep that folder when you update or move Map Studio.</li>
             <li><b>Moving a map</b> to or from the online version: <b>Backup</b> on My maps saves a <code>.sr1map.zip</code>; <b>Open or import…</b> opens it on the other side.</li>
-            <li><b>Only online</b>: signing in and cloud saves, play links, the gallery, and the AI assistant. They're at <a href={SITE_URL} target="_blank" rel="noreferrer">{new URL(SITE_URL).host}</a>.</li>
+            <li><b>Updates and AI apps</b> are in <Link to="/settings">Settings</Link>: get a new version, or build maps by talking to an AI app like Claude.</li>
+            <li><b>Only online</b>: signing in and cloud saves, play links, the gallery, and the built-in AI assistant. They're at <a href={SITE_URL} target="_blank" rel="noreferrer">{new URL(SITE_URL).host}</a>.</li>
           </ul>
         </div>
       )}
       <div className="card">
-        <p>SR1 Map Studio began as <b>SR1 Map Studio v1.13</b> by <Kewizzle />, the Saints Row 1 / Saints Reborn map editor: Kewizzle had the original idea and wrote the desktop program and the map exporter. <ZeroXJS /> rebuilt it from the ground up for the browser and has taken it much further, working out more of how the game builds its maps along the way.</p>
+        <p>SR1 Map Studio began as <b>SR1 Map Studio v1.13</b> by <Kewizzle />, the Saints Row 1 / Saints Reborn map editor: Kewizzle had the original idea and wrote the original desktop program and the map exporter. <ZeroXJS /> rebuilt it from the ground up for the browser and has taken it much further, working out more of how the game builds its maps along the way.</p>
         <ul className="small" style={{ margin: '0 0 10px', paddingLeft: 18, display: 'grid', gap: 4 }}>
           <li><b>A 3D editor in your browser</b>, nothing to install, with a walk mode to try a map on foot.</li>
           <li><b>A map wizard</b> that builds a playable map from a setting, a layout and a player count, dressed the way Stilwater dresses each kind of place.</li>
@@ -35,7 +36,7 @@ export default function About() {
       </div>
       <div className="card">
         <h3>License</h3>
-        <p className="small">Free software under the GNU General Public License v3.0 or later, like the desktop SR1 Map Studio and the Saints Reborn Map Converter it builds on. The full source of this site, including the Python modules it runs, is published with it.</p>
+        <p className="small">Free software under the GNU General Public License v3.0 or later, like Kewizzle's original SR1 Map Studio and the Saints Reborn Map Converter it builds on. The full source of this site, including the Python modules it runs, is published with it.</p>
       </div>
       <div className="card">
         <h3>Starter textures</h3>
@@ -46,7 +47,7 @@ export default function About() {
         <p className="small">This site doesn't host or distribute any Saints Row files. Reference files load from your own copy of the SR1 Map Studio package and stay in your browser; exported maps are built and downloaded on your device. The Showcase, when a site turns it on, shares only how a map is built from Map Studio's own textures, shapes and prefabs, plus the author's screenshots. Saints Row is a trademark of its owners; this project is not affiliated with them.</p>
       </div>
       <div className="card">
-        <h3>Limits carried over from the desktop version</h3>
+        <h3>Limits carried over from Kewizzle's original</h3>
         <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
           <li>Custom native props support one material and fitted box collision; holes in a mesh do not become holes in the collider.</li>
           <li>Breakable wood still uses glass damage and shards. Movable and explosive props use stock behavior profiles.</li>

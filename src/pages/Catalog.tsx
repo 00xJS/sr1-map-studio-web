@@ -6,7 +6,9 @@ import { useNavigate } from 'react-router-dom'
 import { SAMPLES, THEMES, THEME_INFO, hasCompact, type Sample, type SampleStats, type Theme } from '../lib/samples'
 import { GAME_MODES, type GameMode } from '../lib/project'
 import { startFromSample } from './sampleStart'
-import { Modal, toastError } from '../ui'
+import { Choice, Modal, toastError } from '../ui'
+import { BuildWith, useBuildWith, useGameSource } from './BuildWith'
+import { useOpenWhenDone } from './useOpenWhenDone'
 import { prefabCategories, prefabEntries, searchPrefabs } from '../lib/prefabIndex'
 import { PrefabThumb } from '../editor/PrefabThumb'
 import { db } from '../lib/db'
@@ -45,6 +47,9 @@ function Stats({ st }: { st?: SampleStats }) {
 
 export default function Catalog() {
   const nav = useNavigate()
+  const openWhenDone = useOpenWhenDone()
+  const [withGame, setWithGame] = useBuildWith()
+  const game = !!useGameSource().entries && withGame
   const [theme, setTheme] = useState<Theme | 'New' | 'All'>(SAMPLES.some(isNew) ? 'New' : 'Starter')
   const [players, setPlayers] = useState<Players>('any')
   const [size, setSize] = useState<Size>('any')
@@ -78,7 +83,7 @@ export default function Catalog() {
 
   const start = async (s: Sample, compact = false) => {
     setProgress(`Building ${s.name}…`)
-    try { nav('/editor/' + (await startFromSample(s.id, compact, (t) => setProgress(`${s.name}: ${t}`)))) }
+    try { openWhenDone('/editor/' + (await startFromSample(s.id, compact, (t) => setProgress(`${s.name}: ${t}`))), s.name) }
     catch (e) { toastError(e); setProgress(null) }
   }
   /** Builds it as a temporary map and opens it in Play. */
@@ -89,7 +94,7 @@ export default function Catalog() {
       const rec = await db.getProject(id)
       noteWalkFirst({ id, name: s.name, sample: s.id, small: compact, at: rec?.updated_at ?? '' })
       walking.current = id
-      nav('/play/' + id)
+      openWhenDone('/play/' + id, s.name)
     } catch (e) { toastError(e); setProgress(null) }
   }
   const keep = (w: WalkFirst) => { keepWalkFirst(w.id); nav('/editor/' + w.id) }
@@ -99,7 +104,7 @@ export default function Catalog() {
     <div className="page">
       <section className="col" style={{ gap: 6 }}>
         <h1>Map catalog</h1>
-        <p className="muted">Every sample map in Map Studio, {SAMPLES.length} so far and growing. Each one is built in your browser from simple shapes and free textures, already has spawns, weapons and lights for all five modes, and is sized for full 8–12 player matches like the retail maps. Start one, change anything, then press Play to put it in your game.</p>
+        <p className="muted">Every sample map in Map Studio, {SAMPLES.length} so far and growing. Each one is built in your browser from {game ? 'real buildings and props in your own game (Cyber maps from simple shapes)' : 'simple shapes and free textures'}, already has spawns, weapons and lights for all five modes, and is sized for full 8–12 player matches like the retail maps. Start one, change anything, then press Play to put it in your game.</p>
       </section>
       {walked && (
         <div className="callout">
@@ -113,12 +118,13 @@ export default function Catalog() {
           </div>
         </div>
       )}
+      <BuildWith on={withGame} setOn={setWithGame} />
       <div className="row wrap">
-        {SAMPLES.some(isNew) && <button className={'sm' + (theme === 'New' ? ' on' : '')} onClick={() => setTheme('New')}>New <span className="faint">{SAMPLES.filter(isNew).length}</span></button>}
+        {SAMPLES.some(isNew) && <Choice on={theme === 'New'} onClick={() => setTheme('New')}>New <span className="faint">{SAMPLES.filter(isNew).length}</span></Choice>}
         {THEMES.map((t) => (
-          <button key={t} className={'sm' + (theme === t ? ' on' : '')} onClick={() => setTheme(t)}>{t} <span className="faint">{SAMPLES.filter((s) => s.theme === t).length}</span></button>
+          <Choice key={t} on={theme === t} onClick={() => setTheme(t)}>{t} <span className="faint">{SAMPLES.filter((s) => s.theme === t).length}</span></Choice>
         ))}
-        <button className={'sm' + (theme === 'All' ? ' on' : '')} onClick={() => setTheme('All')}>All <span className="faint">{SAMPLES.length}</span></button>
+        <Choice on={theme === 'All'} onClick={() => setTheme('All')}>All <span className="faint">{SAMPLES.length}</span></Choice>
       </div>
       <div className="row wrap catalog-filters">
         <label className="row small">Players
@@ -186,7 +192,7 @@ function PrefabPieces() {
       <div className="row wrap">
         <input type="search" placeholder="Search prefabs" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search prefabs" style={{ maxWidth: 240 }} />
         {cats.map((c) => (
-          <button key={c} className={'sm' + (!query.trim() && cat === c ? ' on' : '')} onClick={() => { setCat(c); setQuery('') }}>{c} <span className="faint">{all.filter((e) => e.category === c).length}</span></button>
+          <Choice key={c} on={!query.trim() && cat === c} onClick={() => { setCat(c); setQuery('') }}>{c} <span className="faint">{all.filter((e) => e.category === c).length}</span></Choice>
         ))}
       </div>
       {query.trim() && <span className="small muted">{shown.length} found</span>}

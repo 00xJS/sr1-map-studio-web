@@ -5,7 +5,7 @@
 // read from the player's own packfiles, and the tests on synthetic and real chunks.
 import { meshIndexCount, meshTextures, meshTriangleCount, type Chunk } from './chunk'
 import { extractObject } from './extract'
-import { eyeCover } from './eyeCover'
+import { OPEN_SIDE, eyeCover, openSides, wallsIn } from './eyeCover'
 import { baseName, buildingCode, skipName } from './classify'
 import { BUILDINGS, CATEGORIES, buildingKind, chunkDistricts, identify } from './identity'
 import { SITS_LEN, Solid, probeChunk, probeSinks, sitsFrom, type Sits, type Target } from './sits'
@@ -89,6 +89,13 @@ export interface GameObjectEntry {
    * a canopy on posts, a frame, or a building's front whose sides the game keeps elsewhere.
    */
   eye?: number
+  /**
+   * The same models, only when a side is mostly missing: how much of each side (+x, -x, +z, -z) is, 0..1 (eyeCover.ts
+   * openSides): the game stands another building against it, and from there players see straight through this one.
+   */
+  open?: [number, number, number, number]
+  /** The same models: how far in from each side its wall is where things hang on it, metres; -1: no even wall there (wallsIn). */
+  walls?: [number, number, number, number]
   /**
    * Buildings: every piece the game places on most copies of this building, where (its feet in the building's
    * cut-out frame, game axes, metres) and turned how (radians about +Y): what completes it.
@@ -465,6 +472,9 @@ export function indexChunk(ch: Chunk, pack: string, chunk: string, onPlaces?: (p
     try {
       const m = extractObject(ch, c)
       c.eye = +eyeCover({ positions: m.positions.map((v) => v * 2), faces: m.triangles }).toFixed(2)
+      const open = openSides(m.positions, m.triangles)
+      if (Math.max(...open) >= OPEN_SIDE) c.open = open
+      c.walls = wallsIn(m.positions, m.triangles)
     } catch { /* left unmeasured */ }
   }
   return [...out.values()]

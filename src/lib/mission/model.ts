@@ -8,6 +8,7 @@
 // so a mission takes over a leftover pair of files the finished game never loads (SLOTS). No story mission is
 // touched. Everything here is in game coordinates: metres, heading in radians, 0 = +Z.
 import { catalogs } from '../catalogs'
+import { readMarker, type OwnMarker } from './marker'
 
 /**
  * Leftover file pairs a mission can use: cutscenes that were cut from the game, whose script and placed things are
@@ -18,9 +19,20 @@ import { catalogs } from '../catalogs'
  */
 export const SLOTS = ['lc07_scene02b', 'lc07_scene02a', 'vk09_scene03'] as const
 export type Slot = (typeof SLOTS)[number]
-/** The game shows a mission's start by the gang in its name: its map icon, and the emblem turning in a column of light. */
-export const startIcon = (slot: string) => 'map_start_mission_' + (/^tss/.test(slot) ? '3ss' : slot.slice(0, 2))
-export const startEffect = (slot: string) => ({ ts: 'mission_saints', lc: 'mission_gang_carn', vk: 'mission_vk', wr: 'mission_rollers' })[slot.slice(0, 2)] ?? 'mission_saints'
+/**
+ * How a mission shows in the game: a gang's map icon, its emblem turning in a column of light, and its name on the
+ * title. The game takes it from the start of the mission's name; the mod answers with this one (game-mod/looks.lua).
+ */
+export const LOOKS = [
+  { id: 'tss', label: 'Saints, purple', icon: 'map_start_mission_3ss', effect: 'mission_saints' },
+  { id: 'lc', label: 'Los Carnales, red', icon: 'map_start_mission_lc', effect: 'mission_gang_carn' },
+  { id: 'vk', label: 'Vice Kings, yellow', icon: 'map_start_mission_vk', effect: 'mission_vk' },
+  { id: 'wr', label: 'Westside Rollerz, blue', icon: 'map_start_mission_wr', effect: 'mission_rollers' },
+] as const
+export type Look = (typeof LOOKS)[number]['id']
+export const lookOf = (m: Pick<Mission, 'look'>) => LOOKS.find((l) => l.id === m.look) ?? LOOKS[0]
+/** The look its slot's name gives a mission without the mod's say: what missions had before there was a choice. */
+const slotLook = (slot: string): Look => LOOKS.find((l) => slot.startsWith(l.id))?.id ?? 'tss'
 
 /** A place in the city. `y` is null until its height has been read from the game's own floor. */
 export interface Spot {
@@ -81,7 +93,9 @@ export interface GoStep extends StepBase {
   /** The id of the step whose vehicle has to be driven here, or whose person has to come; '' for any way of getting there. */
   bring: string
 }
-export interface FightStep extends StepBase { kind: 'fight'; enemies: Enemy[] }
+/** `locals`: the gang that lives there may join in. Not given: its people stay away, or they'd decide the fight themselves. */
+interface CrewBase extends StepBase { enemies: Enemy[]; locals?: boolean }
+export interface FightStep extends CrewBase { kind: 'fight' }
 export interface PickupStep extends StepBase { kind: 'pickup'; item: string; spot: Spot }
 export interface TakeStep extends StepBase {
   kind: 'take'
@@ -91,12 +105,11 @@ export interface TakeStep extends StepBase {
   protect: boolean
 }
 export interface WreckStep extends StepBase { kind: 'wreck'; vehicle: string; spot: Spot }
-export interface HoldStep extends StepBase { kind: 'hold'; seconds: number; enemies: Enemy[] }
-export interface ProtectStep extends StepBase {
+export interface HoldStep extends CrewBase { kind: 'hold'; seconds: number }
+export interface ProtectStep extends CrewBase {
   kind: 'protect'
   friend: Friend
   spot: Spot
-  enemies: Enemy[]
   /** How long; 0: until the attackers are beaten. */
   seconds: number
 }
@@ -127,12 +140,17 @@ export interface Mission {
   author: string
   updated_at: string
   slot: Slot
+  look: Look
+  /** A marker in the player's own colour, with their own logo; not given: the gang's. */
+  marker?: OwnMarker
   start: Spot | null
   steps: Step[]
   extras: Extra[]
   /** Paid once, the first time the mission is won. */
   cash: number
   respect: number
+  /** What the player is given at the start (START_WEAPONS), the first one in hand. */
+  weapons: string[]
   /** 'intro': the marker appears once the first story mission is done. 'now': from the start of a new game. */
   opens: 'intro' | 'now'
   /** Whether the police stay out of it. */
@@ -180,6 +198,35 @@ export const OBJECTS: [string, string][] = [
 /** Weapons that can lie on the ground: two of the catalog's are only ever in someone's hand. */
 export const WEAPONS: [string, string][] = catalogs.weapons.filter(([, id]) => id !== 'briefcaseL' && id !== 'pimpcup')
 
+/** Weapons a mission can hand the player at its start, with the rounds that come with each. */
+export const START_WEAPONS: readonly { id: string; label: string; rounds: number }[] = [
+  ['beretta', 'Beretta', 60], ['glock', 'NR4 (Glock)', 60], ['desert eagle', 'Desert Eagle', 40], ['magnum', 'Magnum', 36], ['tec9', 'TEC-9', 200], ['mac10', 'MAC-10', 200],
+  ['pump_action_shotgun', 'Pump Shotgun', 32], ['twelve_gauge', 'Sawn-Off', 30], ['spas12', 'SPAS-12', 35], ['ak47', 'AK-47', 150], ['m16', 'M16', 160], ['sniper_rifle', 'Sniper Rifle', 25],
+  ['rpg_launcher', 'RPG', 6], ['grenade', 'Grenades', 6], ['pipe_bomb', 'Pipe Bombs', 6], ['molotov', 'Molotovs', 6], ['baseball_bat', 'Baseball Bat', 1], ['knife', 'Knife', 1],
+].map(([id, label, rounds]) => ({ id, label, rounds }) as { id: string; label: string; rounds: number })
+export const MAX_START_WEAPONS = 4
+/** Weapons that share a place in the player's hands: one of each at most, like the game's own pickups. */
+const KINDS = [
+  ['baseball_bat', 'knife'], ['beretta', 'glock', 'desert eagle', 'magnum'], ['tec9', 'mac10'], ['pump_action_shotgun', 'twelve_gauge', 'spas12'],
+  ['ak47', 'm16', 'sniper_rifle'], ['rpg_launcher'], ['grenade', 'pipe_bomb', 'molotov'],
+]
+const kindOf = (id: string) => KINDS.findIndex((k) => k.includes(id))
+/** The starting weapons in a list from anywhere: ones we know, in order, the first of each kind. */
+export function startWeaponsIn(ids: unknown): typeof START_WEAPONS {
+  const kinds = new Set<number>()
+  return (Array.isArray(ids) ? ids : []).flatMap((id) => {
+    const w = START_WEAPONS.find((x) => x.id === id), kind = kindOf(id)
+    if (!w || kinds.has(kind)) return []
+    kinds.add(kind)
+    return [w]
+  })
+}
+/** The ones that can still be added: none of a kind that's there already. */
+export function moreWeapons(ids: unknown): typeof START_WEAPONS {
+  const kinds = new Set(startWeaponsIn(ids).map((w) => kindOf(w.id)))
+  return START_WEAPONS.filter((w) => !kinds.has(kindOf(w.id)))
+}
+
 export const MAX_STEPS = 20
 /** People alive in one group: the game keeps about 12 different people's models at a time. */
 export const MAX_GROUP = 12
@@ -197,8 +244,8 @@ export const freeSlot = (used: Iterable<string>): Slot => { const u = new Set(us
 
 export function newMission(name = 'New mission', used: Iterable<string> = []): Mission {
   return {
-    format: 'sr1-mission-v1', id: uid(), name, author: '', updated_at: new Date().toISOString(), slot: freeSlot(used),
-    start: null, steps: [], extras: [], cash: 500, respect: 0, opens: 'intro', noPolice: true, replay: true,
+    format: 'sr1-mission-v1', id: uid(), name, author: '', updated_at: new Date().toISOString(), slot: freeSlot(used), look: 'tss',
+    start: null, steps: [], extras: [], cash: 500, respect: 0, weapons: [], opens: 'intro', noPolice: true, replay: true,
     failTime: 'You ran out of time.', failVehicle: 'The vehicle was destroyed.', failFriend: 'Someone you needed alive has died.', failBehind: 'You left them behind.',
   }
 }
@@ -290,23 +337,25 @@ export function readMission(raw: unknown): Mission {
   const friend = (v: any): Friend => ({ char: ident(v?.char, 'TS_X_M_Thug1-01'), weapon: v?.weapon === '' ? '' : ident(v?.weapon, 'beretta'), tough: tough(v?.tough, 'tough') })
   const steps = list(m.steps).slice(0, MAX_STEPS).flatMap((s): Step[] => {
     const b = { id: str(s?.id, '', 60) || uid(), text: str(s?.text), timeLimit: num(s?.timeLimit, 0, 0, 3600) }
-    const at = readSpot(s?.spot)
+    const at = readSpot(s?.spot), locals = s?.locals === true ? { locals: true } : {}
     switch (s?.kind) {
-      case 'fight': return [{ ...b, kind: 'fight', enemies: enemies(s.enemies) }]
-      case 'hold': return [{ ...b, kind: 'hold', seconds: num(s.seconds, 60, 5, 3600), enemies: enemies(s.enemies) }]
+      case 'fight': return [{ ...b, kind: 'fight', enemies: enemies(s.enemies), ...locals }]
+      case 'hold': return [{ ...b, kind: 'hold', seconds: num(s.seconds, 60, 5, 3600), enemies: enemies(s.enemies), ...locals }]
       case 'go': return at ? [{ ...b, kind: 'go', spot: at, radius: num(s.radius, 3, 0.5, 50), bring: str(s.bring, '', 60) }] : []
       case 'pickup': return at ? [{ ...b, kind: 'pickup', spot: at, item: ident(s.item, 'keys') }] : []
       case 'take': return at ? [{ ...b, kind: 'take', spot: at, vehicle: ident(s.vehicle, 'car_2dr_standard02'), protect: s.protect !== false }] : []
-      case 'protect': return at ? [{ ...b, kind: 'protect', spot: at, friend: friend(s.friend), enemies: enemies(s.enemies), seconds: num(s.seconds, 0, 0, 3600) }] : []
+      case 'protect': return at ? [{ ...b, kind: 'protect', spot: at, friend: friend(s.friend), enemies: enemies(s.enemies), seconds: num(s.seconds, 0, 0, 3600), ...locals }] : []
       case 'meet': return at ? [{ ...b, kind: 'meet', spot: at, friend: friend(s.friend) }] : []
       case 'lose': return [{ ...b, kind: 'lose', stars: Math.round(num(s.stars, 2, 1, 5)) }]
       case 'wreck': return at ? [{ ...b, kind: 'wreck', spot: at, vehicle: ident(s.vehicle, 'car_4dr_lowrider01') }] : []
       default: return []
     }
   })
+  const slot: Slot = SLOTS.includes(m.slot) ? m.slot : base.slot
+  const marker = readMarker(m.marker)
   return {
-    ...base, id: str(m.id, '', 60) || base.id, author: str(m.author, '', 60), updated_at: str(m.updated_at, base.updated_at, 40),
-    slot: SLOTS.includes(m.slot) ? m.slot : base.slot, start: readSpot(m.start), steps,
+    ...base, ...(marker ? { marker } : {}), id: str(m.id, '', 60) || base.id, author: str(m.author, '', 60), updated_at: str(m.updated_at, base.updated_at, 40),
+    slot, look: LOOKS.find((l) => l.id === m.look)?.id ?? slotLook(slot), start: readSpot(m.start), steps,
     extras: list(m.extras).slice(0, MAX_EXTRAS).flatMap((e): Extra[] => {
       const at = readSpot(e?.spot)
       if (!at || !['item', 'vehicle', 'person'].includes(e.kind)) return []
@@ -315,6 +364,7 @@ export function readMission(raw: unknown): Mission {
       return [{ kind: 'person', type: ident(e.type, 'PD_X_M_GenericYoung-01'), spot: at, ...since, role: ROLES.find(([r]) => r === e.role)?.[0] ?? 'bystander', weapon: e.weapon ? ident(e.weapon, '') : '', tough: tough(e.tough), vital: e.vital === true }]
     }),
     cash: Math.round(num(m.cash, 500, 0, 100000)), respect: Math.round(num(m.respect, 0, 0, 10000)),
+    weapons: startWeaponsIn(m.weapons).map((w) => w.id).slice(0, MAX_START_WEAPONS),
     opens: m.opens === 'now' ? 'now' : 'intro', noPolice: m.noPolice !== false, replay: m.replay !== false,
     failTime: str(m.failTime, base.failTime), failVehicle: str(m.failVehicle, base.failVehicle), failFriend: str(m.failFriend, base.failFriend), failBehind: str(m.failBehind, base.failBehind),
   }

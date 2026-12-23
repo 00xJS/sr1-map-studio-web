@@ -4,6 +4,7 @@
 import { db } from './db'
 import { readExportNote } from './playtest'
 import { SETUP_CHANGED } from './setupEvents'
+import { chooseGame, foundGame, foundMaps } from './launcherGame'
 
 const KEY = 'maps-folder'
 /** Tells the Connect page and its prompts (setup.ts) that the remembered folder changed. */
@@ -18,6 +19,8 @@ type DirHandle = FileSystemDirectoryHandle & {
 export const installSupported = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window
 
 export async function rememberedMapsFolder(): Promise<string | null> {
+  const found = await foundGame()
+  if (found?.maps) return found.maps
   const h = await db.getMeta<DirHandle>(KEY).catch(() => undefined)
   return h ? h.name : null
 }
@@ -44,6 +47,13 @@ async function permitted(h: DirHandle, ask: boolean): Promise<boolean> {
 
 /** The maps folder, asking the user to pick it the first time (or when choose is set). */
 export async function mapsFolder(choose = false): Promise<DirHandle> {
+  // The desktop version found the game: straight there. It only asks where the game is when it couldn't.
+  if (await foundGame()) {
+    const chosen = choose || !(await foundMaps()) ? await chooseGame() : true
+    const maps = chosen ? await foundMaps() : null
+    if (!maps) throw new DOMException('No game folder was chosen.', 'AbortError')
+    return maps as DirHandle
+  }
   if (!installSupported()) throw new Error('This browser can\'t write to folders. Use Chrome or Edge, or download the zip.')
   const saved = choose ? null : await db.getMeta<DirHandle>(KEY).catch(() => null)
   if (saved && (await permitted(saved, true))) return saved

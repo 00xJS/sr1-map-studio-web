@@ -68,8 +68,14 @@ export interface Solidity {
   canon: number[]
 }
 
-/** What is solid in a chunk; null when its collision blob doesn't have one block per mesh plus one. */
+const read = new WeakMap<Chunk, Solidity | null>()
+/** What is solid in a chunk; null when its collision blob doesn't have one block per mesh plus one. Read once per chunk. */
 export function solidity(ch: Chunk): Solidity | null {
+  let v = read.get(ch)
+  if (v === undefined) read.set(ch, v = readSolidity(ch))
+  return v
+}
+function readSolidity(ch: Chunk): Solidity | null {
   let blocks: Uint8Array[]
   try { blocks = moppBlocks(ch) } catch { return null }
   if (blocks.length !== ch.meshes.length + 1) return null
