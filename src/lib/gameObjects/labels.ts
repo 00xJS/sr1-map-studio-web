@@ -168,8 +168,17 @@ export async function refreshLabels() {
   } catch { /* storage blocked: what this tab has */ }
 }
 
-/** Whether the player's word on this model is against what it was seen to be: their "right" from before that, or another role. */
-const overruled = (e: GameObjectEntry, l: GameLabel | undefined) => !!l && !!checkedOf(e.id) && (l.role ? l.role !== identify(e).role : !!l.ok && !l.seen)
+const PLACED: ReadonlySet<GameRole> = new Set<GameRole>(['prop', 'building', 'fence'])
+/**
+ * Whether the player's word on this model is against what it was seen to be: their "right" from before that, another
+ * role, a kind of prop for something that isn't one, or a form or structure for something never placed by itself.
+ */
+function overruled(e: GameObjectEntry, l: GameLabel | undefined): boolean {
+  if (!l || !checkedOf(e.id)) return false
+  const { role } = identify(e)
+  if (l.role) return l.role !== role
+  return (!!l.ok && !l.seen) || (!!l.kind && role !== 'prop') || (!!(l.form || l.structure) && !PLACED.has(role))
+}
 
 /** identify() with the player's labels on top. */
 export function withLabels(labels: GameLabels, base: (e: GameObjectEntry) => GameIdentity = identify): (e: GameObjectEntry) => GameIdentity {
@@ -199,7 +208,7 @@ export function withPlacementLabels(labels: GameLabels, base: (e: GameObjectEntr
 /** The rule for one model once the player has had their say (`rule`: without). Where that is against what the model was seen to be, their corrections go on what the rules alone say. */
 export function playersRule(e: GameObjectEntry, l: GameLabel | undefined, rule: PlacementRule, lib?: Library): PlacementRule {
   const fix = l?.place
-  const against = overruled(e, l) || (!!fix && !!checkedOf(e.id) && (fix.ok ? !fix.seen : !!fix.attach && fix.attach !== rule.attach))
+  const against = overruled(e, l) || (!!fix && !!checkedOf(e.id) && (fix.ok ? !fix.seen : !!fix.attach && (fix.attach !== rule.attach || !!rule.onTop)))
   const from = against ? placementOf(e, lib, false) : rule
   return fix ? fixRule(from, fix) : from
 }

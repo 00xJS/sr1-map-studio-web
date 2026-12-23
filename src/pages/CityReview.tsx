@@ -24,6 +24,8 @@ type Attach = PlacementRule['attach']
 type Vary = PlacementRule['mayVary'][number]
 const ATTACH: [Attach, string][] = [['ground', 'On the ground'], ['wall', 'On a wall'], ['roof', 'On a roof'], ['hang', 'Hanging'], ['building', 'Only on its own building']]
 const ATTACH_NAME = Object.fromEntries(ATTACH) as Record<Attach, string>
+/** For a model that sits on another object (PlacementRule.onTop). */
+const ON_TOP = 'On top of something'
 const VARY: [Vary, string][] = [['turn', 'turn'], ['mirror', 'mirror'], ['variant', 'swap variant'], ['nudge', 'nudge']]
 const REACH: NonNullable<PlacementRule['reach']>[] = ['stairs', 'ramp', 'ladder']
 
@@ -150,7 +152,7 @@ function PlacementTile({ e, rule: base, l, lib, onFix }: { e: GameObjectEntry; r
         <span className="faint small mono" style={{ overflowWrap: 'anywhere' }}>{e.name}</span>
         <span className="faint small">{size} m · used {e.seen}× · {id.role}</span>
         <div className="chips">
-          <span className="chip accent">{ATTACH_NAME[rule.attach]}</span>
+          <span className="chip accent">{rule.onTop ? ON_TOP : ATTACH_NAME[rule.attach]}</span>
           {rule.facing && <span className="chip" title="The side of the model (game axes) that faces out">faces {rule.facing}</span>}
           {rule.mountHeight !== undefined && <span className="chip" title="How high the game mostly has it above the ground">{rule.mountHeight} m up</span>}
           {rule.clearFront !== undefined && <span className="chip">{rule.clearFront} m clear in front</span>}
@@ -173,8 +175,8 @@ function PlacementTile({ e, rule: base, l, lib, onFix }: { e: GameObjectEntry; r
         <div className="row wrap" style={{ gap: 4 }}>
           <button className={'sm' + (place?.ok ? ' on' : '')} title="Right as it is" onClick={() => onFix(place?.ok ? null : { ok: true })}>✓ Right</button>
           <select className="sm" value={place?.attach ?? ''} title="Where it really goes" onChange={(ev) => set({ attach: (ev.target.value || undefined) as Attach | undefined })}>
-            <option value="">{ATTACH_NAME[base.attach]} (rules)</option>
-            {ATTACH.filter(([a]) => a !== base.attach).map(([a, name]) => <option key={a} value={a}>{name}</option>)}
+            <option value="">{base.onTop ? ON_TOP : ATTACH_NAME[base.attach]} (rules)</option>
+            {ATTACH.filter(([a]) => base.onTop || a !== base.attach).map(([a, name]) => <option key={a} value={a}>{name}</option>)}
           </select>
           <select className="sm" value={place?.facing === null ? 'none' : place?.facing ?? ''} title="The side (game axes) that faces out from the wall" onChange={(ev) => set({ facing: ev.target.value === 'none' ? null : (ev.target.value || undefined) as Side | undefined })}>
             <option value="">Faces: {base.facing ?? 'any'} (rules)</option>

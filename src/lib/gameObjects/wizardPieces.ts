@@ -211,14 +211,15 @@ export function prepare(entries: GameObjectEntry[], setting: WizardSetting, base
   const known = entries.reduce((n, e) => n + (checkedOf(e.id) ? 1 : 0), 0) > KNOWN
   for (const e of entries) {
     if (e.where?.length && !e.where.includes('city') && inCity.has(look(e))) continue
-    if (known && !checkedOf(e.id) && !labels?.[e.id]?.ok && !labels?.[e.id]?.role) continue
-    const id = ident(e), l = labels?.[e.id]
+    const l = labels?.[e.id]
+    if (known && !checkedOf(e.id) && !l?.ok && !l?.role && !l?.kind && !l?.form && !l?.structure) continue
+    const id = ident(e)
     if (id.role !== 'building' && id.role !== 'prop' && id.role !== 'fence') continue
     // Whole pieces only: a real 3D model standing on its own, complete with its parts, or one that stands on its base
     // (placed with it). Never a part, a building's kit piece, a connector, a second copy, a flat sheet or a stand-in;
     // a base alone only as the foot of what stands on it. The player's check overrides.
     const cat = withCorrections(catalogEntry(e, id), l)
-    if (!l?.ok && !l?.role && !wizardWhole(cat, e, all)) continue
+    if (!l?.ok && !l?.role && !wizardWhole(cat, e, all, l)) continue
     // The name rules stand in for a player's check until there is one.
     if (!l?.ok && !l?.role && (id.role !== 'building' ? PART_NAMES.has(id.name) : NOT_BUILDINGS.has(id.name))) continue
     // Players could see through it at eye height (measured by the player, or when the game files were read).
@@ -357,10 +358,17 @@ const HIDES = 1.7
 /** Tallest a base under a model may be (m): a lamp's or a post's foot, not a table or a counter. */
 const FOOT_H = 0.6
 
-/** Whether the catalogue says the wizard may place this model: a whole thing (see prepare). */
-export function wizardWhole(c: CatalogEntry, e: GameObjectEntry, byId?: Map<string, GameObjectEntry>): boolean {
-  const seen = checkedOf(e.id)
-  if (seen) return seen.fit === 'alone' || (seen.name === 'Car body' && wheeled(e)) || (seen.fit === 'run' && c.role.value === 'fence')
+/**
+ * Whether the catalogue says the wizard may place this model: a whole thing (see prepare). What it was seen to be
+ * answers first, unless the player (`l`, whose form and structure `c` has) says how it is put together.
+ */
+export function wizardWhole(c: CatalogEntry, e: GameObjectEntry, byId?: Map<string, GameObjectEntry>, l?: GameLabels[string]): boolean {
+  const seen = l?.form || l?.structure ? null : checkedOf(e.id)
+  if (seen) {
+    const whole = seen.fit === 'alone' || (seen.name === 'Car body' && wheeled(e)) || (seen.fit === 'run' && c.role.value === 'fence')
+    // (A kind they gave it makes it a prop: then the catalogue may find it whole too.)
+    if (whole || !l?.kind) return whole
+  }
   if (NOT_PLACED.has(c.form.value) || (c.form.value === 'invisible' && e.tex.length)) return false
   if (c.structure.value === 'top') return !!footOf(e, byId)
   return c.structure.value === 'standalone' || c.structure.value === 'assembly'

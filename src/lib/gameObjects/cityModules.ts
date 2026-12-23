@@ -152,8 +152,8 @@ export interface PlacementRule {
 
 /** Each model's plain name by its id. */
 function namesOf(entries: GameObjectEntry[]) {
-  const by = new Map(entries.map((e) => [e.id, e]))
-  return (id: string) => { const e = by.get(id); return e && identify(e).name }
+  let by: Map<string, GameObjectEntry> | undefined
+  return (id: string) => { const e = (by ??= new Map(entries.map((x) => [x.id, x]))).get(id); return e && identify(e).name }
 }
 
 /**

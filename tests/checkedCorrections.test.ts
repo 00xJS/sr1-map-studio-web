@@ -32,6 +32,16 @@ describe('sets', () => {
     expect(given({ 'mod-broken': { ok: true } })[0]).toEqual(['mod-broken', 'by the rules', 2])
     expect(given({ 'mod-broken': { name: 'Mine' } })[0]).toEqual(['mod-broken', 'Mine', 2])
     expect(given({ 'mod-broken': { drop: true } })).toHaveLength(2)
+    expect(given({ 'mod-broken': { settings: ['docks'] } })).toHaveLength(3)
+  })
+  it('seen to be broken stay out when the player only noted what is wrong', () => {
+    expect(given({ 'mod-broken': { note: 'no walls' } })).toHaveLength(2)
+    expect(given({ 'mod-broken': { note: 'no walls', kind: 'yard' } })).toHaveLength(3)
+  })
+  it('are the same ones every time, but for the one corrected', () => {
+    const [a, b] = [{}, { 'mod-nobody': { name: 'Mine' } } as Record<string, CityLabel>].map((l: Record<string, CityLabel>) => cityModules(lib, correctionsTo(l)))
+    expect(b).toHaveLength(2)
+    b.forEach((m, i) => expect(m).toBe(a[i]))
   })
   it('called right before they were looked at stay whole; after, as they were seen', () => {
     expect(given({ 'mod-named': { ok: true } })[0]).toEqual(['mod-named', 'by the rules', 2])
@@ -60,7 +70,20 @@ describe('models', () => {
     expect(has({}, 901)).toBe(false)
     expect(has({ part: { ok: true } }, 902)).toBe(true)
   })
+  it('put together as the player says are placed or left out by it', () => {
+    let v = 910
+    const has = (e: string, l: GameLabel) => [...prepare([part, same], 'downtown', undefined, { [e]: l }, v++).props.values()].flat().some((c) => c.e.id === e)
+    expect(has('part', { structure: 'standalone' })).toBe(true)
+    expect(has('part', { kind: 'cover' })).toBe(true)
+    expect(has('part', { cover: 0.4 })).toBe(false)
+    expect(has('same', { structure: 'part' })).toBe(false)
+    expect(has('same', { form: 'flat' })).toBe(false)
+    expect(has('same', { kind: 'cover' })).toBe(true)
+    // (What they say changes nothing about its name where it isn't against what was seen.)
+    expect(id(same, { kind: 'cover' })).toMatchObject({ kind: 'cover', name: identify(same).name })
+  })
   it('go where the player says, not on top of something', () => {
+    expect(rule(vase, { place: { attach: 'ground' } })).toEqual({ ...placementRule(vase, undefined, false), attach: 'ground' })
     expect(placementRule(vase)).toMatchObject({ attach: 'ground', onTop: true })
     expect(rule(vase, { place: { attach: 'ground' } }).onTop).toBeUndefined()
     expect(rule(vase, { place: { attach: 'wall' } })).toMatchObject({ attach: 'wall' })
