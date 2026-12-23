@@ -43,6 +43,7 @@ export function missionLua(m: Mission, from = 0): string {
 -- Everything below is this mission's own script, places and text: no game files are included.
 return {
 name = ${JSON.stringify(ascii(m.name))},
+look = "${m.look}",
 script = ${long(missionScript(m, from))},
 places = ${long('// ' + MARK + '\n' + missionCts(m, from))},
 city = ${long(cityScript(m))},

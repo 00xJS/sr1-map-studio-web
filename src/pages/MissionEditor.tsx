@@ -13,8 +13,8 @@ import { canExport, checkMission } from '../lib/mission/check'
 import { pickFloor, type Floor } from '../lib/mission/floors'
 import { missionZip, zipName } from '../lib/mission/mod'
 import {
-  atOnce, BYSTANDERS, COMES, comesOf, ENEMY_WEAPONS, FRIENDS, GANGS, hasCrew, MAX_CROWD, MAX_EXTRAS, MAX_GROUP, MAX_STEPS, newEnemy, newMission, newStep, OBJECTS, PICKUPS, ROLES, SLOTS, spot, STEP_KINDS, stepCentre, stepLabel, WEAPONS,
-  type Comes, type Enemy, type Extra, type Friend, type Mission, type Slot, type Step, type StepKind, type Toughness,
+  atOnce, BYSTANDERS, COMES, comesOf, ENEMY_WEAPONS, FRIENDS, GANGS, hasCrew, LOOKS, MAX_CROWD, MAX_EXTRAS, MAX_GROUP, MAX_START_WEAPONS, MAX_STEPS, newEnemy, newMission, newStep, OBJECTS, PICKUPS, ROLES, SLOTS, spot, START_WEAPONS, STEP_KINDS, stepCentre, stepLabel, WEAPONS,
+  type Comes, type Enemy, type Extra, type Friend, type Look, type Mission, type Slot, type Step, type StepKind, type Toughness,
 } from '../lib/mission/model'
 import { charLabel, extraName, firstPart, pinsOf, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
 import { getMission, listMissions, saveMission } from '../lib/mission/store'
@@ -441,8 +441,15 @@ export default function MissionEditor() {
             <summary className="section-title">Mission settings</summary>
             <div className="col" style={{ gap: 8, marginTop: 8 }}>
               <Field label="Made by"><input value={m.author} maxLength={40} onChange={(e) => change((c) => ({ ...c, author: e.target.value }))} /></Field>
+              <Field label="Starting weapons" hint="Given to the player when the mission starts, with ammo. The first one is in hand.">
+                <div className="row wrap" style={{ gap: 6 }}>
+                  {m.weapons.map((id) => { const l = START_WEAPONS.find((w) => w.id === id)?.label ?? id; return <button key={id} type="button" className="sm" aria-label={`Remove ${l}`} onClick={() => change((c) => ({ ...c, weapons: c.weapons.filter((w) => w !== id) }))}>{l} ✕</button> })}
+                  {m.weapons.length < MAX_START_WEAPONS && <Pick label="Add a starting weapon" value="" options={[['', m.weapons.length ? 'Add another…' : 'None. Add one…'], ...START_WEAPONS.filter((w) => !m.weapons.includes(w.id)).map((w) => [w.id, w.label] as [string, string])]} onChange={(w) => w && change((c) => ({ ...c, weapons: [...c.weapons, w] }))} />}
+                </div>
+              </Field>
               <Field label="Cash for winning" hint="Paid the first time only."><NumberInput value={m.cash} min={0} max={100000} step={100} onChange={(cash) => change((c) => ({ ...c, cash: Math.round(cash) }))} /></Field>
               <Field label="Respect for winning"><NumberInput value={m.respect} min={0} max={10000} step={100} onChange={(respect) => change((c) => ({ ...c, respect: Math.round(respect) }))} /></Field>
+              <Field label="Its look in the game" hint="The marker, the map icon and the title."><Pick label="Its look in the game" value={m.look} options={LOOKS.map((l) => [l.id, l.label] as [Look, string])} onChange={(look) => change((c) => ({ ...c, look }))} /></Field>
               <Field label="Its marker appears"><Pick label="Its marker appears" value={m.opens} options={[['intro', 'after the first story mission'], ['now', 'from the start of a new game']]} onChange={(opens) => change((c) => ({ ...c, opens }))} /></Field>
               <Check checked={m.noPolice} onChange={(noPolice) => change((c) => ({ ...c, noPolice }))}>Keep the police out of it</Check>
               <Check checked={m.replay} onChange={(replay) => change((c) => ({ ...c, replay }))}>Can be played again after winning</Check>

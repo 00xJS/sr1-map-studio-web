@@ -50,6 +50,38 @@ end
 
 local function heading(name) return "\n#" .. name .. "[ \t]*\r?\n//[^\n]*\n" end
 
+-- The game splits the city into pieces it loads as the player gets near. A marker or trigger only comes on when its
+-- place names a piece that is loaded: without one there is no glow, no "press to start" and no step that's reached.
+-- So each of a mission's places gets the piece of the nearest place the game's own files name one for. Only pieces of
+-- the street count: the ones for indoors aren't loaded outside.
+local known
+local function city_places()
+  if known then return known end
+  known = {}
+  for _, name in ipairs(wml.packfile_files(PACKS[1])) do
+    if name:lower():find("%.cts$") then
+      for x, y, z, piece in wml.packfile_read(PACKS[1], name):gmatch(
+        '%$Pos:%s*<([-%d.]+)[ ,]+([-%d.]+)[ ,]+([-%d.]+)>%s*%$Orient:[^\n]*\n%+Chunk:%s*"(sr_chunk%d+b?)"') do
+        known[#known + 1] = { tonumber(x), tonumber(y), tonumber(z), piece }
+      end
+    end
+  end
+  return known
+end
+
+local function with_pieces(text)
+  return (text:gsub("(%$Pos:%s*<([-%d.]+) ([-%d.]+) ([-%d.]+)>\n%$Orient:[^\n]*\n)(%+?)", function(place, x, y, z, more)
+    if more ~= "" then return nil end
+    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    local best, piece = math.huge, nil
+    for _, k in ipairs(city_places()) do
+      local d = (k[1] - x) ^ 2 + (k[2] - y) ^ 2 + (k[3] - z) ^ 2
+      if d < best then best, piece = d, k[4] end
+    end
+    return piece and place .. '+Chunk:\t\t"' .. piece .. '"\n'
+  end))
+end
+
 local refused = 0
 local function refuse(slot, why)
   refused = refused + 1
@@ -80,6 +112,9 @@ local function add(slot, m)
   local function put(pack, name, data) writes[#writes + 1] = { pack, name, data } end
   local function need(ok, what) if not ok then problems[#problems + 1] = what end return ok end
 
+  need(#city_places() > 0, "the game files name no pieces of the city")
+  local places, start_nav = with_pieces(m.places), with_pieces(m.start_nav)
+
   local placed, city, starts, help, strings = 0, 0, 0, 0, 0
   for _, pack in ipairs(PACKS) do
     local has = {}
@@ -89,7 +124,7 @@ local function add(slot, m)
     if lua and cts then
       if need(not wml.packfile_read(pack, lua):find(MARK, 1, true), "another Map Studio mod already uses it") then
         put(pack, lua, crlf(m.script))
-        put(pack, cts, crlf(m.places))
+        put(pack, cts, crlf(places))
         placed = placed + 1
       end
     end
@@ -100,7 +135,7 @@ local function add(slot, m)
     end
 
     if has["mission_start.cts"] then
-      local file = after(wml.packfile_read(pack, has["mission_start.cts"]), heading("Navpoints"), "\r\n" .. crlf(m.start_nav))
+      local file = after(wml.packfile_read(pack, has["mission_start.cts"]), heading("Navpoints"), "\r\n" .. crlf(start_nav))
       if file and m.start_trigger ~= "" then file = after(file, heading("Triggers"), "\r\n" .. crlf(m.start_trigger)) end
       if need(file, pack .. ": mission_start.cts isn't laid out as expected") then put(pack, has["mission_start.cts"], file); starts = starts + 1 end
     end

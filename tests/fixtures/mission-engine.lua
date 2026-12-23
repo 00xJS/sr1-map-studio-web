@@ -35,7 +35,8 @@ local function finish(n, how, tag)
   W.result = how; W.reason = tag
   local m = W.missions[n]
   if how == "won" then m.complete = true thread(m.success) end
-  for _, t in ipairs(threads) do if t.mission == n then t.dead = true end end
+  -- As the game: the mission's threads, and any whose name begins with the mission's.
+  for _, t in ipairs(threads) do if t.mission == n or t.name:sub(1, #n) == n then t.dead = true end end
   W.active = nil
   thread(m.cleanup)
 end
@@ -44,6 +45,11 @@ function mission_end_failure(n, tag) if tag and not W.help[tag] then error("no t
 function mission_help_table(tag) if not W.help[tag] then error("no text for " .. tag) end say("text " .. W.help[tag]) end
 function objective_text(tag, n) if not W.help[tag] then error("no text for " .. tag) end W.objective = W.help[tag]:gsub("%%s", tostring(n)) end
 function objective_text_clear() W.objective = "" end
+
+function is_player_in_vehicle() return false end
+W.guns, W.hand = {}, nil
+function inv_item_add(n, rounds) W.guns[n] = (W.guns[n] or 0) + rounds end
+function inv_item_equip(n) if not W.guns[n] then error("no " .. n .. " to hold") end W.hand = n end
 
 function fade_get_percent() return W.fade end
 function fade_in() W.fade = 0 end
@@ -150,7 +156,8 @@ function W.tick()
   for n, t in pairs(W.triggers) do
     local p = W.places.triggers[n] or W.city.triggers[n]
     local nav = W.places.navs[p.nav] or W.city.navs[p.nav]
-    local inside = math.sqrt((nav.x - W.player.x) ^ 2 + (nav.z - W.player.z) ^ 2) <= p.radius
+    -- As the game: one whose place names no piece of the city never comes on.
+    local inside = nav.piece and math.sqrt((nav.x - W.player.x) ^ 2 + (nav.z - W.player.z) ^ 2) <= p.radius
     -- One call on walking in, and none for staying: whether the game repeats it isn't known, so a mission mustn't count on it.
     local fresh = p.press or not t.inside
     if t.on then t.inside = inside end

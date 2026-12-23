@@ -8,7 +8,7 @@ import { checkMission } from '../src/lib/mission/check'
 import { floorsAt, pickFloor } from '../src/lib/mission/floors'
 import { missionMod } from '../src/lib/mission/mod'
 import { catalogs } from '../src/lib/catalogs'
-import { BYSTANDERS, FRIENDS, OBJECTS, SLOTS, WEAPONS, stepSpots } from '../src/lib/mission/model'
+import { BYSTANDERS, FRIENDS, OBJECTS, SLOTS, START_WEAPONS, WEAPONS, stepSpots } from '../src/lib/mission/model'
 import { cityScript, missionScript } from '../src/lib/mission/script'
 import { proofMission } from '../src/lib/mission/proof'
 import { readChunk, type Chunk } from '../src/lib/gameObjects/chunk'
@@ -26,7 +26,7 @@ describe.skipIf(!GAME_TESTS || !have)('a mission in the real game files', () => 
     for (const p of ['misc.vpp_xbox2', 'misc2.vpp_xbox2']) {
       const v = vpps[p] = await openVpp(await openAsBlob(join(GAME, p)), p)
       packs[p] = Object.fromEntries(v.list().map((n) => [n, '']))
-      const want = /^(sr_city\.lua|ug_lib\.lua|mission_start\.cts|mission_help\.xtbl|[a-z]{2}_strings\.txt)$/i
+      const want = /^(sr_city\.lua|ug_lib\.lua|mission_start\.cts|mission_help\.xtbl|[a-z]{2}_strings\.txt|.*\.cts)$/i
       for (const n of v.list()) if (want.test(n) || SLOTS.some((s) => n.toLowerCase() === s + '.lua' || n.toLowerCase() === s + '.cts')) packs[p][n] = latin(await v.read(n))
     }
   }, 120000)
@@ -60,8 +60,16 @@ describe.skipIf(!GAME_TESTS || !have)('a mission in the real game files', () => 
     }
   }, 60000)
 
+  it('names the piece of the city each place is in', () => {
+    const m = proofMission(), misc = applyMod(m, packs).packs['misc.vpp_xbox2']
+    const pieces = (cts: string) => [...cts.matchAll(/\$Navpoint:\s*"([^"]*)"[^$]*\$Type[^$]*\$Pos[^$]*\$Orient[^\n]*\n(?:\+Chunk:\s*"([^"]*)")?/g)].filter((x) => x[1].includes(m.slot)).map((x) => x[2])
+    // Seen in the game: the church's street is sr_chunk02, and without it there was no marker and no way to start.
+    expect(pieces(misc[m.slot + '.cts'])).toEqual(Array(5).fill('sr_chunk02'))
+    expect(pieces(misc['mission_start.cts'])).toEqual(['sr_chunk02'])
+  }, 60000)
+
   it("only calls functions the game's own scripts call or define", async () => {
-    const m = everything(), code = (missionScript(m) + missionScript(m, 8) + cityScript(m)).replace(/--.*/g, '').replace(/"[^"]*"/g, '""')
+    const m = { ...everything(), weapons: START_WEAPONS.map((w) => w.id) }, code = (missionScript(m) + missionScript(m, 8) + cityScript(m)).replace(/--.*/g, '').replace(/"[^"]*"/g, '""')
     const mine = new Set([...code.matchAll(/function\s+(\w+)/g)].map((x) => x[1]))
     const used = new Set([...code.matchAll(/(\w+)\s*\(/g)].map((x) => x[1]).filter((n) => !mine.has(n) && !['if', 'while', 'function', 'and', 'not', 'pairs', 'or'].includes(n) && !n.endsWith('_city_init') && !n.endsWith('_city_main')))
     const misc = vpps['misc.vpp_xbox2']
@@ -80,7 +88,7 @@ describe.skipIf(!GAME_TESTS || !have)('a mission in the real game files', () => 
     const misc = vpps['misc.vpp_xbox2'], table = async (n: string) => latin(await misc.read(n)).toLowerCase()
     const items = await table('items_3d.xtbl'), people = await table('character.xtbl'), cars = await table('vehicles.xtbl')
     const lacks = (t: string, ids: string[]) => ids.filter((id) => !t.includes(`<name>${id.toLowerCase()}</name>`))
-    expect(lacks(items, [...OBJECTS.map(([id]) => id), ...WEAPONS.map(([, w]) => w)])).toEqual([])
+    expect(lacks(items, [...OBJECTS.map(([id]) => id), ...WEAPONS.map(([, w]) => w), ...START_WEAPONS.map((w) => w.id)])).toEqual([])
     expect(lacks(people, [...FRIENDS, ...BYSTANDERS].map(([id]) => id))).toEqual([])
     expect(lacks(cars, catalogs.vehicles.map(([, v]) => v))).toEqual([])
   }, 60000)

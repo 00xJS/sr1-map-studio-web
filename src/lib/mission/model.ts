@@ -18,9 +18,20 @@ import { catalogs } from '../catalogs'
  */
 export const SLOTS = ['lc07_scene02b', 'lc07_scene02a', 'vk09_scene03'] as const
 export type Slot = (typeof SLOTS)[number]
-/** The game shows a mission's start by the gang in its name: its map icon, and the emblem turning in a column of light. */
-export const startIcon = (slot: string) => 'map_start_mission_' + (/^tss/.test(slot) ? '3ss' : slot.slice(0, 2))
-export const startEffect = (slot: string) => ({ ts: 'mission_saints', lc: 'mission_gang_carn', vk: 'mission_vk', wr: 'mission_rollers' })[slot.slice(0, 2)] ?? 'mission_saints'
+/**
+ * How a mission shows in the game: a gang's map icon, its emblem turning in a column of light, and its name on the
+ * title. The game takes it from the start of the mission's name; the mod answers with this one (game-mod/looks.lua).
+ */
+export const LOOKS = [
+  { id: 'tss', label: 'Saints, purple', icon: 'map_start_mission_3ss', effect: 'mission_saints' },
+  { id: 'lc', label: 'Los Carnales, red', icon: 'map_start_mission_lc', effect: 'mission_gang_carn' },
+  { id: 'vk', label: 'Vice Kings, yellow', icon: 'map_start_mission_vk', effect: 'mission_vk' },
+  { id: 'wr', label: 'Westside Rollerz, blue', icon: 'map_start_mission_wr', effect: 'mission_rollers' },
+] as const
+export type Look = (typeof LOOKS)[number]['id']
+export const lookOf = (m: Pick<Mission, 'look'>) => LOOKS.find((l) => l.id === m.look) ?? LOOKS[0]
+/** The look its slot's name gives a mission without the mod's say: what missions had before there was a choice. */
+const slotLook = (slot: string): Look => LOOKS.find((l) => slot.startsWith(l.id))?.id ?? 'tss'
 
 /** A place in the city. `y` is null until its height has been read from the game's own floor. */
 export interface Spot {
@@ -127,12 +138,15 @@ export interface Mission {
   author: string
   updated_at: string
   slot: Slot
+  look: Look
   start: Spot | null
   steps: Step[]
   extras: Extra[]
   /** Paid once, the first time the mission is won. */
   cash: number
   respect: number
+  /** What the player is given at the start (START_WEAPONS), the first one in hand. */
+  weapons: string[]
   /** 'intro': the marker appears once the first story mission is done. 'now': from the start of a new game. */
   opens: 'intro' | 'now'
   /** Whether the police stay out of it. */
@@ -180,6 +194,14 @@ export const OBJECTS: [string, string][] = [
 /** Weapons that can lie on the ground: two of the catalog's are only ever in someone's hand. */
 export const WEAPONS: [string, string][] = catalogs.weapons.filter(([, id]) => id !== 'briefcaseL' && id !== 'pimpcup')
 
+/** Weapons a mission can hand the player at its start, with the rounds that come with each. */
+export const START_WEAPONS: readonly { id: string; label: string; rounds: number }[] = [
+  ['beretta', 'Beretta', 60], ['glock', 'NR4 (Glock)', 60], ['desert eagle', 'Desert Eagle', 40], ['magnum', 'Magnum', 36], ['tec9', 'TEC-9', 200], ['mac10', 'MAC-10', 200],
+  ['pump_action_shotgun', 'Pump Shotgun', 32], ['twelve_gauge', 'Sawn-Off', 30], ['spas12', 'SPAS-12', 35], ['ak47', 'AK-47', 150], ['m16', 'M16', 160], ['sniper_rifle', 'Sniper Rifle', 25],
+  ['rpg_launcher', 'RPG', 6], ['grenade', 'Grenades', 6], ['pipe_bomb', 'Pipe Bombs', 6], ['molotov', 'Molotovs', 6], ['baseball_bat', 'Baseball Bat', 1], ['knife', 'Knife', 1],
+].map(([id, label, rounds]) => ({ id, label, rounds }) as { id: string; label: string; rounds: number })
+export const MAX_START_WEAPONS = 4
+
 export const MAX_STEPS = 20
 /** People alive in one group: the game keeps about 12 different people's models at a time. */
 export const MAX_GROUP = 12
@@ -197,8 +219,8 @@ export const freeSlot = (used: Iterable<string>): Slot => { const u = new Set(us
 
 export function newMission(name = 'New mission', used: Iterable<string> = []): Mission {
   return {
-    format: 'sr1-mission-v1', id: uid(), name, author: '', updated_at: new Date().toISOString(), slot: freeSlot(used),
-    start: null, steps: [], extras: [], cash: 500, respect: 0, opens: 'intro', noPolice: true, replay: true,
+    format: 'sr1-mission-v1', id: uid(), name, author: '', updated_at: new Date().toISOString(), slot: freeSlot(used), look: 'tss',
+    start: null, steps: [], extras: [], cash: 500, respect: 0, weapons: [], opens: 'intro', noPolice: true, replay: true,
     failTime: 'You ran out of time.', failVehicle: 'The vehicle was destroyed.', failFriend: 'Someone you needed alive has died.', failBehind: 'You left them behind.',
   }
 }
@@ -304,9 +326,10 @@ export function readMission(raw: unknown): Mission {
       default: return []
     }
   })
+  const slot: Slot = SLOTS.includes(m.slot) ? m.slot : base.slot
   return {
     ...base, id: str(m.id, '', 60) || base.id, author: str(m.author, '', 60), updated_at: str(m.updated_at, base.updated_at, 40),
-    slot: SLOTS.includes(m.slot) ? m.slot : base.slot, start: readSpot(m.start), steps,
+    slot, look: LOOKS.find((l) => l.id === m.look)?.id ?? slotLook(slot), start: readSpot(m.start), steps,
     extras: list(m.extras).slice(0, MAX_EXTRAS).flatMap((e): Extra[] => {
       const at = readSpot(e?.spot)
       if (!at || !['item', 'vehicle', 'person'].includes(e.kind)) return []
@@ -315,6 +338,7 @@ export function readMission(raw: unknown): Mission {
       return [{ kind: 'person', type: ident(e.type, 'PD_X_M_GenericYoung-01'), spot: at, ...since, role: ROLES.find(([r]) => r === e.role)?.[0] ?? 'bystander', weapon: e.weapon ? ident(e.weapon, '') : '', tough: tough(e.tough), vital: e.vital === true }]
     }),
     cash: Math.round(num(m.cash, 500, 0, 100000)), respect: Math.round(num(m.respect, 0, 0, 10000)),
+    weapons: [...new Set(list(m.weapons))].filter((w) => START_WEAPONS.some((x) => x.id === w)).slice(0, MAX_START_WEAPONS),
     opens: m.opens === 'now' ? 'now' : 'intro', noPolice: m.noPolice !== false, replay: m.replay !== false,
     failTime: str(m.failTime, base.failTime), failVehicle: str(m.failVehicle, base.failVehicle), failFriend: str(m.failFriend, base.failFriend), failBehind: str(m.failBehind, base.failBehind),
   }

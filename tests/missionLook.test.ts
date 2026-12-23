@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { catalogs } from '../src/lib/catalogs'
 import { bakeDummy } from '../src/lib/dummies/bake'
 import { effectParts, pose, sheetRects, staticMesh, itemFile } from '../src/lib/mission/look'
-import { ENEMY_WEAPONS, gangOf, PICKUPS, SLOTS, startEffect, startIcon, BYSTANDERS, FRIENDS, OBJECTS, WEAPONS } from '../src/lib/mission/model'
+import { ENEMY_WEAPONS, gangOf, LOOKS, PICKUPS, BYSTANDERS, FRIENDS, OBJECTS, WEAPONS } from '../src/lib/mission/model'
 import { pinsOf } from '../src/lib/mission/pins'
 import { proofMission } from '../src/lib/mission/proof'
 import { PACKFILES } from '../src/lib/sr1char/folder'
@@ -47,7 +47,7 @@ describe('reading the game for the 3D view', () => {
 
   it('shows each thing as the script marks it', () => {
     const pins = pinsOf(proofMission())
-    expect(pins.map((p) => p.icon)).toEqual([startIcon(SLOTS[0]), 'map_act_location', 'map_act_kill', 'map_act_kill', 'map_act_kill', 'map_act_location'])
+    expect(pins.map((p) => p.icon)).toEqual(['map_start_mission_3ss', 'map_act_location', 'map_act_kill', 'map_act_kill', 'map_act_kill', 'map_act_location'])
     expect(pins[2]).toMatchObject({ model: { kind: 'person', id: 'VK_X_M_Thug1-02', holds: 'beretta' }, marker: 'icon_red' })
   })
 })
@@ -61,7 +61,7 @@ describe.skipIf(!GAME_TESTS || !need.every((n) => existsSync(join(GAME, n))))('e
   beforeAll(async () => { for (const n of need) v[n] = await openVpp(await openAsBlob(join(GAME, n)), n) }, 60000)
 
   it('has every marker as a model', async () => {
-    for (const name of ['icon_red', 'icon_green', 'icon_lg_c', 'icon_lg_d', 'mission_complete', 'mission_car_a', ...SLOTS.map(startEffect)]) {
+    for (const name of ['icon_red', 'icon_green', 'icon_lg_c', 'icon_lg_d', 'mission_complete', 'mission_car_a', ...LOOKS.map((l) => l.effect)]) {
       const u8 = await read('preload_lower.vpp_xbox2', name + '.effect_xbox2')
       expect(u8, name).not.toBeNull()
       const parts = effectParts(u8!)
@@ -73,7 +73,7 @@ describe.skipIf(!GAME_TESTS || !need.every((n) => existsSync(join(GAME, n))))('e
   it('has every icon on a sheet it can read', async () => {
     const rects = sheetRects(new TextDecoder().decode((await read('misc.vpp_xbox2', 'bitmap_sheets.xtbl'))!))
     const sheets = decodePeg((await read('pegfiles.vpp_xbox2', 'interface-backend.peg_xbox2'))!)
-    for (const n of ['map_act_kill', 'map_act_location', 'map_act_protectacquire', ...SLOTS.map(startIcon)]) {
+    for (const n of ['map_act_kill', 'map_act_location', 'map_act_protectacquire', ...LOOKS.map((l) => l.icon)]) {
       const r = rects.get(n)!, img = sheets[r.sheet + '.tga']
       expect(img, n).toBeTruthy()
       const [x, y, w, h] = r.at

@@ -40,6 +40,22 @@ describe('the mod', () => {
     expect(b['mission_start.cts'].indexOf('$Trigger:')).toBeGreaterThan(b['mission_start.cts'].indexOf('#Triggers'))
   })
 
+  it('gives every place the piece of the city it is in, or its markers would never come on', () => {
+    const m = everything(), { packs } = applyMod(m, fakePacks(m.slot))
+    const places = (cts: string) => cts.replace(/\r/g, '').split('\n\n').map((b) => b.trim() + '\n').filter((b) => b.startsWith('$Navpoint:') && b.includes(m.slot))
+    const all = [...places(packs['misc.vpp_xbox2'][m.slot + '.cts']), ...places(packs['misc2.vpp_xbox2']['mission_start.cts'])]
+    expect(all.length).toBeGreaterThan(20)
+    for (const b of all) {
+      // The nearest one on the street, even with a place indoors closer by.
+      const x = Number(b.match(/<(\S+)/)![1])
+      expect(b).toContain(`]\n+Chunk:\t\t"${x < 250 ? 'sr_chunk01' : 'sr_chunk02b'}"\n`)
+      expect(b.match(/\+Chunk/g)).toHaveLength(1)
+    }
+    const bare = fakePacks(m.slot)
+    for (const p of Object.values(bare)) p['mission_start.cts'] = p['mission_start.cts'].replace(/\+Chunk[^\r]*\r\n/g, '')
+    expect(applyMod(m, bare)).toMatchObject({ written: [], log: [expect.stringMatching(/not added .*pieces of the city/)] })
+  })
+
   it("keeps each string file's line count right (the game reads that many lines and stops)", () => {
     const m = small()
     m.steps[1].text = 'Señor Ángel says “hi” – 100% <sure>'
@@ -97,12 +113,12 @@ describe('the mod', () => {
   })
 
   it('has the same slots as the mission creator', () => {
-    expect([...textOf(small(), 'patch.lua').match(/local SLOTS = \{([^}]*)\}/)![1].matchAll(/"(\w+)"/g)].map((x) => x[1])).toEqual([...SLOTS])
+    for (const file of ['patch.lua', 'looks.lua']) expect([...textOf(small(), file).match(/local SLOTS = \{([^}]*)\}/)![1].matchAll(/"(\w+)"/g)].map((x) => x[1])).toEqual([...SLOTS])
   })
 
   it('is only our own work: the mod and three files for the mission, and plain names', () => {
     const m = { ...small(), name: '../..\\Evil: "party"\n' }
-    expect(Object.keys(missionMod(m)).sort()).toEqual(['README.md', 'main.lua', `missions/${m.slot}.lua`, `missions/${m.slot}.sr1mission.json`, `missions/${m.slot}.txt`, 'mod.ini', 'patch.lua', 'playtest.lua', 'playtest/README.md', 'reload.lua', 'surfaces.lua'].map((f) => `${MOD_FOLDER}/${f}`).sort())
+    expect(Object.keys(missionMod(m)).sort()).toEqual(['README.md', 'looks.lua', 'main.lua', `missions/${m.slot}.lua`, `missions/${m.slot}.sr1mission.json`, `missions/${m.slot}.txt`, 'mod.ini', 'patch.lua', 'playtest.lua', 'playtest/README.md', 'reload.lua', 'surfaces.lua'].map((f) => `${MOD_FOLDER}/${f}`).sort())
     expect(zipName(m)).toBe('SR1 Map Studio mod - Evil party')
     expect(readMission(JSON.parse(textOf(m, `missions/${m.slot}.sr1mission.json`))).steps).toHaveLength(3)
     expect(textOf(m, 'mod.ini').split('\r\n').filter((l) => l.startsWith('name'))).toEqual(['name = SR1 Map Studio'])
@@ -371,7 +387,7 @@ describe('the script', () => {
     const g = begin(new Game(m)).goTo(50, 0).wait(3)
     expect(g.get('W.result')).toBe('won')
     const again = `mission_start_${slot}_again`
-    expect(g.get(`W.markers["${again}"]`)).toBe('map_start_mission_lc')
+    expect(g.get(`W.markers["${again}"]`)).toBe('map_start_mission_3ss')
     // Standing there isn't enough: it asks for the button.
     g.goTo(0, 0).wait(2)
     expect(g.get('W.active')).toBe('nil')

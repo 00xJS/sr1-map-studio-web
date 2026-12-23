@@ -1,6 +1,6 @@
 // The things a mission places, as pins on the city map: where each is, what it is, and how to change it.
 import { catalogs } from '../catalogs'
-import { BYSTANDERS, FRIENDS, hasCrew, OBJECTS, startEffect, startIcon, stepLabel, type Extra, type Friend, type Mission, type Spot } from './model'
+import { BYSTANDERS, FRIENDS, hasCrew, lookOf, OBJECTS, stepLabel, type Extra, type Friend, type Mission, type Spot } from './model'
 
 /** What a pin (or the panel) points at. `part` is the enemy in a group; -1 the person to protect. */
 export type Target = { at: 'start' } | { at: 'step'; step: number; part: number } | { at: 'extra'; extra: number }
@@ -27,7 +27,7 @@ const personPin = (f: Friend) => ({ kind: 'friend' as const, turns: true, model:
 
 export function pinsOf(m: Mission): Pin[] {
   const out: Pin[] = []
-  if (m.start) out.push({ target: { at: 'start' }, spot: m.start, label: 'S', title: 'Start', kind: 'start', turns: true, marker: startEffect(m.slot), icon: startIcon(m.slot) })
+  if (m.start) out.push({ target: { at: 'start' }, spot: m.start, label: 'S', title: 'Start', kind: 'start', turns: true, marker: lookOf(m).effect, icon: lookOf(m).icon })
   m.steps.forEach((s, step) => {
     const label = String(step + 1), title = `${step + 1}. ${stepLabel(s.kind)}`
     if (s.kind === 'lose') return

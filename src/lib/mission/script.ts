@@ -8,7 +8,7 @@
 //    itself when it has said yes for five seconds with the player close by (someone who fell out of the world).
 //  - Reading or setting a global nobody declared stops the script, so every one is given a value at the top.
 import { carriedOver, names, sinceStep } from './cts'
-import { batches, hasCrew, lastBring, startIcon, type CrewStep, type Mission } from './model'
+import { batches, hasCrew, lastBring, lookOf, START_WEAPONS, type CrewStep, type Mission } from './model'
 
 const s = (v: string) => JSON.stringify(v)
 const PLAYER = '"#PLAYER#"'
@@ -250,6 +250,8 @@ export function missionScript(m: Mission, from = 0): string {
       // After "try again" the screen is still black and the player is wherever they failed.
       : ['if (fade_get_percent() >= 1) then', `\tteleport(${PLAYER}, ${s(n.start)})`, 'end']),
     'fade_in(0.5)',
+    ...m.weapons.flatMap((id) => { const w = START_WEAPONS.find((x) => x.id === id); return w ? [`inv_item_add(${s(w.id)}, ${w.rounds})`] : [] }),
+    ...(m.weapons[0] ? ['if (not is_player_in_vehicle()) then', `\tinv_item_equip(${s(m.weapons[0])})`, 'end'] : []),
     m.noPolice && 'notoriety_set_max("police", 0)',
     ...Array.from({ length: from + 1 }, (_, k) => appear(k)).flat(),
     // A test: what the skipped steps would have left the player with.
@@ -269,29 +271,32 @@ export function missionScript(m: Mission, from = 0): string {
  */
 export function cityScript(m: Mission): string {
   const p = m.slot, n = names(p)
+  // When a mission ends, the game stops every script thread whose name begins with the mission's. What has to go on
+  // running in the city needs another name.
+  const own = `city_${p}`
   // The game's own missions pass "radar_genstarta", which isn't one of its icons: it draws the gang's start icon
-  // itself. A marker of ours has to name a real one.
-  const icon = s(startIcon(p))
+  // itself. A marker of ours has to name a real one, and looks the same as the first time.
+  const look = lookOf(m)
   return [
     '', comment(`SR1 Map Studio mission: ${p}`),
     `function ${p}_unlock()`,
     ...(m.opens === 'intro' ? ['\tif (is_mission_complete("tss01")) then', `\t\tmission_unlock(${s(p)})`, '\tend'] : [`\tmission_unlock(${s(p)})`]),
     'end',
     ...(m.replay ? [
-      `function ${p}_again()`, '\tif (not is_mission_active("")) then', `\t\tmission_start(${s(p)})`, '\tend', 'end',
+      `function ${own}_again()`, '\tif (not is_mission_active("")) then', `\t\tmission_start(${s(p)})`, '\tend', 'end',
       // The game takes a mission's marker off for good once it's won: this one takes its place.
-      `function ${p}_watch()`, '\tlocal on = false', '\twhile (true) do',
+      `function ${own}_watch()`, '\tlocal on = false', '\twhile (true) do',
       `\t\tlocal want = is_mission_complete(${s(p)}) and not is_mission_active("")`,
-      '\t\tif (want and not on) then', '\t\t\ton = true', `\t\t\ttrigger_enable(${s(n.again)})`, `\t\t\tadd_marker_trigger(${s(n.again)}, ${icon}, INGAME_EFFECT_LOCATION)`,
+      '\t\tif (want and not on) then', '\t\t\ton = true', `\t\t\ttrigger_enable(${s(n.again)})`, `\t\t\tadd_marker_trigger(${s(n.again)}, ${s(look.icon)}, ${s(look.effect)})`,
       '\t\telseif (on and not want) then', '\t\t\ton = false', `\t\t\ttrigger_disable(${s(n.again)})`, `\t\t\tremove_marker_trigger(${s(n.again)})`,
       '\t\tend', '\t\tdelay(1)', '\tend', 'end',
     ] : []),
     `${p}_city_init = sr_city_init`,
     'function sr_city_init()', `\t${p}_city_init()`,
     `\tmission_add(${s(p)}, "${p}_unlock", "${p}_cleanup", ${s(n.start)}, "${p}_start", "radar_genstarta", ${m.cash}, ${m.respect}, 0, "${p}_success")`,
-    ...(m.replay ? [`\ton_trigger("${p}_again", ${s(n.again)})`] : []),
+    ...(m.replay ? [`\ton_trigger("${own}_again", ${s(n.again)})`] : []),
     'end',
-    ...(m.replay ? [`${p}_city_main = sr_city_main`, 'function sr_city_main()', `\t${p}_city_main()`, `\tthread_new("${p}_watch")`, 'end'] : []),
+    ...(m.replay ? [`${p}_city_main = sr_city_main`, 'function sr_city_main()', `\t${p}_city_main()`, `\tthread_new("${own}_watch")`, 'end'] : []),
     '',
   ].join('\r\n')
 }

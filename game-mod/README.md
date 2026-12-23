@@ -5,7 +5,8 @@ everything SR1 Map Studio adds to the game: your missions, and helpers that
 make testing maps faster and make them sound right.
 
 - **Missions.** The missions you make on SR1 Map Studio's Missions page. Each
-  download is this whole mod with the mission in its `missions` folder.
+  download is this whole mod with the mission in its `missions` folder. Each
+  has the look chosen for it: a gang's marker, map icon and title.
 
 - **Surface sounds.** Without the mod, every custom map plays as concrete:
   footsteps, bullet impacts and their marks are the same on metal pipes, wood,
@@ -19,7 +20,10 @@ make testing maps faster and make them sound right.
   you went, where you fell, got stuck or the camera was pushed in, and the
   spots you marked with **End**.
 
-> **Status: new and not yet tested in game.** If something goes wrong, turn on
+> **Status:** tried in the game on 2026-12-22 (Windows, Saints Reborn 1.3): the
+> example mission from its marker to the end, failing, trying again and playing
+> it again, and a custom map with its automatic reload. The other mission steps,
+> several missions at once and co-op haven't been. If something goes wrong, turn on
 > `debug` (see Settings) and look at `mods/wml.log`.
 
 ## Install

@@ -1147,22 +1147,27 @@ export class Viewer {
     return [r(cx - half), r(cz - half), r(cx + half), r(cz + half)]
   }
 
+  /**
+   * Everything drawn over the map for the person editing it, which no picture of the map should show: the grid,
+   * markers (with any car from the player's game), lights' circles, the selection, what a tool is measuring or about
+   * to put down, and the health checks' tiles and lines.
+   */
+  drawings(): THREE.Object3D[] {
+    const onItems = [...this.items.values()].flatMap((n) => (n.overlay ? [n.overlay] : []))
+    return [this.grid, this.markerRoot, this.lightRoot, this.box, this.gizmo.getHelper(), ...this.helpers, ...(this.ghost ? [this.ghost] : []), ...(this.overlay ? [this.overlay] : []), ...onItems]
+  }
+
   /** Straight-down picture of `rect` for the minimap (viewer/capture.ts). */
   captureTopDown(o: { size: number; rect: MinimapRect; mirror?: boolean }): Promise<Blob | null> {
-    return captureTopDown(this, [this.markerRoot, this.lightRoot, this.grid, this.box, this.gizmo.getHelper(), ...this.helpers, ...(this.ghost ? [this.ghost] : [])], o)
+    return captureTopDown(this, this.drawings(), o)
   }
 
   /**
-   * The view as the camera sees it, for the map's thumbnail, its loading picture and a share's preview. Leaves out
-   * the editor's own drawings and anything a marker draws from the player's game (the car at a Vehicle spawn).
+   * The view as the camera sees it, for the map's thumbnail, its loading picture and a share's preview, without the
+   * editor's own drawings.
    */
   capture(width = 640, height = 360): Promise<Blob | null> {
-    return captureView({ ...this.captureHost(), camera: this.view.perspective() }, [this.box, this.gizmo.getHelper(), ...this.helpers, ...(this.ghost ? [this.ghost] : []), ...this.markerModels()], width, height)
-  }
-
-  /** What markers draw from the player's game (vehicleModels.ts: a Vehicle spawn's car). */
-  private markerModels(): THREE.Object3D[] {
-    return this.markerRoot.children.flatMap((g) => { const car = g.getObjectByName('vehicle'); return car ? [car] : [] })
+    return captureView({ ...this.captureHost(), camera: this.view.perspective() }, this.drawings(), width, height)
   }
 
   /**

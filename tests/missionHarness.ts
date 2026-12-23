@@ -32,9 +32,12 @@ export function value(L: any, expr: string): string {
   return v
 }
 
+/** Places the made-up city names a piece for: two on the street and one indoors. */
+export const CITY_PLACES: [string, number, number, string][] = [['here', 0, 0, 'sr_chunk01'], ['there', 500, 0, 'sr_chunk02b'], ['inside', 100, 0, 'sr_chunk01_shop']]
+
 /** Packfiles with just the files a mission touches, laid out as the game's are (none of it is the game's). */
 export function fakePacks(slot: string, lines = 40): Packs {
-  const cts = ['#Groups', '#Navpoints', '#Items', '#Triggers', '#End'].map((h) => `// -------\r\n${h}\r\n// -------\r\n\r\n`).join('')
+  const cts = ['#Groups', '#Navpoints', '#Items', '#Triggers', '#End'].map((h) => `// -------\r\n${h}\r\n// -------\r\n\r\n${h === '#Navpoints' ? CITY_PLACES.map(([n, x, z, piece]) => `$Navpoint:\t"${n}"\r\n$Type:\t\t"ground"\r\n$Pos:\t\t\t<${x} -4 ${z}>\r\n$Orient:\t\t[0.5]\r\n+Chunk:\t\t"${piece}"\r\n\r\n`).join('') : ''}`).join('')
   const strings = (n: number) => utf16(Array.from({ length: n }, (_, i) => `KEY_${i}=words ${i}\r\n`).join('') + String(n).padStart(14) + '\r\n')
   const shared = () => ({
     'sr_city.lua': 'function sr_city_init()\r\n\tCITY_READY = 1\r\nend\r\nfunction sr_city_main()\r\n\tCITY_MAIN = 1\r\nend',
@@ -92,7 +95,7 @@ export function placesLua(cts: string): string {
   for (const b of cts.replace(/\r/g, '').split(/\n\s*\n/)) {
     const get = (k: string) => b.match(new RegExp('^\\' + k + ':\\s*"([^"]*)"', 'm'))?.[1]
     const n = (k: string) => get(k)
-    if (/^\$Navpoint/.test(b)) { const p = b.match(/<(\S+) (\S+) (\S+)>/)!; T.navs.push(`[${q(n('$Navpoint'))}] = { x = ${p[1]}, y = ${p[2]}, z = ${p[3]} }`) }
+    if (/^\$Navpoint/.test(b)) { const p = b.match(/<(\S+) (\S+) (\S+)>/)!; T.navs.push(`[${q(n('$Navpoint'))}] = { x = ${p[1]}, y = ${p[2]}, z = ${p[3]}, piece = ${q(n('+Chunk') ?? '')} ~= "" }`) }
     else if (/^\$Group/.test(b)) T.groups.push(`[${q(n('$Group'))}] = true`)
     else if (/^\$Trigger/.test(b)) T.triggers.push(`[${q(n('$Trigger'))}] = { nav = ${q(n('$Start nav'))}, radius = ${b.match(/\$Sphere radius:\s*(\S+)/)![1]}, press = ${/\+UseActivated/.test(b)} }`)
     else if (/^\$Human/.test(b)) T.people.push(`[${q(n('$Human'))}] = { group = ${q(n('+Group'))} }`)
