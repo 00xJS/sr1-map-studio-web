@@ -22,11 +22,11 @@ make testing maps faster and make them sound right.
   you went, where you fell, got stuck or the camera was pushed in, and the
   spots you marked with **End**.
 
-> **Status:** tried in the game on 2026-12-22 (Windows, Saints Reborn 1.3): the
-> example mission from its marker to the end, failing, trying again and playing
-> it again, and a custom map with its automatic reload. The other mission steps,
-> several missions at once and co-op haven't been. If something goes wrong, turn on
-> `debug` (see Settings) and look at `mods/wml.log`.
+> **Status:** tried in the game on 2026-12-22 and 23 (Windows, Saints Reborn
+> 1.3): missions with every kind of step from marker to end, three missions at
+> once, failing, trying again and playing one again, and a custom map with its
+> automatic reload. Co-op hasn't been. If something goes wrong, turn on `debug`
+> (see Settings) and look at `mods/wml.log`.
 
 ## Install
 

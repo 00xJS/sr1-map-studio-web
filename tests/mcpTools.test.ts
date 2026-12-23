@@ -19,6 +19,9 @@ describe('the AI app tools', () => {
     const doc = TOOLS.find((t) => t.name === 'edit_map')!.description
     for (const e of KNOWN_EDITS) (e === 'generate_map' ? expect(doc, e).not : expect(doc, e)).toContain(`{"do":"${e}"`)
   })
+  it('say that changing the map can take things out of it', () => {
+    expect(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name)).toEqual(['edit_map'])
+  })
   it('leave the chat\'s prompt as it was', () => {
     const p = systemPrompt('the map')
     expect(p).toContain('{"do":"generate_map"')

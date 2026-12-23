@@ -378,7 +378,8 @@ describe('the script', () => {
     const m = small()
     m.steps = [newStep('lose', at(0, 0)), newStep('go', at(50, 0))]
     const g = begin(new Game(m)).wait(3)
-    expect([g.get('W.police'), g.get(`${slot}_done`)]).toEqual(['2', '0'])
+    // Near the top of its star: seen in the game, 2 becomes 1 after six seconds whatever the player does.
+    expect([g.get('W.police'), g.get(`${slot}_done`)]).toEqual(['2.9', '0'])
     g.do('W.police = 0.4').wait(1)
     expect([g.get(`${slot}_done`), g.get('W.police_max')]).toEqual(['1', '0'])
   })

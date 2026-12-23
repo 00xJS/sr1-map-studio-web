@@ -14,10 +14,10 @@ export interface ToolDef {
 const text = (description: string) => ({ type: 'string', description })
 const num = (description: string) => ({ type: 'number', description })
 const oneOf = (values: string[], description: string) => ({ type: 'string', enum: values, description })
-const tool = (name: string, title: string, reads: boolean, description: string, properties: Record<string, unknown> = {}, required?: string[]): ToolDef => ({
+const tool = (name: string, title: string, reads: boolean, description: string, properties: Record<string, unknown> = {}, required?: string[], removes = false): ToolDef => ({
   name, title, description,
   inputSchema: { type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false },
-  annotations: { readOnlyHint: reads, ...(reads ? {} : { destructiveHint: false }), openWorldHint: false },
+  annotations: { readOnlyHint: reads, ...(reads ? {} : { destructiveHint: removes }), openWorldHint: false },
 })
 
 // The wizard's own choices. tests/mcpTools.test.ts checks they match mapWizard.ts and cityGen.ts.
@@ -74,7 +74,7 @@ ${EDITS.split('\n').filter((l) => !l.startsWith('{"do":"generate_map"')).join('\
 ${MORE_EDITS}`, {
     what: text('What this does, in a few words, for the player\'s undo list: "More cover in the middle".'),
     edits: { type: 'array', minItems: 1, maxItems: 100, description: 'The edits, in order, each an object with "do" as in the examples.', items: { type: 'object', properties: { do: { type: 'string' } }, required: ['do'], additionalProperties: true } },
-  }, ['what', 'edits']),
+  }, ['what', 'edits'], true),
   tool('check_map', 'Check the map', true, 'Tests the open map as a player would find it: a score out of 100, camped spawns, long sight lines, fairness, places nobody can reach, texture memory, and ready-made fixes to pass to edit_map. Run it when you think you are done. Can take a minute.'),
   tool('undo', 'Undo', false, 'Takes back your last edit_map. Refuses when the player has changed something since, so their work is never undone.'),
 ]

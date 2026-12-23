@@ -279,9 +279,9 @@ async function applyAiActions(actions: AiAction[], label: string, out: AiResult)
         case 'duplicate': {
           const i = item(a.index)
           if (i === null) { skipped.push(`no object ${a.index}`); break }
-          // The copy sits right after the original; with a move of its own it starts from the same spot.
-          act.duplicateItem(i, a.dx || a.dz ? 0 : undefined)
-          const n = i + 1
+          // The copy goes last, so the indices in the rest of the edits still fit; with a move of its own it starts from the same spot.
+          const n = currentProject()!.scene_items.length
+          act.duplicateItem(i, a.dx || a.dz ? 0 : undefined, n)
           if (a.dx || a.dz) st.update('Move', (d) => { const p = d.scene_items[n].position; d.scene_items[n].position = [p[0] + num(a.dx), p[1], p[2] + num(a.dz)] })
           out.done++
           break

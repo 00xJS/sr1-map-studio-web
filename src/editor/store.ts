@@ -633,12 +633,14 @@ async function writeMap(project: Project, to: Disk, withThumb: boolean): Promise
       useEditor.setState({ saveState: 'error', saveProblem: 'failed' })
       useEditor.getState().log('Autosave failed: ' + String(err))
       // Room may be made meanwhile (another map deleted): it tries again by itself.
-      setTimeout(() => { if (disk === to && useEditor.getState().saveState === 'error') void saveNow() }, RETRY_MS)
+      clearTimeout(retry)
+      retry = setTimeout(() => { if (disk === to && useEditor.getState().saveState === 'error') void saveNow() }, RETRY_MS)
     }
     return false
   }
 }
 const RETRY_MS = 15_000
+let retry: ReturnType<typeof setTimeout> | undefined
 
 /** Whether this tab has changes that aren't on disk. */
 export const unsavedHere = () => { const { project } = useEditor.getState(); return !!project && !!disk && project !== disk.project }

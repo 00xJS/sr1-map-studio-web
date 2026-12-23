@@ -54,6 +54,18 @@ describe('mirror mode and the AI', () => {
   })
 })
 
+describe('a copy among other AI edits', () => {
+  it('leaves the numbers in the rest of the edits meaning what they did', async () => {
+    const p = newProject('Copies')
+    p.scene_items = ['a', 'b', 'c', 'd'].map((name, i) => ({ uid: name, name, path: 'files/x.obj', position: [10 * i, 0, 0], rotation: [0, 0, 0], scale: 1 }) as never)
+    st().open(p)
+    await runAiActions([{ do: 'duplicate', index: 1, dx: 3, dz: 0 }, { do: 'turn', index: 2, degrees: 90 }, { do: 'delete', indices: [3] }] as never, 'Edit')
+    expect(st().project!.scene_items.map((it) => [it.name, it.position[0], it.rotation[1]])).toEqual([['a', 0, 0], ['b', 10, 0], ['c', 20, 90], ['b Copy', 13, 0]])
+    st().undo()
+    expect(st().project!.scene_items.map((it) => it.name)).toEqual(['a', 'b', 'c', 'd'])
+  })
+})
+
 describe('the middle the AI pairs about', () => {
   const offCentre = () => {
     const p = newProject('Off centre')

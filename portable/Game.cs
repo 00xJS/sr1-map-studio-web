@@ -275,9 +275,18 @@ class Game
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         string temp = file + ".new";
         File.WriteAllBytes(temp, bytes);
-        try { if (File.Exists(file)) File.Delete(file); File.Move(temp, file); }
-        catch (Exception) { try { File.Delete(temp); } catch (Exception) { } throw; }
-        return true;
+        // In one step, so there is always a whole file there: the old one or the new one.
+        for (int i = 0; ; i++)
+        {
+            try { if (File.Exists(file)) File.Replace(temp, file, null); else File.Move(temp, file); return true; }
+            catch (Exception e)
+            {
+                // A virus scanner can hold a file for a moment.
+                if (i < 8 && (e is IOException || e is UnauthorizedAccessException)) { System.Threading.Thread.Sleep(250); continue; }
+                if (File.Exists(file)) try { File.Delete(temp); } catch (Exception) { }
+                throw;
+            }
+        }
     }
 
     static bool Same(byte[] a, byte[] b) { for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false; return true; }
