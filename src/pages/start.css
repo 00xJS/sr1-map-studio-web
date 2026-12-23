@@ -24,3 +24,5 @@
 .open-menu { min-width: 250px; }
 .open-menu .menu-head { padding: 4px 8px 2px; }
 header.topnav .open-menu { left: auto; right: 0; }
+/* Narrower, the button wraps to the left edge of its own row: opened to the left the menu would run off the screen. */
+@media (max-width: 900px) { header.topnav .open-menu { left: 0; right: auto; } }

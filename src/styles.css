@@ -1114,3 +1114,10 @@ button.link.why { margin-left: 4px; font-size: var(--fs-xs); }
   .mission-shelf { max-height: 220px; }
 }
 @media (max-width: 700px) { .mission-studio { grid-template-columns: minmax(0, 1fr); } .mission-studio > .mission-map { height: 55vh; } }
+
+/* ---------- pages: anchors, choices ---------- */
+/* The header stays on top, so a row linked to (/connect#library) stops below it. Narrow, the header is three rows. */
+html { scroll-padding-top: 72px; }
+@media (max-width: 900px) { html { scroll-padding-top: 150px; } }
+/* The chosen one of a row, by a line as well as its colour. */
+button.choice.on { box-shadow: inset 0 -2px 0 var(--accent); }
