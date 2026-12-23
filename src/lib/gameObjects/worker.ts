@@ -207,8 +207,9 @@ async function index(id: number, skip: Set<string>) {
       const vpp = await pack(p)
       const ch = readChunk(await vpp.read(c + '.bbchunk_xbox2'))
       candidates = indexChunk(ch, p, c)
-      textures = textureChunk(ch)
       if (isMpChunk(p, c)) summary = summarizeChunk(ch, c)
+      // (What its pictures are for is an extra: the models are good without it.)
+      try { textures = textureChunk(ch) } catch (e) { console.warn(`${key}: picture uses not read`, e) }
     } catch (e) {
       failed.push(`${c}: ${(e as Error).message}`)
     }

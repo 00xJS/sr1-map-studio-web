@@ -11,7 +11,8 @@ import { useUser } from '../lib/backend'
 import { SETTINGS, type WizardSetting } from '../lib/mapWizard'
 import { buildIndex, connect, loadIndex, useGameObjects, NeedGameFolder } from '../lib/gameObjects/client'
 import { identify, type GameRole, type PropKind } from '../lib/gameObjects/identity'
-import { loadCityLabels, loadLabels, replaceLabels, setLabels, useGameLabels, withLabels, type GameLabel, type LabelPatch } from '../lib/gameObjects/labels'
+import { labelSet, loadCityLabels, loadLabels, replaceLabels, setLabels, useGameLabels, withLabels, type GameLabel } from '../lib/gameObjects/labels'
+import { undoImport, type LabelStep } from '../lib/gameObjects/labelBackup'
 import type { CatalogEntry, Form, Structure } from '../lib/gameObjects/catalog'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
 import { gamePiecesSuit } from '../lib/gameObjects/wizardPieces'
@@ -38,9 +39,10 @@ export default function AdminLabels() {
   const user = useUser()
   const { entries, status, progress, connected } = useGameObjects()
   const [tab, setTab] = useState<Tab>('labels')
-  // Undo: the labels as they were before each change (one step per change or import, however many models it touched).
-  const undo = useRef<LabelPatch[]>([])
-  const remember = (before: LabelPatch) => { undo.current.push(before); if (undo.current.length > 100) undo.current.shift() }
+  // Undo: the labels before and after each change here (one step per change or import, however many models it touched).
+  // The other tabs' changes aren't steps, so a step only takes back what is still as it left it.
+  const undo = useRef<LabelStep[]>([])
+  const remember = (step: LabelStep) => { undo.current.push(step); if (undo.current.length > 100) undo.current.shift() }
   const reload = async () => {
     if (!connected) {
       try { await connect(true) } catch (e) { toastError(e instanceof NeedGameFolder ? new Error('Choose your Saints Reborn folder to see the models.') : e); return }
@@ -94,7 +96,7 @@ export default function AdminLabels() {
   )
 }
 
-function LabelDesk({ entries, undo, remember }: { entries: GameObjectEntry[]; undo: MutableRefObject<LabelPatch[]>; remember: (before: LabelPatch) => void }) {
+function LabelDesk({ entries, undo, remember }: { entries: GameObjectEntry[]; undo: MutableRefObject<LabelStep[]>; remember: (step: LabelStep) => void }) {
   const { labels } = useGameLabels()
   const cat = useCatalogue(entries)
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries])
@@ -135,8 +137,10 @@ function LabelDesk({ entries, undo, remember }: { entries: GameObjectEntry[]; un
 
   /** Changes some models' labels, as one undo step. */
   const change = (patch: Record<string, GameLabel | null>) => {
-    remember({ labels: Object.fromEntries(Object.keys(patch).map((id) => [id, labels[id] ?? null])) })
-    void setLabels(patch)
+    const now = () => ({ labels: Object.fromEntries(Object.keys(patch).map((id) => [id, useGameLabels.getState().labels[id] ?? null])) })
+    const before = now()
+    void setLabels(patch) // (Shown at once, stored later.)
+    remember({ before, after: now() })
   }
   const edit = (ids: string[], f: (l: GameLabel) => GameLabel | null) => change(Object.fromEntries(ids.map((id) => [id, f({ ...labels[id] })])))
   const targets = (id: string) => (picked.has(id) && picked.size > 1 ? [...picked] : [id])
@@ -152,7 +156,9 @@ function LabelDesk({ entries, undo, remember }: { entries: GameObjectEntry[]; un
       else if ((ev.key === 'x' || ev.key === 'X') && row) setPicked((p) => { const n = new Set(p); if (n.has(row.c.id)) n.delete(row.c.id); else n.add(row.c.id); return n })
       else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z') {
         const last = undo.current.pop()
-        if (last) { void replaceLabels(last); toast('Undone.', 'info', 1500) }
+        const back = last && undoImport(labelSet(), last)
+        if (back && Object.keys(back).length) { void replaceLabels(back); toast('Undone.', 'info', 1500) }
+        else if (last) toast('Changed again since, so it stays as it is.', 'info', 2500)
         ev.preventDefault()
       }
     }
