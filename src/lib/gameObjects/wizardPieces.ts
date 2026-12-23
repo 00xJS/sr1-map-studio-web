@@ -735,12 +735,11 @@ export class GamePieces {
 
   /**
    * A model at `at` turned `rot`, and the models its rule never places it without where the game has them round it.
-   * `copies`: how many times the map will hold them (2 when mirrored for the other team after this). One its partners
-   * hold up on one side only (a wrecked van with two wheels left) lies on the floor without them.
+   * `copies`: how many times the map will hold them (2 when mirrored for the other team after this). They stand as the
+   * game has them, even where that looks odd: a wrecked van up on the two wheels it has left, both on one side.
    */
   private withPartners(e: GameObjectEntry, label: string, at: Vec3, rot: number, copies = 1): Part[] {
-    const lead = exactStandIn(e, label, at, rot, undefined, this.ext.get(e.id)), out = [lead]
-    const with_: GameObjectEntry[] = []
+    const out = [exactStandIn(e, label, at, rot, undefined, this.ext.get(e.id))]
     for (const id of this.rule?.(e).needs ?? []) {
       const q = this.byId.get(id), spots = partnerSpots(e, id, this.byId)
       if (!q) continue
@@ -748,11 +747,9 @@ export class GamePieces {
       for (const a of e.assembly?.some((p) => p.id === id) ? spots : spots.slice(0, 1)) {
         const [dx, dz] = turn(-a.at[0] * M, a.at[2] * M, rot)
         out.push(exactStandIn(q, label, [at[0] + dx, at[1] + a.at[1] * M, at[2] + dz], rot + (a.yaw * 180) / Math.PI, undefined, this.ext.get(id)))
-        with_.push(q)
+        this.spend(q.tris * copies, q.tex)
       }
     }
-    if (tips(lead, out.slice(1))) return together(e, [lead])
-    for (const q of with_) this.spend(q.tris * copies, q.tex)
     // The lowest of them stands on the floor (a fence stands up on its base, not the base down in the ground).
     const up = at[1] - Math.min(...out.map((p) => p.at[1]))
     return together(e, up > 0.005 ? out.map((p) => ({ ...p, at: [p.at[0], r2(p.at[1] + up), p.at[2]] as Vec3 })) : out)
@@ -876,22 +873,6 @@ export class GamePieces {
       roads: new Set(road.filter((q) => !posts.includes(q))),
     }
   }
-}
-
-/** Whether what is under a thing (parts starting lower than it does) leaves its middle over nothing. */
-function tips(lead: Part, others: Part[]): boolean {
-  const under = others.filter((p) => p.at[1] < lead.at[1] - 0.05 * M)
-  if (!under.length) return false
-  // In the thing's own frame, each by its footprint as it stands.
-  return ([0, 2] as const).some((k) => {
-    const ends = under.flatMap((p) => {
-      const d = turn(p.at[0] - lead.at[0], p.at[2] - lead.at[2], -(lead.rot ?? 0))[k / 2], t = (((p.rot ?? 0) - (lead.rot ?? 0)) * Math.PI) / 180
-      const half = (Math.abs(Math.cos(t)) * p.size[k] + Math.abs(Math.sin(t)) * p.size[2 - k]) / 2
-      return [d - half, d + half]
-    })
-    const slack = 0.1 * lead.size[k]
-    return Math.min(...ends) > slack || Math.max(...ends) < -slack
-  })
 }
 
 /** Stand-ins placed as one: all sunk into the floor as far as `lead` is in the city (place.ts sinkUnits). */
