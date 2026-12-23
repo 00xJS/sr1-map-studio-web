@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useEditor, saveNow, readFlag, writeFlag, whenUnlocked, type SideTab } from './store'
+import { useEditor, saveNow, saveOnLeave, saveOrThrow, savesDone, unsavedHere, readFlag, writeFlag, whenUnlocked, type SideTab } from './store'
+import { SaveNotice } from './SaveNotice'
 import { Viewport, getViewer } from './Viewport'
 import { choosePreset, setLook, useLook } from './look'
 import { PRESETS } from '../lib/gameLight'
@@ -14,6 +15,7 @@ import { ShortcutsOverlay } from './ShortcutsOverlay'
 import { VersionsDialog } from './VersionsDialog'
 import { CommandPalette, type PaletteActions } from './CommandPalette'
 import { toggleOverlay, useOverlays } from './overlays'
+import { useMenuKeys } from './menuKeys'
 import { useCloudItem } from './cloudItem'
 import { TOOL_ENTRIES, ToolStrip } from './Tools'
 import { BuildTab } from './tabs/BuildTab'
@@ -28,7 +30,7 @@ import { normalizeProject, type Project } from '../lib/project'
 import { py } from '../lib/py'
 import { accountsEnabled, hubEnabled } from '../lib/backend'
 import { AI_AVAILABLE } from '../lib/portable'
-import { modalOpen, toast, toastError } from '../ui'
+import { confirmDialog, modalOpen, toast, toastError } from '../ui'
 import { useNarrow } from '../lib/touch'
 import { openMapFiles } from '../lib/mapFolder/store'
 import { onQueued, queueEdits, takeEdits, type PendingEdits } from '../lib/pendingEdits'
@@ -54,27 +56,36 @@ export default function EditorPage() {
   const { id } = useParams()
   const project = useEditor((s) => s.project)
   const [missing, setMissing] = useState(false)
+  const [failed, setFailed] = useState('')
 
   useEffect(() => {
     let live = true
-    db.getProject(id!).then((rec) => {
+    // A map just left may still be saving: opened before that ends, it would show without its last changes.
+    savesDone().then(() => db.getProject(id!)).then((rec) => {
       if (!live) return
       if (!rec) { setMissing(true); return }
       const opened = normalizeProject(rec.project)
-      useEditor.getState().open(opened)
+      useEditor.getState().open(opened, rec.updated_at)
       void autoVersion(opened, rec.thumbnail).catch((err) => useEditor.getState().log('Saved version on open failed: ' + String(err)))
       document.title = rec.name + ' · SR1 Map Studio'
-    })
+    }).catch((err) => { if (live) setFailed(err instanceof Error ? err.message : String(err)) })
     // Warm up the exporter; if it can't start, say so now rather than at export time.
     void py.init().catch((err) => {
+      if (err?.quiet) return
       useEditor.getState().log('The exporter could not start: ' + String(err))
-      toast("The exporter couldn't start, so maps can't be built for the game until you reload the page. Details are in the build log.", 'bad', 9000)
+      toast("The exporter couldn't start, so maps can't be built for the game yet. Install in game tries it again; if it still won't, reload the page. Details are in the build log.", 'bad', 9000)
     })
     const offLog = py.onLog((t) => useEditor.getState().log(t))
+    // A long session gets a saved version of its own now and then, not only the one from when the map was opened.
+    const keep = setInterval(() => {
+      const { project: p, locked } = useEditor.getState()
+      if (p && !locked) void autoVersion(p, undefined, 'While working,').catch((err) => useEditor.getState().log('Saved version failed: ' + String(err)))
+    }, 5 * 60_000)
     return () => {
       live = false
       offLog()
-      if (useEditor.getState().saveState === 'unsaved') void saveNow()
+      clearInterval(keep)
+      saveOnLeave()
       useEditor.getState().close()
       useOverlays.setState({ versions: false, keys: false, palette: false })
       document.title = 'SR1 Map Studio'
@@ -82,7 +93,7 @@ export default function EditorPage() {
   }, [id])
 
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (useEditor.getState().saveState === 'unsaved') { void saveNow(); e.preventDefault() } }
+    const warn = (e: BeforeUnloadEvent) => { if (useEditor.getState().saveState !== 'saved' || unsavedHere()) { void saveNow(); e.preventDefault() } }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [])
@@ -90,6 +101,7 @@ export default function EditorPage() {
   useShortcuts()
 
   if (missing) return <div className="page"><h1>Map not found</h1><p className="muted">It isn't saved in this browser. <Link to="/">Back to my maps</Link></p></div>
+  if (failed) return <div className="page"><h1>The map didn't open</h1><p className="muted">This browser couldn't read it: {failed}</p><div className="row"><button onClick={() => location.reload()}>Try again</button><Link to="/">Back to my maps</Link></div></div>
   if (!project) return <div className="page"><p className="muted">Opening…</p></div>
   return <Editor />
 }
@@ -187,18 +199,21 @@ function Editor() {
   }
   const actions: PaletteActions = {
     walk: () => { setSheet('none'); useEditor.getState().set({ walking: !useEditor.getState().walking, selection: null, multi: [] }) },
-    playHere: async () => { await saveNow(); navigate(`/play/${project.id}`) },
+    playHere: async () => { try { await saveOrThrow(); navigate(`/play/${project.id}`) } catch (err) { toastError(err) } },
     install: () => setPlaying(true),
     share: () => setSharing(true),
     ai: () => setChatting((v) => !v),
-    publish: hubEnabled ? async () => { await saveNow(true); setPublishing(true) } : undefined,
+    publish: hubEnabled ? async () => { try { await saveOrThrow(true); setPublishing(true) } catch (err) { toastError(err) } } : undefined,
     tour: () => setTouring(true),
   }
   const samples = () => setPicking(true)
   return (
     <div className={'editor' + (narrow ? ' phone' : '')} ref={root}>
       {narrow && <PhoneBanner onPlay={actions.playHere} />}
-      <TopBar actions={actions} compact={narrow} />
+      <div className="bar-stack">
+        <TopBar actions={actions} compact={narrow} />
+        <SaveNotice />
+      </div>
       <div className="editor-main">
         <Viewport onEmptyImport={importDropped} onSamples={samples} />
         <aside className={'side' + (narrow ? ' sheet' + (sheet === 'side' ? ' open' : '') : '')} aria-label="Side panel">
@@ -304,19 +319,18 @@ type MenuItem = { label: ReactNode; on?: boolean; run: () => void; title?: strin
 /** A small drop-down menu; null items are separators. */
 function Menu({ label, items, title, right, plain, name }: { label: ReactNode; items: MenuItem[]; title?: string; right?: boolean; plain?: boolean; name?: string }) {
   const [open, setOpen] = useState(false)
+  const { list, onKeyDown } = useMenuKeys(open, () => setOpen(false))
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     window.addEventListener('pointerdown', close)
-    window.addEventListener('keydown', esc)
-    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', esc) }
+    return () => window.removeEventListener('pointerdown', close)
   }, [open])
   return (
-    <div className="menu-wrap" onPointerDown={(e) => e.stopPropagation()}>
+    <div className="menu-wrap" onPointerDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
       <button className={'sm' + (open ? ' on' : '')} onClick={() => setOpen(!open)} title={title} aria-label={name} aria-haspopup="menu" aria-expanded={open}>{label}{!plain && ' ▾'}</button>
       {open && (
-        <div className={'menu' + (right ? ' right' : '')} role="menu">
+        <div ref={list} className={'menu' + (right ? ' right' : '')} role="menu">
           {items.map((it, i) => it ? (
             <button key={i} role={it.on === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.on} title={it.title} disabled={it.disabled} className="menu-item" onClick={() => { it.run(); setOpen(false) }}>
               <span className="check">{it.on ? '✓' : ''}</span>{it.label}
@@ -328,10 +342,27 @@ function Menu({ label, items, title, right, plain, name }: { label: ReactNode; i
   )
 }
 
+/** The window is too narrow for every word in the bar (half a screen, a small tablet): the same controls, shorter. */
+function useTight(): boolean {
+  const query = () => (typeof matchMedia === 'function' ? matchMedia('(max-width: 1150px)') : null)
+  const [tight, setTight] = useState(() => !!query()?.matches)
+  useEffect(() => {
+    const q = query()
+    if (!q) return
+    const on = () => setTight(q.matches)
+    q.addEventListener('change', on)
+    return () => q.removeEventListener('change', on)
+  }, [])
+  return tight
+}
+
 function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolean }) {
+  const tight = useTight()
+  const navigate = useNavigate()
   const name = useEditor((s) => s.project!.name)
   const remix = useEditor((s) => s.project!.remix_of)
   const saveState = useEditor((s) => s.saveState)
+  const notSaving = useEditor((s) => s.saveProblem !== null)
   const canUndo = useEditor((s) => s.past.length > 0)
   const canRedo = useEditor((s) => s.future.length > 0)
   const undoLabel = useEditor((s) => s.past[s.past.length - 1]?.label)
@@ -340,6 +371,7 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
   const freeCam = useEditor((s) => s.freeCam)
   const plan = useEditor((s) => s.plan)
   const layered = useEditor((s) => s.layeredLook)
+  const lightReach = useEditor((s) => s.lightReach)
   const collision = useEditor((s) => s.collisionView)
   const walking = useEditor((s) => s.walking)
   const doubleSided = useEditor((s) => s.project!.settings.double_sided)
@@ -358,6 +390,7 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
     { label: 'Wireframe', on: wireframe, run: () => st().set({ wireframe: !wireframe }), title: 'Show the triangles' },
     { label: 'Show collision', on: collision === 'faces', run: () => st().set({ collisionView: collision === 'faces' ? 'off' : 'faces' }), title: 'Green = solid, red = players pass through' },
     { label: 'Layered surfaces (preview)', on: layered, run: () => st().set({ layeredLook: !layered }), title: 'Draws your shapes and prefabs the way the game\'s own surfaces avoid repeating: an even base tile with soft grime every 10-15 m and a gentle colour change every 100 m. Only in this view: your textures and the exported map stay as they are.' },
+    { label: "Show every light's reach", on: lightReach, run: () => st().set({ lightReach: !lightReach }), title: 'A circle round each light, as far as it shines. Off: only for the light you pick or point at.' },
     { label: 'Show both sides of walls', on: doubleSided, run: () => update('Show both sides', (d) => { d.settings.double_sided = !doubleSided }), title: 'In the game, surfaces normally show from the front only. On also shows their backs.' },
     null,
     { label: 'Plan view (O)', on: plan, run: () => st().set({ plan: !plan }), title: 'The map from straight above, flat: drag to slide, scroll to zoom' },
@@ -385,39 +418,44 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
     { label: '🔗 Share…', run: actions.share, title: 'A link anyone can open to play this map in their browser, no game or account needed' },
     ...(AI_AVAILABLE ? [{ label: '✨ Ask AI', run: actions.ai, title: 'Describe a change in your own words' }] : []),
     ...(cloud ? [{ label: <><span className={'status-dot' + (cloud.tone ? ' ' + cloud.tone : '')} />{cloud.label.replace(/^☁ /, '')}</>, run: cloud.run, title: cloud.title, disabled: cloud.busy }] : []),
-    ...(actions.publish ? [{ label: 'Publish to the hub…', run: actions.publish }] : []),
+    ...(actions.publish ? [{ label: 'Publish to the Showcase…', run: actions.publish }] : []),
     null,
     { label: 'Open map…', run: () => openMap.current?.click(), title: 'Open another finished map folder (from SaintsReborn/dist/maps) to edit it or add the game\'s sky; this map stays as it is. You can also drop a map folder or zip on the 3D view.' },
     { label: 'Find anything… (Ctrl+K)', run: () => toggleOverlay('palette', true), title: 'Search tools, prefabs, settings and actions' },
     null,
     ...(compact ? [
       { label: 'Snap (G)', on: snap, run: () => st().set({ snap: !snap }) },
-      ...history,
-      null,
     ] : []),
+    ...(compact || tight ? [...history, null] : []),
     { label: 'Take the tour', run: actions.tour },
     { label: 'Keyboard, mouse and touch (?)', run: () => toggleOverlay('keys', true) },
     null,
     { label: 'Show all settings', on: allSettings, run: () => st().set({ allSettings: !allSettings }), title: 'Opens every "More settings" in the side panel and shows the build log' },
   ]
+  // The browser refuses to save: leaving would drop what only this tab has, so it asks first.
+  const leave = (e: ReactMouseEvent) => {
+    if (useEditor.getState().saveProblem !== 'failed') return
+    e.preventDefault()
+    void confirmDialog('Leave without saving?', "Your last changes to this map couldn't be saved. Download a backup first (the note under the top bar), or they may be lost.", { confirm: 'Leave anyway', danger: true }).then((yes) => { if (yes) navigate('/') })
+  }
   return (
     <div className="editor-bar">
       <div className="bar-group">
-        <Link to="/" className="btn quiet icon" title="My maps" aria-label="Back to my maps">←</Link>
+        <Link to="/" className="btn quiet icon" title="My maps" aria-label="Back to my maps" onClick={leave}>←</Link>
         <input className="name" value={name} onChange={(e) => update('Rename map', (d) => { d.name = e.target.value }, { merge: 'project-name' })} aria-label="Map name" />
-        {!compact && <span className="save-state" aria-live="polite">{({ saved: 'Saved', saving: 'Saving…', unsaved: 'Edited', error: 'Save failed' } as const)[saveState]}</span>}
+        {!compact && <span className={'save-state' + (notSaving ? ' bad' : '')} aria-live="polite">{notSaving ? 'Not saved' : ({ saved: 'Saved', saving: 'Saving…', unsaved: 'Edited', error: 'Not saved' } as const)[saveState]}</span>}
         {remix && !compact && <span className="chip" title={`Remix of ${remix.title} by ${remix.author}`}>remix</span>}
         <div className="btn-group">
-          <button className="sm" disabled={!canUndo} onClick={() => st().undo()} title={undoLabel ? `Undo ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'} aria-label="Undo">↶{compact ? '' : ' Undo'}</button>
+          <button className="sm" disabled={!canUndo} onClick={() => st().undo()} title={undoLabel ? `Undo ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'} aria-label="Undo">↶{compact || tight ? '' : ' Undo'}</button>
           <button className="sm" disabled={!canRedo} onClick={() => st().redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
         </div>
-        {!compact && <Menu label="History" title="Undo history and saved versions" items={history} />}
+        {!compact && !tight && <Menu label="History" title="Undo history and saved versions" items={history} />}
       </div>
       {!compact && (
         <div className="bar-group">
           <button className={'sm' + (snap ? ' on' : '')} aria-pressed={snap} onClick={() => st().set({ snap: !snap })} title="Line things up on a grid and turn in 15° steps (G)">Snap</button>
           <Menu label="View" items={view} />
-          <Menu label={look.mode === 'game' ? '☀ Lighting' : 'Lighting'} title="Light the view as the game does, at the time of day and weather you pick" items={lighting} />
+          <Menu label={tight ? '☀' : look.mode === 'game' ? '☀ Lighting' : 'Lighting'} name="Lighting" title="Light the view as the game does, at the time of day and weather you pick" items={lighting} />
         </div>
       )}
       <span className="spacer" />
@@ -426,9 +464,9 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
           ? <button className={'sm' + (walking ? ' on' : '')} onClick={actions.walk} title="Walk the map at player height" aria-label="Walk">🚶</button>
           : (
             <div className="try-it" role="group" aria-label="Try it">
-              <span className="try-label">Try it</span>
+              {!tight && <span className="try-label">Try it</span>}
               <button className={'sm' + (walking ? ' on' : '')} onClick={actions.walk} title="Walk the map at player height, like in the game">🚶 Walk</button>
-              <button className="sm" onClick={actions.playHere} title="Play this map in the browser: weapons to pick up, timed runs, works on phones">🎮 Play in browser</button>
+              <button className="sm" onClick={actions.playHere} aria-label="Play in browser" title="Play this map in the browser: weapons to pick up, timed runs, works on phones">🎮 {tight ? 'Play' : 'Play in browser'}</button>
             </div>
           )}
         {!compact && <button className="primary" data-tour="play" onClick={actions.install} title="Build the map and put it in your game">▶ Install in game</button>}

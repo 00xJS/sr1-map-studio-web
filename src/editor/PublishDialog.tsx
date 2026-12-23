@@ -6,7 +6,7 @@ import { MAX_SHOTS, checkPublishMeta, normalizeTags, showcasePlan } from '../lib
 import { adoptRecipes, libraryIds } from '../lib/showcase'
 import { publishShowcase } from '../lib/sync'
 import { Check, Field, FileButton, Modal, toastError } from '../ui'
-import { saveNow, useEditor } from './store'
+import { saveOrThrow, useEditor } from './store'
 import { hasBuiltDummy } from '../lib/dummies/standIn'
 import '../pages/home.css'
 
@@ -94,7 +94,7 @@ export function PublishDialog({ projectId, onClose }: { projectId: string; onClo
   const publish = async () => {
     setBusy(true); setProblems([])
     try {
-      await saveNow(true)
+      await saveOrThrow(true)
       const res = await publishShowcase(projectId, { title, description, tags, mapId: existing && update ? existing.id : undefined }, shots, setProgress)
       setPublished(res.id)
     } catch (err) {

@@ -6,7 +6,7 @@ import { accountsEnabled, ConflictError, useUser } from '../lib/backend'
 import { db, type ProjectRecord } from '../lib/db'
 import { hasUnsyncedChanges, pullProject, pushProject } from '../lib/sync'
 import { Modal, timeAgo, toast, useBusy } from '../ui'
-import { saveNow, useEditor } from './store'
+import { saveOrThrow, useEditor } from './store'
 import { useCloudItem } from './cloudItem'
 
 type Cloud = Pick<ProjectRecord, 'updated_at' | 'cloud'>
@@ -41,7 +41,7 @@ export function CloudSync({ projectId }: { projectId: string }) {
   const push = (force = false) => run(async () => {
     try {
       // A fresh picture of the view as it is now (cloudThumb decides whether it may go up).
-      await saveNow(true)
+      await saveOrThrow(true)
       await pushProject(projectId, (p) => setProgress(p.total > 1 ? `${p.done}/${p.total}` : ''), { force })
       toast('Saved to the cloud.', 'ok')
     } catch (err) {
@@ -56,7 +56,7 @@ export function CloudSync({ projectId }: { projectId: string }) {
     if (c === 'download') run(async () => {
       await pullProject(projectId)
       const r = await db.getProject(projectId)
-      if (r) useEditor.getState().open(r.project)
+      if (r) useEditor.getState().open(r.project, r.updated_at)
       toast('Downloaded the cloud copy.', 'ok')
       await refresh()
     })

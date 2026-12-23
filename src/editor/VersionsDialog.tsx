@@ -24,6 +24,11 @@ export function restoreVersion(v: MapVersion) {
     d.name = p.name; d.description = p.description; d.settings = p.settings
     d.scene_items = p.scene_items; d.asset_library = p.asset_library; d.markers = p.markers; d.lights = p.lights
     d.files = p.files
+    // Which layers are hidden belongs to the version: its objects could come back in one hidden since.
+    if (p.layers) d.layers = p.layers
+    else delete d.layers
+    if (p.export_hidden_layers === undefined) delete d.export_hidden_layers
+    else d.export_hidden_layers = p.export_hidden_layers
     if (p.remix_of) d.remix_of = p.remix_of
     else delete d.remix_of
   }, { restore: true })
@@ -36,7 +41,7 @@ export function VersionsDialog() {
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const close = () => toggleOverlay('versions', false)
-  const refresh = () => listVersions(project.id).then(setList)
+  const refresh = () => listVersions(project.id).then(setList).catch((e) => { setList([]); toastError(e) })
   useEffect(() => { void refresh() }, [project.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
@@ -56,13 +61,14 @@ export function VersionsDialog() {
     close()
   }
   const remove = async (v: MapVersion) => {
+    if (!(await confirmDialog('Delete this version?', `“${v.label}” is deleted for good. The map itself stays as it is.`, { confirm: 'Delete', danger: true }))) return
     await deleteVersion(project.id, v.id).catch(toastError)
     await refresh()
   }
 
   return (
     <Modal title="Saved versions" onClose={close}>
-      <p className="small muted">Keep a copy of the map as it is now and come back to it later. Versions stay in this browser (up to {MAX_VERSIONS} per map; the oldest automatic ones go first). One is also kept when you open a map you haven't opened for an hour.</p>
+      <p className="small muted">Keep a copy of the map as it is now and come back to it later. Versions stay in this browser (up to {MAX_VERSIONS} per map; the oldest automatic ones go first). The app keeps one by itself too, at most once an hour: when you open a map and while you work on it.</p>
       <form className="row" onSubmit={(e) => { e.preventDefault(); void save() }}>
         <input className="grow" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Name this version (optional)" maxLength={60} aria-label="Version name" />
         <button className="primary" disabled={busy}>Save version</button>

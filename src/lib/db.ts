@@ -64,6 +64,23 @@ export const db = {
   async putProject(rec: ProjectRecord) {
     await wrap((await store('projects', 'readwrite')).put(rec))
   },
+  /**
+   * Saves a map the editor has open, unless its record on disk is no longer the one saved at `expected` (another tab
+   * saved it since): then nothing is written and it returns false. Read and written in one go, so two tabs saving at
+   * once can't both pass. `make` gets the record as it is now (undefined: none, and it's written).
+   */
+  async putProjectIf(id: string, expected: string | undefined, make: (now: ProjectRecord | undefined) => ProjectRecord): Promise<boolean> {
+    const s = await store('projects', 'readwrite')
+    const now: ProjectRecord | undefined = await wrap(s.get(id))
+    if (now && expected !== undefined && now.updated_at !== expected) return false
+    // Full storage may only show when the write is committed, after the put itself went well.
+    const kept = new Promise<void>((resolve, reject) => {
+      s.transaction.oncomplete = () => resolve()
+      s.transaction.onabort = () => reject(s.transaction.error ?? new Error('The browser did not keep the map.'))
+    })
+    await Promise.all([wrap(s.put(make(now))), kept])
+    return true
+  },
   async deleteProject(id: string) {
     await wrap((await store('projects', 'readwrite')).delete(id))
     await wrap((await store('meta', 'readwrite')).delete('versions:' + id)) // saved versions (lib/versions.ts)

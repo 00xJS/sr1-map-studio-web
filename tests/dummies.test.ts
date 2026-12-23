@@ -14,7 +14,9 @@ vi.mock('../src/lib/db', async (orig) => ({
   ...(await orig<typeof import('../src/lib/db')>()),
   db: {
     getBlob: async (h: string) => blobs.get(h), hasBlob: async (h: string) => blobs.has(h), getMeta: async () => undefined, setMeta: async () => {},
-    getProject: async (id: string) => records.get(id), putProject: async (r: import('../src/lib/db').ProjectRecord) => { records.set(r.id, r) },
+    getProject: async (id: string) => records.get(id),
+    putProjectIf: async (id: string, _at: unknown, make: (now?: import('../src/lib/db').ProjectRecord) => import('../src/lib/db').ProjectRecord) => { records.set(id, make(records.get(id))); return true },
+    putProject: async (r: import('../src/lib/db').ProjectRecord) => { records.set(r.id, r) },
   },
 }))
 
