@@ -218,10 +218,11 @@ async function applyAiActions(actions: AiAction[], label: string, out: AiResult)
         }
         case 'add_game_object': {
           const { loadIndex } = await import('../lib/gameObjects/client')
+          const { searchable } = await import('../lib/gameObjects/tags')
           const entries = await loadIndex()
           live()
           if (!entries?.length) { skipped.push('the game object library is not loaded (From my game)'); break }
-          const e = entries.find((x) => x.id === a.id) ?? (a.name ? relevantGameObjects(entries, String(a.name), 1)[0] : undefined)
+          const e = entries.find((x) => x.id === a.id) ?? (a.name ? relevantGameObjects(entries.map(searchable), String(a.name), 1)[0] : undefined)
           if (!e) { skipped.push(`no game object "${a.id ?? a.name}"`); break }
           const placeGameObject = await gameObjects()
           live()

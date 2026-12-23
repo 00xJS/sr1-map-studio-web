@@ -15,7 +15,7 @@ import { turn } from '../sampleKit'
 import { over } from '../sampleScale'
 import { rng, type Half, type Rng, type WizardOptions, type WizardSetting } from '../mapWizard'
 import { UNITS_PER_M } from '../player'
-import { identify, type BuildingFacts, type GameIdentity, type PropKind } from './identity'
+import { identify, type BuildingFacts, type GameIdentity, type PropKind, wheeled } from './identity'
 import type { GameObjectEntry } from './indexer'
 import { withLabels, type GameLabels } from './labels'
 import { frameLook, type FrameLook } from './frame'
@@ -25,6 +25,7 @@ import { sameKind } from './placeholders'
 import { ALL_PREFABS } from '../prefabRegistry'
 import { cityModules, groups, structures, type EdgeKind, type PlacementRule, type Side } from './cityModules'
 import { partnerSpots } from './wholes'
+import { checkedOf } from './checked'
 
 /** What a stand-in stands for. */
 export interface GamePart {
@@ -206,15 +207,19 @@ export function prepare(entries: GameObjectEntry[], setting: WizardSetting, base
   // bus stop stands on a concrete block the catalogue counts as part of it), where the city's stands as it is.
   const look = (e: GameObjectEntry) => `${e.size.map((v) => v.toFixed(1)).join(',')}|${[...e.tex].map((t) => t.toLowerCase()).sort().join(',')}`
   const inCity = new Set(entries.filter((e) => e.where?.includes('city')).map(look))
+  // The game as it is known (not a made-up or much changed one): only what has been looked at goes in on its own.
+  const known = entries.reduce((n, e) => n + (checkedOf(e.id) ? 1 : 0), 0) > KNOWN
   for (const e of entries) {
     if (e.where?.length && !e.where.includes('city') && inCity.has(look(e))) continue
-    const id = ident(e), l = labels?.[e.id]
+    const l = labels?.[e.id]
+    if (known && !checkedOf(e.id) && !l?.ok && !l?.role && !l?.kind && !l?.form && !l?.structure) continue
+    const id = ident(e)
     if (id.role !== 'building' && id.role !== 'prop' && id.role !== 'fence') continue
     // Whole pieces only: a real 3D model standing on its own, complete with its parts, or one that stands on its base
     // (placed with it). Never a part, a building's kit piece, a connector, a second copy, a flat sheet or a stand-in;
     // a base alone only as the foot of what stands on it. The player's check overrides.
     const cat = withCorrections(catalogEntry(e, id), l)
-    if (!l?.ok && !l?.role && !wizardWhole(cat, e, all)) continue
+    if (!l?.ok && !l?.role && !wizardWhole(cat, e, all, l)) continue
     // The name rules stand in for a player's check until there is one.
     if (!l?.ok && !l?.role && (id.role !== 'building' ? PART_NAMES.has(id.name) : NOT_BUILDINGS.has(id.name))) continue
     // Players could see through it at eye height (measured by the player, or when the game files were read).
@@ -344,11 +349,26 @@ export interface PiecesOptions {
 /** Forms the wizard never places, whatever their role. */
 const NOT_PLACED = new Set(['flat', 'line', 'water', 'sky', 'light'])
 
+/** This many models of a library already looked at (checked.ts) make it the game's own. */
+const KNOWN = 1000
+
+/** A site's piece at least this tall (m) hides a standing player. */
+const HIDES = 1.7
+
 /** Tallest a base under a model may be (m): a lamp's or a post's foot, not a table or a counter. */
 const FOOT_H = 0.6
 
-/** Whether the catalogue says the wizard may place this model: a whole thing (see prepare). */
-export function wizardWhole(c: CatalogEntry, e: GameObjectEntry, byId?: Map<string, GameObjectEntry>): boolean {
+/**
+ * Whether the catalogue says the wizard may place this model: a whole thing (see prepare). What it was seen to be
+ * answers first, unless the player (`l`, whose form and structure `c` has) says how it is put together.
+ */
+export function wizardWhole(c: CatalogEntry, e: GameObjectEntry, byId?: Map<string, GameObjectEntry>, l?: GameLabels[string]): boolean {
+  const seen = l?.form || l?.structure ? null : checkedOf(e.id)
+  if (seen) {
+    const whole = seen.fit === 'alone' || (seen.name === 'Car body' && wheeled(e)) || (seen.fit === 'run' && c.role.value === 'fence')
+    // (A kind they gave it makes it a prop: then the catalogue may find it whole too.)
+    if (whole || !l?.kind) return whole
+  }
   if (NOT_PLACED.has(c.form.value) || (c.form.value === 'invisible' && e.tex.length)) return false
   if (c.structure.value === 'top') return !!footOf(e, byId)
   return c.structure.value === 'standalone' || c.structure.value === 'assembly'
@@ -430,7 +450,7 @@ export class GamePieces {
     const rl = this.rule?.(c.e)
     if (!rl) return true
     // On the ground, not a kit piece, and not something the game keeps up a building's stairs.
-    if (rl.attach !== 'ground' || rl.onlyOn?.length || rl.reach) return false
+    if (rl.attach !== 'ground' || rl.onTop || rl.onlyOn?.length || rl.reach) return false
     // (Its own parts, or the whole it is part of: never a building.)
     return (rl.needs ?? []).every((id) => { const e = this.byId.get(id); return !!e && identify(e).role !== 'building' && partnerSpots(c.e, id, this.byId).length > 0 })
   }
@@ -576,12 +596,14 @@ export class GamePieces {
 
   /** A prop for a spot of this kind that reaches `radius` units from where it stands and is about `height` tall. */
   private propFor(spot: Extract<Spot, { role: 'prop' }>, radius: number, height: number, copies: number, light = false, key = ''): Cand | null {
-    const label = ALL_PREFABS[key]?.label ?? key
+    const label = ALL_PREFABS[key]?.label ?? key, hides = spot.kinds.some((k) => k === 'cover' || k === 'vehicle' || k === 'machine')
     const fit = (c: Cand) => {
       const reach = (Math.hypot(c.long, c.short) / 2) * M, h = c.h * M
       if (reach > radius * 1.15 + 0.5 || h > Math.max(height * 1.6, height + 2) || h < height * 0.35) return 0
+      // Something players hid behind stays that: far likelier one that hides them standing, never one that hides nothing.
+      const cover = c.cat.measures.cover.value, hid = hides && height >= HIDES * M ? (cover === 'stand' ? 6 : cover === 'crouch' ? 1 : 0) : 1
       // The same kind of thing as the site's piece (a dumpster for a dumpster) far likelier than one only its size.
-      return (1 + Math.min(1, reach / Math.max(0.5, radius))) * (key && sameKind(key, label, [c.e.name, c.id.name]) ? 6 : 1)
+      return hid * (1 + Math.min(1, reach / Math.max(0.5, radius))) * (key && sameKind(key, label, [c.e.name, c.id.name]) ? 6 : 1)
     }
     for (const kind of spot.kinds) {
       const c = this.choose(this.lib.props.get(kind) ?? [], light ? 'light' : 'prop:' + kind, fit, copies)

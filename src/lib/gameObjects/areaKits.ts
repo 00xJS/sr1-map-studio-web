@@ -26,19 +26,19 @@ const k = (spec: string): KitItem[] => spec.split(',').map((s) => { const [name,
 // Stilwater by district (Downtown/High end/Museum, Factories, Suburbs, Docks, Saint's Row/Projects/Barrio, Airport),
 // the sidewalk and alley kits as the game has them; cover from the same places, heavier pieces first.
 const DOWNTOWN: AreaKit = {
-  sidewalk: k('Parking meter:5, Newspaper box:4, Trash can:4, Bench:4, Mailbox:3, Payphone:2, Bollard:2, Planter:3, Tree guard:2, Fire hydrant:2'),
+  sidewalk: k('Parking meter:5, Newspaper box:4, Trash can:4, Bench:4, Mailbox:3, Payphone:2, Bollard:2, Planter:3, Tree guard:2, Fire hydrant:2, Recycling bin:1'),
   alley: k('Dumpster:5, Trash bags:4, Trash can:3, Barrel:2, Crate:2, Pallet:2, Cardboard box:1'),
-  cover: k('Concrete barrier:4, Dumpster:3, Planter:3, Wrecked car:2, Shipping container:1, Bus stop:1, Crate:2, Barrier:2'),
+  cover: k('Concrete barrier:4, Dumpster:3, Planter:3, Wrecked car:2, Shipping container:1, Bus stop:1, Crate:2'),
 }
 const RUNDOWN: AreaKit = {
   sidewalk: k('Trash bags:4, Trash can:3, Fire hydrant:2, Newspaper box:2, Mailbox:1, Bollard:2, Pallet:2, Crate:2, Tire:2'),
-  alley: k('Dumpster:5, Trash bags:5, Trash:3, Barrel:3, Crate:3, Pallet:3, Tire:2, Couch:1, Mattress:1'),
+  alley: k('Dumpster:5, Trash bags:5, Trash:3, Barrel:3, Crate:3, Pallet:3, Tire:2, Couch:1, Mattress:1, Fridge:1'),
   cover: k('Dumpster:4, Wrecked car:4, Barrel:3, Crate:3, Concrete barrier:2, Pallet:2, Couch:1, Shipping container:1'),
 }
 const INDUSTRIAL: AreaKit = {
   sidewalk: k('Trash:3, Barrel:4, Concrete barrier:3, Cable spool:2, Pallet:3, Crate:2'),
   alley: k('Barrel:4, Pallet:4, Crate:3, Trash:3, Dumpster:2, Cable spool:2, Cinder block:2'),
-  cover: k('Shipping container:4, Concrete barrier:3, Crate:3, Barrel:3, Cable spool:3, Substation equipment:2, Semi trailer:1, Pallet:2'),
+  cover: k('Shipping container:4, Concrete barrier:3, Crate:3, Barrel:3, Cable spool:3, Substation equipment:2, Semi trailer:1, Pallet:2, Utility box:1, Traffic barrel:1'),
 }
 const DOCKS: AreaKit = {
   sidewalk: k('Bollard:4, Dock post:3, Crate:3, Barrel:3, Lumber:2, Cinder block:2, Cable spool:2'),
@@ -52,13 +52,13 @@ const SUBURBS: AreaKit = {
 }
 const CONSTRUCTION: AreaKit = {
   sidewalk: k('Concrete barrier:3, Barrel:3, Cinder block:3, Pallet:3, Lumber:3, Traffic cone:2'),
-  alley: k('Pallet:4, Lumber:4, Cinder block:3, Plywood sheet:2, Barrel:2, Brick:2'),
-  cover: k('Concrete barrier:4, Shipping container:3, Cable spool:3, Lumber:3, Pallet:3, Cinder block:2, Crate:2, Barrel:2'),
+  alley: k('Pallet:4, Lumber:4, Cinder block:3, Plywood sheet:2, Barrel:2'),
+  cover: k('Concrete barrier:4, Shipping container:3, Cable spool:3, Lumber:3, Pallet:3, Cinder block:2, Crate:2, Barrel:2, Traffic barrel:3'),
 }
 const MILITARY: AreaKit = {
-  sidewalk: k('Concrete barrier:4, Barrel:3, Crate:3, Barrier:2'),
+  sidewalk: k('Concrete barrier:4, Barrel:3, Crate:3, Traffic barrel:2'),
   alley: k('Crate:4, Barrel:3, Pallet:2'),
-  cover: k('Concrete barrier:5, Crate:4, Shipping container:3, Barrel:2, Barrier:3, Semi trailer:1'),
+  cover: k('Concrete barrier:5, Crate:4, Shipping container:3, Barrel:2, Traffic barrel:3, Semi trailer:1'),
 }
 const PAINTBALL: AreaKit = {
   sidewalk: k('Crate:3, Barrel:3, Pallet:3, Tire:3'),

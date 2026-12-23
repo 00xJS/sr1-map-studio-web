@@ -109,6 +109,6 @@ describe('Ctrl+Z on the labelling desk', () => {
     fireEvent.click(screen.getByText('Labels'))
     z()
     await waitFor(() => expect(labelSet().labels).toEqual({}))
-    expect(labelSet().modules).toEqual({ mb1: { name: 'Shop', ok: true } })
+    expect(labelSet().modules).toEqual({ mb1: { name: 'Shop', ok: true, seen: true } })
   })
 })

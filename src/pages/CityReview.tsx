@@ -13,10 +13,7 @@ import { CATEGORIES, identify } from '../lib/gameObjects/identity'
 import { cityModules, groups, type CityGroup, type CityModule, type GroupKind, type ModuleKind, type PlacementRule, type Side } from '../lib/gameObjects/cityModules'
 import { placementRule, type Library } from '../lib/gameObjects/placement'
 import { SIDES, OPEN_MAX } from '../lib/gameObjects/sits'
-import {
-  fixRule, freeKey, labelSet, loadSavedBackup, markOf, matchCity, refreshLabels, rememberBackup, replaceLabels, setCityLabels, setLabels, useCityLabels, useGameLabels, useLabelStorage, useSavedBackup,
-  type CityLabel, type GameLabel, type LabelSet, type PlacementFix,
-} from '../lib/gameObjects/labels'
+import { correctionsTo, freeKey, labelSet, loadSavedBackup, markOf, matchCity, playersRule, refreshLabels, rememberBackup, replaceLabels, setCityLabels, setLabels, useCityLabels, useGameLabels, useLabelStorage, useSavedBackup, type CityLabel, type GameLabel, type LabelSet, type PlacementFix } from '../lib/gameObjects/labels'
 import { backupCodes, countLabels, lostLabels, MAX_BYTES, notBackedUp, planImport, readBackup, undoImport, writeBackup, type ImportPlan, type LabelStep } from '../lib/gameObjects/labelBackup'
 import { sampleGroups, sampleModules } from '../lib/gameObjects/citySamples'
 import { assemble, snapshot, type PlacedPart } from '../lib/gameObjects/compose'
@@ -27,6 +24,8 @@ type Attach = PlacementRule['attach']
 type Vary = PlacementRule['mayVary'][number]
 const ATTACH: [Attach, string][] = [['ground', 'On the ground'], ['wall', 'On a wall'], ['roof', 'On a roof'], ['hang', 'Hanging'], ['building', 'Only on its own building']]
 const ATTACH_NAME = Object.fromEntries(ATTACH) as Record<Attach, string>
+/** For a model that sits on another object (PlacementRule.onTop). */
+const ON_TOP = 'On top of something'
 const VARY: [Vary, string][] = [['turn', 'turn'], ['mirror', 'mirror'], ['variant', 'swap variant'], ['nudge', 'nudge']]
 const REACH: NonNullable<PlacementRule['reach']>[] = ['stairs', 'ramp', 'ladder']
 
@@ -71,7 +70,7 @@ export function PlacementView({ entries }: { entries: GameObjectEntry[] }) {
       const r = rules.get(e.id)
       if (!r || identify(e).role === 'skip') return false
       const l = labels[e.id]
-      const now = l?.place ? fixRule(r, l.place) : r
+      const now = playersRule(e, l, r, lib)
       if (attach !== 'all' && now.attach !== attach && !(touched.includes(e.id) && r.attach === attach)) return false
       if (cat && e.cat !== cat) return false
       if (show !== 'all' && (show === 'done') !== !!l?.place) return false
@@ -132,7 +131,7 @@ function evidence(e: GameObjectEntry): string {
 function PlacementTile({ e, rule: base, l, lib, onFix }: { e: GameObjectEntry; rule: PlacementRule; l?: GameLabel; lib: Library; onFix: (p: PlacementFix | null) => void }) {
   const id = identify(e)
   const place = l?.place
-  const rule = place ? fixRule(base, place) : base
+  const rule = playersRule(e, l, base, lib)
   const [more, setMore] = useState(false)
   const [view, setView] = useState<'thumb' | 'front' | 'parts'>('thumb')
   const set = (patch: PlacementFix) => onFix({ ...place, ok: undefined, ...patch })
@@ -153,7 +152,7 @@ function PlacementTile({ e, rule: base, l, lib, onFix }: { e: GameObjectEntry; r
         <span className="faint small mono" style={{ overflowWrap: 'anywhere' }}>{e.name}</span>
         <span className="faint small">{size} m · used {e.seen}× · {id.role}</span>
         <div className="chips">
-          <span className="chip accent">{ATTACH_NAME[rule.attach]}</span>
+          <span className="chip accent">{rule.onTop ? ON_TOP : ATTACH_NAME[rule.attach]}</span>
           {rule.facing && <span className="chip" title="The side of the model (game axes) that faces out">faces {rule.facing}</span>}
           {rule.mountHeight !== undefined && <span className="chip" title="How high the game mostly has it above the ground">{rule.mountHeight} m up</span>}
           {rule.clearFront !== undefined && <span className="chip">{rule.clearFront} m clear in front</span>}
@@ -176,8 +175,8 @@ function PlacementTile({ e, rule: base, l, lib, onFix }: { e: GameObjectEntry; r
         <div className="row wrap" style={{ gap: 4 }}>
           <button className={'sm' + (place?.ok ? ' on' : '')} title="Right as it is" onClick={() => onFix(place?.ok ? null : { ok: true })}>✓ Right</button>
           <select className="sm" value={place?.attach ?? ''} title="Where it really goes" onChange={(ev) => set({ attach: (ev.target.value || undefined) as Attach | undefined })}>
-            <option value="">{ATTACH_NAME[base.attach]} (rules)</option>
-            {ATTACH.filter(([a]) => a !== base.attach).map(([a, name]) => <option key={a} value={a}>{name}</option>)}
+            <option value="">{base.onTop ? ON_TOP : ATTACH_NAME[base.attach]} (rules)</option>
+            {ATTACH.filter(([a]) => base.onTop || a !== base.attach).map(([a, name]) => <option key={a} value={a}>{name}</option>)}
           </select>
           <select className="sm" value={place?.facing === null ? 'none' : place?.facing ?? ''} title="The side (game axes) that faces out from the wall" onChange={(ev) => set({ facing: ev.target.value === 'none' ? null : (ev.target.value || undefined) as Side | undefined })}>
             <option value="">Faces: {base.facing ?? 'any'} (rules)</option>
@@ -273,7 +272,7 @@ const SETTING_KEYS = Object.keys(SETTINGS) as WizardSetting[]
 export function CityView({ which, entries }: { which: 'groups' | 'modules'; entries: GameObjectEntry[] }) {
   const labels = useCityLabels((s) => s[which])
   const lib = useMemo<Library>(() => new Map(entries.map((e) => [e.id, e])), [entries])
-  const found = useMemo(() => (which === 'groups' ? groups(entries) : cityModules(entries)), [which, entries])
+  const found = useMemo(() => (which === 'groups' ? groups(entries, correctionsTo(labels)) : cityModules(entries, correctionsTo(labels))), [which, entries, labels])
   const samples = !found.length && import.meta.env.DEV
   const items: (CityGroup | CityModule)[] = useMemo(() => (found.length ? found : samples ? (which === 'groups' ? sampleGroups(entries) : sampleModules(entries)) : []), [found, samples, which, entries])
   const [show, setShow] = useState<'all' | 'todo' | 'done'>('all')

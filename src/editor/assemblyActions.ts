@@ -4,10 +4,9 @@
 import { command, currentProject, mapRun, stillCurrent, useEditor, type Edits, type Run } from './store'
 import { loadIndex, useGameObjects } from '../lib/gameObjects/client'
 import { cityModules, groups, structures, type ModulePart } from '../lib/gameObjects/cityModules'
-import { identify } from '../lib/gameObjects/identity'
-import { partnersOf, withNeeds } from '../lib/gameObjects/fit'
+import { partnersOf, withNeeds, withoutStrays } from '../lib/gameObjects/fit'
 import { gameObjectItem, gameRefOf } from '../lib/gameObjects/place'
-import { useCityLabels, withCityLabels } from '../lib/gameObjects/labels'
+import { correctionsTo, loadLabels, useCityLabels, useGameLabels, withCityLabels, withLabels, withPlacementLabels, type GameLabels } from '../lib/gameObjects/labels'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
 import { UNITS_PER_M } from '../lib/player'
 import { uid, type FileRef, type SceneItem, type Vec3 } from '../lib/project'
@@ -35,14 +34,35 @@ export function assembliesOf(entries: GameObjectEntry[]): Assembly[] {
   const count = (parts: ModulePart[]) => parts.reduce((n, p) => n + (tris.get(p.id) ?? 0), 0)
   const all: Assembly[] = [
     ...structures(entries).map((s): Assembly => ({ id: s.id, what: 'structure', name: s.name, kind: s.kind, size: s.size, parts: s.parts, settings: [], seen: s.seen, tris: s.tris })),
-    ...withCityLabels(groups(entries), labels.groups).map((g): Assembly => ({ id: g.id, what: 'group', name: g.name, kind: g.kind, size: g.size, parts: g.parts, settings: g.settings, seen: g.seen, tris: count(g.parts) })),
-    ...withCityLabels(cityModules(entries), labels.modules).map((m): Assembly => ({ id: m.id, what: 'module', name: m.name, kind: m.kind, size: m.size, parts: m.parts, settings: m.settings, tris: m.tris })),
+    ...withCityLabels(groups(entries, correctionsTo(labels.groups)), labels.groups).map((g): Assembly => ({ id: g.id, what: 'group', name: g.name, kind: g.kind, size: g.size, parts: g.parts, settings: g.settings, seen: g.seen, tris: count(g.parts) })),
+    ...withCityLabels(cityModules(entries, correctionsTo(labels.modules)), labels.modules).map((m): Assembly => ({ id: m.id, what: 'module', name: m.name, kind: m.kind, size: m.size, parts: m.parts, settings: m.settings, tris: m.tris })),
   ].filter((a) => a.parts.length <= MOST_PARTS)
   cache = { entries, labels: labels.version, all }
   return all
 }
 
+const placed = new WeakMap<Assembly, { labels: number; parts: ModulePart[] }>()
+/**
+ * The parts an assembly really places, by the player's corrections: its own with what they can't stand without, and
+ * for a group or module without those cut off from what they belong to. A structure keeps every part: its pieces were
+ * found by touching each other.
+ */
+export function partsPlaced(a: Assembly, lib: ReadonlyMap<string, GameObjectEntry>): ModulePart[] {
+  const { labels, version } = useGameLabels.getState(), hit = placed.get(a)
+  if (hit?.labels === version) return hit.parts
+  const { rule, who } = asCorrected(labels, lib), all = withNeeds(a.parts, lib, rule)
+  const parts = (a.what === 'structure' ? all : withoutStrays(all, lib, rule)).filter((p) => { const e = lib.get(p.id); return e && who(e).role !== 'skip' })
+  placed.set(a, { labels: version, parts })
+  return parts
+}
+/** What a model is and where it goes, with the player's corrections. */
+const asCorrected = (labels: GameLabels, lib: ReadonlyMap<string, GameObjectEntry>) => {
+  const fixed = withPlacementLabels(labels)
+  return { who: withLabels(labels), rule: (e: GameObjectEntry) => fixed(e, lib) }
+}
+
 async function library() {
+  await loadLabels()
   const entries = useGameObjects.getState().entries ?? await loadIndex()
   if (!entries?.length) throw new Error('The game library has not been read yet (Connect, Game library).')
   return { entries, lib: new Map(entries.map((e) => [e.id, e])) }
@@ -54,18 +74,17 @@ const ws = () => currentProject()?.settings.world_scale || 0.5
 export async function assemblyParts(a: Assembly, lib: ReadonlyMap<string, GameObjectEntry>, x: number, z: number, ground: number, rot: number, scale: number): Promise<{ id: string; at: Vec3; rot: number }[]> {
   const { gamePoint, settle } = await import('../lib/gameObjects/wizardModules')
   const { exactStandIn } = await import('../lib/gameObjects/wizardPieces')
-  const { placementRule } = await import('../lib/gameObjects/placement')
   // The wizard's own numbers are for maps at 0.5 metres a unit.
   const k = 1 / (scale * UNITS_PER_M)
   const FLOOR = 1
-  const usable = withNeeds(a.parts, lib, (e) => placementRule(e, lib)).filter((p) => { const e = lib.get(p.id); return e && identify(e).role !== 'skip' })
+  const usable = partsPlaced(a, lib), { rule } = asCorrected(useGameLabels.getState().labels, lib)
   const spots = usable.map((p) => {
     const [dx, dz] = gamePoint(p.at[0], p.at[2], rot)
     return exactStandIn(lib.get(p.id)!, p.layer, [dx, FLOOR + p.at[1] * UNITS_PER_M, dz], rot + p.yaw, a.id, p.ext)
   })
   // A structure stands on its own lowest feet; a group or module comes off a street that slopes, so it is set down flat.
   const down = a.what === 'structure' ? spots : settle(spots, usable.map((p) => p.layer), (p) => {
-    const e = lib.get(p.game!.id)!, at = placementRule(e, lib).attach
+    const e = lib.get(p.game!.id)!, at = rule(e).attach
     if (at === 'wall' || at === 'hang') return at
     return at === 'ground' || at === 'roof' || !e.sits?.n || e.sits.ground + e.sits.roof >= e.sits.wall + e.sits.hang ? 'ground' : 'hang'
   })

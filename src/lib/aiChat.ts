@@ -238,27 +238,37 @@ const EXAMPLE = `Example. User: "put a lamp on each side of the middle" ->
 {"reply":"Added a street lamp on each side of the middle.","actions":[{"do":"add_prefab","key":"lamp","x":12,"z":-6,"turn":0,"mirror":true}]}`
 
 /** A library entry as the prompt needs it (see gameObjects/indexer.ts). */
-export interface GameObjectLike { id: string; name: string; names?: string[]; raw?: string[]; tex: string[]; cat: string; size: number[]; where?: string[]; seen: number; tags?: string[] }
+export interface GameObjectLike { id: string; name: string; names?: string[]; raw?: string[]; tex: string[]; cat: string; size: number[]; where?: string[]; seen: number; tags?: string[]
+  /** Somebody has looked at it: first among equals (tags.ts searchable). */
+  sure?: boolean }
 
 /**
  * The player's game objects that fit a request, best first: a word in the name or the game's own names counts
- * most, in its texture names or category less; the game's most used copies first among equals.
+ * most, in its texture names or category less, and inside another word ("tree" in "street") only when nothing has
+ * the word itself; the game's most used copies first among equals.
  */
 export function relevantGameObjects<T extends GameObjectLike>(entries: T[] | null | undefined, request: string, count = 24): T[] {
   const words = [...new Set(normalize(request).trim().split(' ').filter((w) => w.length > 2 && !STOP.has(w)).map(stem))]
   const want = tagsFor(request)
   if (!entries?.length || (!words.length && !want.length)) return []
-  const scored: [T, number][] = []
+  const scored: [T, number][] = [], weak: [T, number][] = []
   for (const e of entries) {
     const names = ' ' + [e.name, ...(e.names ?? []), ...(e.raw ?? [])].join(' ').toLowerCase() + ' '
     const other = ' ' + [...e.tex, e.cat].join(' ').toLowerCase() + ' '
     const tags = e.tags ?? []
-    let score = 0
-    for (const w of words) score += names.includes(w) ? 4 : other.includes(w) ? 1.5 : 0
+    let score = 0, inside = 0
+    // The word itself best of all; then at either end of one ("oaktree", "treebase"); inside it ("street") hardly.
+    for (const w of words) {
+      const edge = new RegExp(`(^|[^a-z])${w}|${w}($|[^a-z])`)
+      score += names.includes(` ${w} `) ? 8 : edge.test(names) ? 4 : edge.test(other) ? 1.5 : 0
+      if (names.includes(w) || other.includes(w)) inside += names.includes(w) ? 1 : 0.5
+    }
     for (const t of want) if (tags.includes(t)) score += 2
-    if (score) scored.push([e, score + Math.min(1, Math.log10(1 + e.seen) / 4)])
+    const used = Math.min(1, Math.log10(1 + e.seen) / 4) + (e.sure ? 3 : 0)
+    if (score) scored.push([e, score + used])
+    else if (inside) weak.push([e, inside + used])
   }
-  return scored.sort((a, b) => b[1] - a[1]).slice(0, count).map(([e]) => e)
+  return (scored.length ? scored : weak).sort((a, b) => b[1] - a[1]).slice(0, count).map(([e]) => e)
 }
 
 const gameList = (list: GameObjectLike[]) => list.length

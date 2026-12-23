@@ -3,7 +3,7 @@
 import { currentProject, saveNow, useEditor } from '../editor/store'
 import { getViewer } from '../editor/Viewport'
 import { aiMiddle, runAiActions, useAiApplying } from '../editor/aiActions'
-import { assembliesOf, type Assembly } from '../editor/assemblyActions'
+import { assembliesOf, assemblyParts, partsPlaced, type Assembly } from '../editor/assemblyActions'
 import { runHealthCheck, useHealth } from '../editor/health'
 import { loadLibrary } from '../editor/paint'
 import { describeMap, KNOWN_EDITS, relevantGameObjects, relevantPrefabs, setLibraryTextures, textureNames, type AiAction } from '../lib/aiChat'
@@ -11,10 +11,11 @@ import { planFromAction, planSample } from '../lib/aiReview'
 import { catalogs } from '../lib/catalogs'
 import { db, requestPersistence } from '../lib/db'
 import { useGameObjects } from '../lib/gameObjects/client'
-import { fitOf, NOT_ALONE, withNeeds, type Fit } from '../lib/gameObjects/fit'
+import { checkedOf } from '../lib/gameObjects/checked'
+import { fitOf, NOT_ALONE, type Fit } from '../lib/gameObjects/fit'
 import { withLabels, withPlacementLabels } from '../lib/gameObjects/labels'
 import { gameRefOf } from '../lib/gameObjects/place'
-import { displayName, TAG_GROUPS, tagsOf } from '../lib/gameObjects/tags'
+import { displayName, searchable, TAG_GROUPS, tagsOf } from '../lib/gameObjects/tags'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
 import type { PlacementRule } from '../lib/gameObjects/cityModules'
 import { AMBIENCE_OPTIONS } from '../lib/mapFeatures'
@@ -24,6 +25,7 @@ import { queueEdits } from '../lib/pendingEdits'
 import { PHYSICS_PRESETS } from '../lib/physicsProps'
 import { ALL_PREFABS } from '../lib/prefabRegistry'
 import { GAME_MODES, newProject, type Project, type Vec3 } from '../lib/project'
+import { PASS } from '../lib/wizardClient'
 import { refreshSetup, useSetupStore } from '../lib/setup'
 import { SHAPE_PRESETS } from '../lib/shapes'
 import { gamePiecesSuit } from '../lib/gameObjects/wizardPieces'
@@ -85,12 +87,15 @@ async function game(): Promise<Known | null> {
 
 const metres = (s: number[]) => s.map(r1).join('×') + ' m'
 const listed = (xs: { id: string; name: string }[], most = 6) => xs.slice(0, most).map((x) => `${x.name} [${x.id}]`).join(', ') + (xs.length > most ? `, and ${xs.length - most} more` : '')
-/** (Counted with what its parts can't stand without, as it is placed.) */
-const assemblyLine = (a: Assembly, k: Known) => `${a.id}: ${a.name} (${a.what}, ${a.kind}; ${a.size.map(r1).join(' across × ')} deep m; ${withNeeds(a.parts, k.lib, k.rule).length} models${a.tris ? `, ${a.tris.toLocaleString()} triangles` : ''}${a.seen ? `; in the game ${a.seen}×` : ''}${a.settings.length ? '; suits ' + a.settings.join(', ') : ''})`
+/** (Counted by placing it: with what its parts can't stand without, and without those cut off from what they were on.) */
+const assemblyLine = async (a: Assembly, k: Known) => { const parts = await assemblyParts(a, k.lib, 0, 0, 0, 0, 0.5), tris = parts.reduce((n, p) => n + (k.lib.get(p.id)?.tris ?? 0), 0); return `${a.id}: ${a.name} (${a.what}, ${a.kind}; ${a.size.map(r1).join(' across × ')} deep m; ${parts.length} models${tris ? `, ${tris.toLocaleString()} triangles` : ''}${a.seen ? `; in the game ${a.seen}×` : ''}${a.settings.length ? '; suits ' + a.settings.join(', ') : ''})`
+ }
+/** Somebody has looked at it: the library's makers, or the player. */
+const lookedAt = (e: GameObjectEntry, k: Known) => !!checkedOf(e.id) || !!k.src.labels?.[e.id]?.ok || !!k.src.labels?.[e.id]?.role
 
 function pieceLine(e: GameObjectEntry, k: Known): string {
   const f = k.fit(e)
-  return `${e.id}: ${displayName(e)} (${e.cat}; ${metres(e.size)} long, deep, high; ${f.kind}${NOT_ALONE.has(f.kind) ? ': ' + f.advice : ''}; ${tagsOf(e).slice(0, 5).join(', ')})`
+  return `${e.id}: ${displayName(e)} (${e.cat}; ${metres(e.size)} long, deep, high; ${f.kind}${NOT_ALONE.has(f.kind) ? ': ' + f.advice : ''}; ${tagsOf(e).slice(0, 5).join(', ')}${lookedAt(e, k) ? '' : '; NOT CHECKED: look at it once placed'})`
 }
 
 async function findPieces(a: Args): Promise<ToolResult> {
@@ -100,7 +105,8 @@ async function findPieces(a: Args): Promise<ToolResult> {
     const k = await game()
     if (!k) out.push(noLibrary())
     else {
-      const hits = relevantGameObjects(k.entries.map((e) => ({ e, ...e, tags: tagsOf(e) })), query, 400).map((x) => x.e)
+      // Models somebody has looked at first among equals: what the rules say of the rest is wrong about one time in three.
+      const hits = relevantGameObjects(k.entries.map((e) => ({ e, ...searchable(e), sure: lookedAt(e, k) })), query, 400).map((x) => x.e)
         .filter((e) => { const f = k.fit(e).kind; return f !== 'never placed' && (a.alone !== true || f === 'stands alone') }).slice(0, most)
       out.push(hits.length ? `Game models (add_game_object with "id"):\n${hits.map((e) => pieceLine(e, k)).join('\n')}` : 'No game model fits those words. Try other words, or one of the tags (names about "tags").')
     }
@@ -121,17 +127,17 @@ async function pieceDetails(a: Args): Promise<ToolResult> {
   const e = k.lib.get(str(a.id))
   if (!e) return failed(`There is no game model "${str(a.id)}". Use an id from find_pieces.`)
   const f = k.fit(e), rule = k.rule(e)
-  const has = assembliesOf(k.entries).filter((x) => x.parts.some((p) => p.id === e.id)).sort((x, y) => x.parts.length - y.parts.length)
+  const has = assembliesOf(k.entries).filter((x) => x.parts.some((p) => p.id === e.id) && partsPlaced(x, k.lib).some((p) => p.id === e.id)).sort((x, y) => x.parts.length - y.parts.length)
   const near = (e.near ?? []).flatMap((n) => { const m = k.lib.get(n.id); return m ? [{ id: m.id, name: displayName(m) }] : [] })
   return say([
     pieceLine(e, k),
     `Fit: ${f.kind}. ${f.advice}`,
     ...(f.with.length ? [`Always placed with: ${listed(f.with)}.`] : []),
     ...(f.on.length ? [`Only on these buildings: ${listed(f.on)}.`] : []),
-    `Stands on: ${rule.attach}${rule.mountHeight !== undefined ? `, about ${rule.mountHeight} m up` : ''}${rule.facing ? `; its ${rule.facing} side faces out` : ''}${rule.clearFront ? `; leave ${rule.clearFront} m clear in front` : ''}${rule.reach ? `; players reach it by ${rule.reach}` : ''}.`,
+    `Stands on: ${rule.onTop ? 'top of another object' : rule.attach}${rule.mountHeight !== undefined ? `, about ${rule.mountHeight} m up` : ''}${rule.facing ? `; its ${rule.facing} side faces out` : ''}${rule.clearFront ? `; leave ${rule.clearFront} m clear in front` : ''}${rule.reach ? `; players reach it by ${rule.reach}` : ''}.`,
     ...(rule.coverHeight ? [`Cover: ${rule.coverHeight} m high${rule.seeThrough ? ', can be seen and shot through' : ''}.`] : []),
     ...(f.joins.length ? [`Joins (join_game_object; "spot" counts places of the same model from 0):\n${spotLines(f)}`] : []),
-    ...(has.length ? [`Assemblies that have it (add_assembly):\n${has.slice(0, 6).map((x) => assemblyLine(x, k)).join('\n')}`] : []),
+    ...(has.length ? [`Assemblies that have it (add_assembly):\n${(await Promise.all(has.slice(0, 6).map((x) => assemblyLine(x, k)))).join('\n')}`] : []),
     ...(near.length ? [`Often near it: ${listed(near)}.`] : []),
   ].join('\n'))
 }
@@ -162,7 +168,7 @@ async function findAssemblies(a: Args): Promise<ToolResult> {
     hits.push([x, score + Math.min(1, Math.log10(1 + (x.seen ?? 1)) / 3)])
   }
   hits.sort((p, q) => q[1] - p[1] || p[0].parts.length - q[0].parts.length)
-  return hits.length ? say(`${hits.length} fit; the best ${Math.min(most, hits.length)}:\n${hits.slice(0, most).map(([x]) => assemblyLine(x, k)).join('\n')}`) : say('No assembly fits. Try other words, or a bigger max_size.')
+  return hits.length ? say(`${hits.length} fit; the best ${Math.min(most, hits.length)}:\n${(await Promise.all(hits.slice(0, most).map(([x]) => assemblyLine(x, k)))).join('\n')}`) : say('No assembly fits. Try other words, or a bigger max_size.')
 }
 
 // ---------------- maps ----------------
@@ -213,8 +219,12 @@ async function createMap(a: Args, go: Go): Promise<ToolResult> {
     await wait(300)
   }
   const p = await ready(project.id)
-  return say(`Made and opened "${p.name}". ${note} It has ${p.scene_items.length} objects, ${p.markers.length} markers and ${p.lights.length} lights.${a.blank === true ? ' It is empty: add a ground first (add_shape).' : ' The ground top is y 1.'} Read it with describe_map before editing.`)
+  const h = useHealth.getState(), score = h.projectId === project.id ? h.report?.score : undefined
+  return say(`Made and opened "${p.name}". ${note} It has ${p.scene_items.length} objects, ${p.markers.length} markers and ${p.lights.length} lights.${a.blank === true ? ' It is empty: add a ground first (add_shape).' : ' The ground top is y 1.'} Read it with describe_map before editing.${scoreNote(score)}`)
 }
+
+/** What a new map's health score means for the next step: under the Start dialog's bar, another seed is worth a try. */
+export const scoreNote = (score?: number) => score === undefined ? '' : ` Its health score is ${score} of 100.${score < PASS ? ` Under ${PASS} is weak (check_map says why): create_map with another seed often does better.` : ''}`
 
 // ---------------- edits ----------------
 

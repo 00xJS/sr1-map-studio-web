@@ -354,7 +354,7 @@ describe.skipIf(!GAME_TESTS || !haveGame)('Stilwater from a local game install',
     }
     const has = (...names: string[]) => gs.filter((g) => names.every((n) => g.parts.some((p) => name(p.id) === n)))
     // The bus stop: its shelter with its sign or its newspaper boxes.
-    expect([...has('Bus stop', 'Street sign'), ...has('Bus stop', 'Newspaper box')].length).toBeGreaterThan(0)
+    expect([...has('Bus stop', 'Bus stop sign'), ...has('Bus stop', 'Newspaper box')].length).toBeGreaterThan(0)
     expect(has('Bench', 'Trash can').length).toBeGreaterThan(0)
     expect(has('Dumpster', 'Trash bags').length).toBeGreaterThan(0)
     expect(has('Parking meter', 'Parking block').length).toBeGreaterThan(0)

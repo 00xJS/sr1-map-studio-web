@@ -65,6 +65,7 @@ export function fitOf(e: GameObjectEntry, id: GameIdentity, rule: PlacementRule,
   if (id.role === 'piece') return joins.length
     ? out('connecting piece', 'Not complete alone. Place the assembly that has it, or join its partners to it with join_game_object.')
     : out('loose part', 'Part of something bigger, but the city does not show what it joins. Avoid placing it alone.')
+  if (rule.onTop) return out('stands alone', 'Complete, but it sits on something: put it on a table, counter, shelf or crate, not on the floor.')
   return out('stands alone', rule.attach === 'wall' ? 'Complete, but it hangs on a wall: put its back against one.'
     : rule.attach === 'hang' ? 'Complete, but it hangs from something above.'
       : rule.attach === 'roof' ? 'Complete; the city stands it on roofs.' : 'Complete by itself: stand it on open floor.')
@@ -126,6 +127,52 @@ export function withNeeds(parts: ModulePart[], lib: ReadonlyMap<string, GameObje
   return out
 }
 
+/** Higher than this (metres) above the lowest feet of its set, a part needs something to hold it; and how near that has to be. */
+const HELD_ABOVE = 1.5, HELD_BY = 0.35
+
+type Box = [number, number, number, number, number, number]
+/** Each part's box where it stands (low corner, high corner); null for a model the library hasn't got. */
+const boxesOf = (parts: ModulePart[], lib: Library) => parts.map((p): Box | null => {
+  const e = lib.get(p.id)
+  if (!e) return null
+  const [w, d] = p.ext ?? [e.size[0], e.size[1]], c = Math.abs(Math.cos((p.yaw * Math.PI) / 180)), s = Math.abs(Math.sin((p.yaw * Math.PI) / 180))
+  // (Without its own extents, which way its long side runs isn't known: the same both ways.)
+  const x = (p.ext ? w * c + d * s : Math.max(w, d)) / 2, z = (p.ext ? w * s + d * c : Math.max(w, d)) / 2
+  return [p.at[0] - x, p.at[1], p.at[2] - z, p.at[0] + x, p.at[1] + e.size[2], p.at[2] + z]
+})
+const touch = (a: Box, b: Box) => [0, 1, 2].every((k) => a[k] <= b[k + 3] + HELD_BY && b[k] <= a[k + 3] + HELD_BY)
+
+/**
+ * The parts that stand on the ground or touch something that does, straight or through others: a lamp whose wall or a
+ * window sheet whose building was not cut out with it hangs in the air, and is left out. What stands on the ground
+ * round a building (a hydrant on a pavement well above the building's foundations) is set down on the map's floor
+ * when it is placed (wizardModules.ts settle), however high it stood. The building itself always stays, and the ground
+ * is where it stands, however far below it a lamp on the slope beside it goes.
+ */
+export function held(parts: ModulePart[], lib: Library, rule: (e: GameObjectEntry) => PlacementRule): ModulePart[] {
+  const stands = (p: ModulePart) => { const r = p.layer === 'prop' || p.layer === 'ground' ? rule(lib.get(p.id)!) : null; return r?.attach === 'ground' && !r.onTop }
+  const boxes = boxesOf(parts, lib), shells = boxes.filter((_, i) => parts[i].layer === 'shell')
+  const low = Math.min(...(shells.some(Boolean) ? shells : boxes).map((b) => b?.[1] ?? Infinity))
+  const ok = boxes.map((b, i) => !!b && (parts[i].layer === 'shell' || b[1] <= low + HELD_ABOVE || stands(parts[i])))
+  for (let more = true; more;) {
+    more = false
+    boxes.forEach((b, i) => { if (b && !ok[i] && boxes.some((q, j) => q && ok[j] && touch(b, q))) { ok[i] = true; more = true } })
+  }
+  return parts.filter((_, i) => ok[i])
+}
+
+/** The library keeps this many of a model's joins (links.ts JOINTS): with a full list, more of them go unsaid. */
+const ALL_JOINS = 8
+
+/** A part up to this long (metres) that touches another is on it: a sign, a bracket, the side of a flight of steps. */
+const SMALL = 3
+/** Whether `a` sits on `b`: touching it, and small or with most of its footprint against it (a window, a door; not a strip of wall reaching out past the corner). */
+function sitsOn(a: Box, b: Box): boolean {
+  if (!touch(a, b)) return false
+  const len = (k: 0 | 2) => Math.max(0.01, a[k + 3] - a[k]), on = (k: 0 | 2) => Math.max(0, Math.min(a[k + 3], b[k + 3] + HELD_BY) - Math.max(a[k], b[k] - HELD_BY))
+  return Math.max(len(0), len(2)) <= SMALL || on(0) * on(2) >= 0.5 * len(0) * len(2)
+}
+
 /** Gap (metres) between two parts' footprints that still counts as standing together. */
 const TOGETHER = 1
 
@@ -139,20 +186,24 @@ function matesOf(e: GameObjectEntry, rule: PlacementRule): Set<string> {
 /**
  * The parts of a set that make sense in it: one that never stands alone (a light switch, a traffic light's head, a
  * fence's mesh) and has none of the models it belongs with beside it is left out. It was cut off from its wall or
- * pole where the set was cut out of the city.
+ * pole where the set was cut out of the city. (One that sits on another part stays: the
+ * library doesn't list every building a window is on. So does one touching a model that joins more others than it lists.)
  */
 export function withoutStrays(parts: ModulePart[], lib: Library, rule: (e: GameObjectEntry) => PlacementRule): ModulePart[] {
   const mates = new Map<string, Set<string>>()
   const of = (e: GameObjectEntry) => { let m = mates.get(e.id); if (!m) mates.set(e.id, m = matesOf(e, rule(e))); return m }
   const reach = (p: ModulePart, e: GameObjectEntry) => Math.hypot(...(p.ext ?? [e.size[0], e.size[1]])) / 2
-  return parts.filter((p) => {
+  const kept = held(parts, lib, rule), boxes = boxesOf(kept, lib)
+  const full = (e: GameObjectEntry) => (e.joins?.length ?? 0) >= ALL_JOINS
+  return kept.filter((p, i) => {
     const e = lib.get(p.id)
     if (!e || p.layer === 'shell' || !NOT_ALONE.has(fitOf(e, identify(e), rule(e), lib).kind)) return true
     // What it needs comes with it when the map is built.
     const own = new Set((e.assembly ?? []).map((a) => a.id)), needs = rule(e).needs ?? []
     if (needs.length && needs.every((n) => own.has(n))) return true
-    return parts.some((q) => {
+    return kept.some((q, j) => {
       const m = q === p ? undefined : lib.get(q.id)
+      if (m && (sitsOn(boxes[i]!, boxes[j]!) || ((full(e) || full(m)) && touch(boxes[i]!, boxes[j]!)))) return true
       return !!m && (of(e).has(m.id) || of(m).has(e.id)) && Math.hypot(q.at[0] - p.at[0], q.at[2] - p.at[2]) <= reach(p, e) + reach(q, m) + TOGETHER
     })
   })

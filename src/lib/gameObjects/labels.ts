@@ -9,13 +9,17 @@ import { create } from 'zustand'
 import { openDb } from '../db'
 import type { WizardSetting } from '../mapWizard'
 import type { GameObjectEntry } from './indexer'
-import { identify, type GameIdentity, type GameRole, type PropKind } from './identity'
+import { checkedOf } from './checked'
+import type { Corrected } from './checkedSets'
+import { identify, identifyByRules, type GameIdentity, type GameRole, type PropKind } from './identity'
 import { placementOf, type PlacementRule, type Side } from './cityModules'
 import type { Library } from './placement'
 
 export interface GameLabel {
   /** Checked by the player and right as it is. */
   ok?: boolean
+  /** With `ok`: said of the model as it was seen to be (checked.ts). Without it, of what the rules made of it, before that. */
+  seen?: boolean
   role?: GameRole
   kind?: PropKind
   settings?: WizardSetting[]
@@ -31,6 +35,8 @@ export interface GameLabel {
 /** Corrections to a placement rule; `ok`: checked and right as the rules have it. */
 export interface PlacementFix {
   ok?: boolean
+  /** As GameLabel.seen. */
+  seen?: boolean
   attach?: PlacementRule['attach']
   facing?: Side | null
   needs?: string[]
@@ -75,7 +81,19 @@ export function loadLabels(): Promise<GameLabels> {
 }
 
 /** Changes some models' labels (undefined fields are cleared; null removes a label) and keeps them. */
-export const setLabels = (patch: Record<string, GameLabel | null>) => change({ labels: patch }, true)
+export const setLabels = (patch: Record<string, GameLabel | null>) => {
+  const now = useGameLabels.getState().labels
+  return change({ labels: stampAll(now, patch, (was, l) => (l.place ? { ...l, place: stamped(was?.place, l.place) } : l)) }, true)
+}
+
+/** A new "right as it is" says it was given with what was seen on show; an older one keeps what it was said of. */
+function stamped<T extends { ok?: boolean; seen?: boolean }>(was: T | undefined, next: T): T {
+  if (!('ok' in next) && !('seen' in next)) return next
+  const { seen: _, ...rest } = next, seen = next.ok ? (was?.ok ? was.seen : true) : undefined
+  return { ...rest, ...(seen ? { seen } : 'ok' in next ? { seen: undefined } : {}) } as T
+}
+const stampAll = <T extends { ok?: boolean; seen?: boolean }>(now: Record<string, T>, patch: Record<string, T | null>, more: (was: T | undefined, l: T) => T = (_, l) => l) =>
+  Object.fromEntries(Object.entries(patch).map(([id, l]) => [id, l && more(now[id], stamped(now[id], l))]))
 
 /** Everything the player set by hand: labels for models, corrections to groups and to modules. */
 export interface LabelSet { labels: GameLabels; groups: Record<string, CityLabel>; modules: Record<string, CityLabel> }
@@ -150,11 +168,23 @@ export async function refreshLabels() {
   } catch { /* storage blocked: what this tab has */ }
 }
 
+const PLACED: ReadonlySet<GameRole> = new Set<GameRole>(['prop', 'building', 'fence'])
+/**
+ * Whether the player's word on this model is against what it was seen to be: their "right" from before that, another
+ * role, a kind of prop for something that isn't one, or a form or structure for something never placed by itself.
+ */
+function overruled(e: GameObjectEntry, l: GameLabel | undefined): boolean {
+  if (!l || !checkedOf(e.id)) return false
+  const { role } = identify(e)
+  if (l.role) return l.role !== role
+  return (!!l.ok && !l.seen) || (!!l.kind && role !== 'prop') || (!!(l.form || l.structure) && !PLACED.has(role))
+}
+
 /** identify() with the player's labels on top. */
 export function withLabels(labels: GameLabels, base: (e: GameObjectEntry) => GameIdentity = identify): (e: GameObjectEntry) => GameIdentity {
   return (e) => {
-    const id = base(e)
     const l = labels[e.id]
+    const id = base === identify && overruled(e, l) ? identifyByRules(e) : base(e)
     if (!l || (!l.role && !l.kind && !l.settings)) return id
     const role = l.role ?? id.role
     const out: GameIdentity = { ...id, role, ...(l.settings ? { settings: l.settings } : {}) }
@@ -168,20 +198,28 @@ export function withLabels(labels: GameLabels, base: (e: GameObjectEntry) => Gam
   }
 }
 
-/** placementOf() with the player's corrections on top. */
+/** placementOf() with the player's corrections on top; `base` gives the same rules worked out already. */
 export function withPlacementLabels(labels: GameLabels, base: (e: GameObjectEntry, lib?: Library) => PlacementRule = placementOf): (e: GameObjectEntry, lib?: Library) => PlacementRule {
   return (e, lib) => {
-    const rule = base(e, lib)
-    const fix = labels[e.id]?.place
-    return fix ? fixRule(rule, fix) : rule
+    return playersRule(e, labels[e.id], base(e, lib), lib)
   }
+}
+
+/** The rule for one model once the player has had their say (`rule`: without). Where that is against what the model was seen to be, their corrections go on what the rules alone say. */
+export function playersRule(e: GameObjectEntry, l: GameLabel | undefined, rule: PlacementRule, lib?: Library): PlacementRule {
+  const fix = l?.place
+  const against = overruled(e, l) || (!!fix && !!checkedOf(e.id) && (fix.ok ? !fix.seen : !!fix.attach && (fix.attach !== rule.attach || !!rule.onTop)))
+  const from = against ? placementOf(e, lib, false) : rule
+  return fix ? fixRule(from, fix) : from
 }
 
 /** A rule with corrections applied (a list left empty and a null clear the rules' answer). */
 export function fixRule(rule: PlacementRule, fix: PlacementFix): PlacementRule {
   const out: PlacementRule = { ...rule }
+  // Where it goes, as the player says: not on top of something else any more.
+  if (fix.attach) delete out.onTop
   for (const [k, v] of Object.entries(fix) as [keyof PlacementFix, unknown][]) {
-    if (k === 'ok' || v === undefined) continue
+    if (k === 'ok' || k === 'seen' || v === undefined) continue
     const key = k as keyof PlacementRule
     if (v === null || (Array.isArray(v) && !v.length && key !== 'mayVary')) delete out[key]
     else (out as unknown as Record<string, unknown>)[key] = v
@@ -195,6 +233,8 @@ export function fixRule(rule: PlacementRule, fix: PlacementFix): PlacementRule {
 export interface CityLabel {
   /** Checked and right as it is. */
   ok?: boolean
+  /** As GameLabel.seen, for checkedSets.ts. */
+  seen?: boolean
   /** Wrong: never build with it. */
   drop?: boolean
   name?: string
@@ -228,7 +268,13 @@ export function loadCityLabels(): Promise<CityLabels> {
 }
 
 /** Changes the corrections to some groups or modules (undefined fields are cleared; null removes one) and keeps them. */
-export const setCityLabels = (which: keyof CityLabels, patch: Record<string, CityLabel | null>) => change({ [which]: patch }, true)
+export const setCityLabels = (which: keyof CityLabels, patch: Record<string, CityLabel | null>) => change({ [which]: stampAll(useCityLabels.getState()[which], patch) }, true)
+
+/** The player's corrections for groups() or cityModules() to go by: a set seen to be broken that they corrected is theirs to keep. */
+export const correctionsTo = (labels: Record<string, CityLabel>): Corrected => (sets) => {
+  const { keys } = matchCity(sets, labels)
+  return new Map([...keys].map(([id, k]) => [id, labels[k]]))
+}
 
 /**
  * Gives corrections made before marks were kept the mark of the group or module they are for, from the library they

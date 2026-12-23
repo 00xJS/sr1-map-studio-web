@@ -133,6 +133,9 @@ describe('importing', () => {
     expect(place({ attach: 'wall', needs: ['x'], mountHeight: 2.5 }, { facing: '+x' })).toEqual({ attach: 'wall', needs: ['x'], mountHeight: 2.5, facing: '+x' })
     expect(place({ ok: true }, { facing: '+x' })).toEqual({ facing: '+x' })
     expect(place({ facing: '+x' }, { ok: true })).toEqual({ ok: true })
+    // (Which "right" it was goes with the word itself: never the new one's on an older one.)
+    expect(place({ ok: true, seen: true }, { facing: '+x' })).toEqual({ facing: '+x' })
+    expect(planImport({ ...none, labels: { a: { ok: true, seen: true } } }, { ...none, labels: { a: { ok: true } } }).after.labels!.a).toEqual({ ok: true })
     expect(planImport({ ...none, labels: { a: { ok: true, role: 'prop' } } }, { ...none, labels: { a: { role: 'prop', cover: 0.2 } } }).after.labels!.a).toEqual({ ok: true, role: 'prop', cover: 0.2 })
   })
 
@@ -223,7 +226,7 @@ describe('keeping labels in the browser', () => {
     await put('gameObjects:labels', { old: { ok: true }, a: { cover: 0.3 } })
     await put('gameObjects:cityLabels', { groups: { g: { ok: true } }, modules: { m: { drop: true } } })
     await Promise.all([setLabels({ a: { role: 'prop' } }), setLabels({ b: { ok: true } }), setCityLabels('groups', { h: { name: 'New' } })])
-    expect(await get('gameObjects:labels')).toEqual({ old: { ok: true }, a: { cover: 0.3, role: 'prop' }, b: { ok: true } })
+    expect(await get('gameObjects:labels')).toEqual({ old: { ok: true }, a: { cover: 0.3, role: 'prop' }, b: { ok: true, seen: true } })
     expect(await get('gameObjects:cityLabels')).toEqual({ groups: { g: { ok: true }, h: { name: 'New' } }, modules: { m: { drop: true } } })
     await refreshLabels()
     expect(countLabels(labelSet())).toBe(6)
@@ -248,10 +251,10 @@ describe('keeping labels in the browser', () => {
     try { await setLabels({ a: { ok: true } }) } finally { IDBObjectStore.prototype.put = real }
     expect(useLabelStorage.getState().failed).toBe(true)
     await refreshLabels()
-    expect(labelSet().labels).toEqual({ a: { ok: true } })
+    expect(labelSet().labels).toEqual({ a: { ok: true, seen: true } })
     await setLabels({ b: { ok: true } })
     expect(useLabelStorage.getState().failed).toBe(false)
-    expect(await get('gameObjects:labels')).toEqual({ a: { ok: true }, b: { ok: true } })
+    expect(await get('gameObjects:labels')).toEqual({ a: { ok: true, seen: true }, b: { ok: true, seen: true } })
   })
 
   it('tells corrections that go by id what they were made for before the library is replaced', async () => {
@@ -259,7 +262,7 @@ describe('keeping labels in the browser', () => {
     await setCityLabels('modules', { mb: { drop: true }, 'mb-2': { ok: true, mark: other }, gone: { ok: true } })
     await setCityLabels('groups', { ga: { name: 'Stop' } })
     await markCorrections({ groups: [group('ga', ['b', 'a'])], modules: [west, east] })
-    const want = { groups: { ga: { name: 'Stop', mark: { parts: ['a', 'b'] } } }, modules: { mb: { drop: true, mark: markOf(west) }, 'mb-2': { ok: true, mark: other }, gone: { ok: true } } }
+    const want = { groups: { ga: { name: 'Stop', mark: { parts: ['a', 'b'] } } }, modules: { mb: { drop: true, mark: markOf(west) }, 'mb-2': { ok: true, seen: true, mark: other }, gone: { ok: true, seen: true } } }
     expect(await get('gameObjects:cityLabels')).toEqual(want)
     // The new library ranks the two the other way round: the correction is still on the west one.
     expect(matchCity([module('mb', 'b', 300, 0), module('mb-2', 'b', 0, 0)], labelSet().modules).keys.get('mb-2')).toBe('mb')
