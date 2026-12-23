@@ -16,9 +16,9 @@ import { turn } from '../sampleKit'
 import { over, partIndex } from '../sampleScale'
 import { candidates } from '../samplePopulate'
 import { UNITS_PER_M } from '../player'
-import { COVER_PER_1000, SIDEWALK_EVERY, type AreaKit, type KitItem } from './areaKits'
+import { AT_KERB, COVER_PER_1000, KERB_OUT, SIDEWALK_EVERY, type AreaKit, type KitItem } from './areaKits'
 import { facingVec } from './wizardPieces'
-import type { Side } from './cityModules'
+import type { EdgeKind, Side } from './cityModules'
 
 const M = UNITS_PER_M
 /** A building's wall, for the fronts: at least this tall and long (units). */
@@ -58,6 +58,11 @@ export interface DressPieces<C extends DressCand = DressCand> {
   place(c: C, label: string, at: Vec3, rot: number, parts: Part[]): Part[] | null
   /** Counts one that was placed (both halves). */
   commit(c: C): void
+  /**
+   * Whether things that belong at the kerb go there. What the ground just past a Stilwater module's side is, facing
+   * (nx, nz) at (x, z): a street side ends at its own kerb. Undefined: not a module's side.
+   */
+  readonly kerbs?: { at(x: number, z: number, nx: number, nz: number): EdgeKind | undefined }
   /** What the last dressing placed. */
   dressed?: DressStats
 }
@@ -89,6 +94,7 @@ export function gameDress<C extends DressCand>(s: Sample, pieces: DressPieces<C>
   const markers = s.markers.map(([, p]) => p)
   const walls = s.parts.filter((q) => !q.water && q.size[1] >= WALL_H && Math.max(q.size[0], q.size[2]) >= WALL_LONG && q.at[1] <= ground + 0.5
     && q.size[0] * q.size[2] < 0.5 * extentArea(s.parts))
+  const isWall = new Set(walls)
   const out = stats ?? { screens: 0, fronts: 0, alleys: 0, cover: 0, wanted: 0 }
   pieces.dressed = out
   let h = (seed >>> 0) || 1
@@ -97,12 +103,13 @@ export function gameDress<C extends DressCand>(s: Sample, pieces: DressPieces<C>
   // Something in the way of a footprint at p (half extents hx, hz along its own axes, turned rot, up to height ht).
   const inWay = (q: Part, x: number, z: number, m: number, ht: number) => !q.water && q.size[1] > 0.3 && q.at[1] < ground + Math.max(4, ht + 0.5)
     && q.at[1] + q.size[1] > ground + 0.35 && over(q, x, z, m)
-  const roomy = (p: Vec3, hx: number, hz: number, rot: number, ht: number) => {
+  // (Something put against a wall has that wall right behind it: `by` the walls, it only has to stay out of them.)
+  const roomy = (p: Vec3, hx: number, hz: number, rot: number, ht: number, by = false) => {
     const pts: [number, number][] = [[0, 0]]
     for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) if (a || b) pts.push([a * hx, b * hz])
     for (const [lx, lz] of pts) {
       const [dx, dz] = turn(lx, lz, rot), x = p[0] + dx, z = p[2] + dz
-      if (base.some(x, z, (q) => inWay(q, x, z, GAP, ht)) || nearby(x, z).some((q) => inWay(q, x, z, GAP, ht))) return false
+      if (base.some(x, z, (q) => inWay(q, x, z, by && isWall.has(q) ? 0.2 : GAP, ht)) || nearby(x, z).some((q) => inWay(q, x, z, GAP, ht))) return false
       // Floor under every corner.
       if ((a(lx) || a(lz)) && base.support([x, ground, z]) < 0) return false
     }
@@ -117,7 +124,7 @@ export function gameDress<C extends DressCand>(s: Sample, pieces: DressPieces<C>
   const a = (v: number) => Math.abs(v) > 1e-6
 
   /** Places a kit piece at p turned rot, and its twin; false when nothing in the list fits there. */
-  const put = (list: KitItem[], which: keyof typeof SIZE, p: Vec3, rot: number, wall?: [number, number]): boolean => {
+  const put = (list: KitItem[], which: keyof typeof SIZE, p: Vec3, rot: number, wall?: [number, number], kerb = 0): boolean => {
     const lim = SIZE[which]
     // Cover: something a standing player hides behind (taller than the eyes) far likelier than a crouch's worth.
     const fit = (c: C) => {
@@ -147,11 +154,13 @@ export function gameDress<C extends DressCand>(s: Sample, pieces: DressPieces<C>
         // How deep it reaches out from the wall, as turned.
         const [ux, uz] = turn(1, 0, r), [vx, vz] = turn(0, 1, r)
         const half = (Math.abs(ux * nx + uz * nz) * c.long + Math.abs(vx * nx + vz * nz) * c.short) * M / 2
-        at = [p[0] + nx * (half + 0.6), p[1], p[2] + nz * (half + 0.6)]
+        const out = half + 0.6 + (AT_KERB.has(item.name) ? kerb : 0)
+        at = [p[0] + nx * out, p[1], p[2] + nz * out]
       }
       const [hx, hz] = [c.long * M / 2, c.short * M / 2]
       const q: Vec3 = [-at[0], at[1], -at[2]]
-      if (!roomy(at, hx, hz, r, c.h * M) || !roomy(q, hx, hz, r + 180, c.h * M)) return false
+      const by = !!wall && !!pieces.kerbs
+      if (!roomy(at, hx, hz, r, c.h * M, by) || !roomy(q, hx, hz, r + 180, c.h * M, by)) return false
       const mine = pieces.place(c, 'Game prop', at, ((r % 360) + 360) % 360, [...s.parts, ...added])
       const twin = mine && pieces.place(c, 'Game prop', q, (((r + 180) % 360) + 360) % 360, [...s.parts, ...added])
       if (!mine || !twin) return false
@@ -201,75 +210,88 @@ export function gameDress<C extends DressCand>(s: Sample, pieces: DressPieces<C>
   const every = (SIDEWALK_EVERY * M) * (1.3 - 0.6 * level)
   const taken: Vec3[] = []
   const spaced = (p: Vec3, gap: number) => taken.every((t) => Math.hypot(t[0] - p[0], t[2] - p[2]) >= gap && Math.hypot(t[0] + p[0], t[2] + p[2]) >= gap)
-  for (const p of red) {
-    const w = wallOf.get(p)
-    if (!w || w.d < 1 || w.d > 5 || !spaced(p, every)) continue
-    // On the wall's face; another wall straight across from it, close: an alley.
-    const at: Vec3 = [p[0] - w.n[0] * w.d, p[1], p[2] - w.n[1] * w.d]
-    const alley = [6, 10, ALLEY].some((t) => walls.some((q) => over(q, at[0] + w.n[0] * t, at[2] + w.n[1] * t, 0)))
-    if (put(alley ? kit.alley : kit.sidewalk, alley ? 'alley' : 'sidewalk', at, 0, w.n)) { taken.push(p); if (alley) out.alleys++; else out.fronts++ }
+  const fronts = () => {
+    for (const p of red) {
+      const w = wallOf.get(p)
+      if (!w || w.d < 1 || w.d > 5 || !spaced(p, every)) continue
+      // On the wall's face; another wall straight across from it, close: an alley.
+      const at: Vec3 = [p[0] - w.n[0] * w.d, p[1], p[2] - w.n[1] * w.d]
+      const alley = [6, 10, ALLEY].some((t) => walls.some((q) => over(q, at[0] + w.n[0] * t, at[2] + w.n[1] * t, 0)))
+      // A module's street side is its kerb already: only what stands at kerbs goes there, and against a wall only what
+      // stands by walls does (the rest a sidewalk's width out).
+      const edge = pieces.kerbs?.at(at[0], at[2], w.n[0], w.n[1]), atKerb = edge === 'street' || edge === 'sidewalk'
+      // (A yard or open ground on a module's edge has neither wall nor kerb: nothing to stand things along.)
+      if (edge === 'yard' || edge === 'open' || edge === 'water') continue
+      const street = atKerb ? kit.sidewalk.filter((i) => AT_KERB.has(i.name)) : []
+      const list = alley ? kit.alley : street.length ? street : kit.sidewalk
+      if (put(list, alley ? 'alley' : 'sidewalk', at, 0, w.n, pieces.kerbs && !atKerb ? KERB_OUT * M : 0)) { taken.push(p); if (alley) out.alleys++; else out.fronts++ }
+    }
   }
 
-  // 3. Open ground: cover, farthest from everything first, up to the density for how busy the map is.
-  const open = red.filter((p) => { const w = wallOf.get(p); return !w || w.d >= OPEN })
-  const per1000 = level < 0.18 ? COVER_PER_1000.open + level / 0.18 * (COVER_PER_1000.normal - COVER_PER_1000.open)
-    : level < 0.45 ? COVER_PER_1000.normal : COVER_PER_1000.normal + (level - 0.45) / 0.2 * (COVER_PER_1000.packed - COVER_PER_1000.normal)
-  // Each candidate spot stands for a 4 × 4-unit square (4 m²).
-  const want = Math.round((open.length * 4 * per1000) / 1000)
-  out.wanted = want
-  const placedAt: Vec3[] = [...markers, ...taken]
-  const dist = (p: Vec3) => Math.min(Math.hypot(2 * p[0], 2 * p[2]), ...placedAt.map((t) => Math.min(Math.hypot(t[0] - p[0], t[2] - p[2]), Math.hypot(t[0] + p[0], t[2] + p[2]))))
-  const score = new Map(open.map((p) => [p, dist(p)]))
-  for (let n = 0, guard = 0; n < want && guard < want * 4; guard++) {
-    let best: Vec3 | null = null, bd = 0
-    for (const [p, d] of score) if (d > bd) { bd = d; best = p }
-    if (!best || bd < 5) break
-    score.delete(best)
-    const rot = Math.floor(rand() * 4) * 90 + (rand() < 0.3 ? 45 : 0)
-    if (!put(kit.cover, 'cover', best, rot)) continue
-    n++; out.cover++
-    for (const [p, d] of score) score.set(p, Math.min(d, Math.hypot(best[0] - p[0], best[2] - p[2]), Math.hypot(best[0] + p[0], best[2] + p[2])))
-  }
-  // Then wherever a long line at eye height still runs through open ground, more cover across it (most open first),
-  // up to two and a half times as much: crouch-high pieces leave a standing player in view.
-  const eyeTop = ground + 3.4
-  const wet = s.parts.filter((q) => q.water)
-  const sees = (q: Part, x: number, z: number) => !q.water && q.at[1] < eyeTop && q.at[1] + q.size[1] >= eyeTop && over(q, x, z, 0)
-  const clearRun = (x: number, z: number, t: number) => {
-    const dx = Math.sin(t), dz = Math.cos(t)
-    for (let d = 2; d <= LINE_MAX; d += 2) {
-      const px = x + dx * d, pz = z + dz * d
-      // (Players see across water too: a harbour basin is no end to a line.)
-      if ((base.support([px, ground, pz]) < 0 && !wet.some((q) => over(q, px, pz, 0))) || base.some(px, pz, (q) => sees(q, px, pz)) || nearby(px, pz).some((q) => sees(q, px, pz))) return d
+  const cover = () => {
+    // 3. Open ground: cover, farthest from everything first, up to the density for how busy the map is.
+    const open = red.filter((p) => { const w = wallOf.get(p); return !w || w.d >= OPEN })
+    const per1000 = level < 0.18 ? COVER_PER_1000.open + level / 0.18 * (COVER_PER_1000.normal - COVER_PER_1000.open)
+      : level < 0.45 ? COVER_PER_1000.normal : COVER_PER_1000.normal + (level - 0.45) / 0.2 * (COVER_PER_1000.packed - COVER_PER_1000.normal)
+    // Each candidate spot stands for a 4 × 4-unit square (4 m²).
+    const want = Math.round((open.length * 4 * per1000) / 1000)
+    out.wanted = want
+    const placedAt: Vec3[] = [...markers, ...taken]
+    const dist = (p: Vec3) => Math.min(Math.hypot(2 * p[0], 2 * p[2]), ...placedAt.map((t) => Math.min(Math.hypot(t[0] - p[0], t[2] - p[2]), Math.hypot(t[0] + p[0], t[2] + p[2]))))
+    const score = new Map(open.map((p) => [p, dist(p)]))
+    for (let n = 0, guard = 0; n < want && guard < want * 4; guard++) {
+      let best: Vec3 | null = null, bd = 0
+      for (const [p, d] of score) if (d > bd) { bd = d; best = p }
+      if (!best || bd < 5) break
+      score.delete(best)
+      const rot = Math.floor(rand() * 4) * 90 + (rand() < 0.3 ? 45 : 0)
+      if (!put(kit.cover, 'cover', best, rot)) continue
+      n++; out.cover++
+      for (const [p, d] of score) score.set(p, Math.min(d, Math.hypot(best[0] - p[0], best[2] - p[2]), Math.hypot(best[0] + p[0], best[2] + p[2])))
     }
-    return LINE_MAX
-  }
-  const line = (p: Vec3) => {
-    let best = 0, across = 0
-    for (let k = 0; k < 4; k++) { const t = (k * Math.PI) / 4, l = clearRun(p[0], p[2], t) + clearRun(p[0], p[2], t + Math.PI); if (l > best) { best = l; across = k * 45 } }
-    return [best, across] as const
-  }
-  // Lazily: a spot's line only ever gets shorter as cover goes down, so its last length is an upper bound and only
-  // the spots at the top of the list are measured again.
-  const spots = open.filter((p) => markers.every((m) => Math.hypot(m[0] - p[0], m[2] - p[2]) > 6)).map((p) => ({ p, l: Infinity, at: 0 }))
-  for (let n = out.cover, guard = 0; n < want * 2.5 && guard < 80 && spots.length; guard++) {
-    spots.sort((u, v) => v.l - u.l)
-    let pickAt = -1
-    for (let i = 0; i < spots.length; i++) {
-      const sp = spots[i]
-      if (placedNear(sp.p)) { sp.l = 0; continue }
-      ;[sp.l, sp.at] = line(sp.p)
-      // Still at least as long as the next one's bound: the most open spot.
-      if (i + 1 >= spots.length || sp.l >= spots[i + 1].l) { pickAt = i; break }
-      // Otherwise it sinks; look again from the top.
-      spots.sort((u, v) => v.l - u.l); i = -1
+    // Then wherever a long line at eye height still runs through open ground, more cover across it (most open first),
+    // up to two and a half times as much: crouch-high pieces leave a standing player in view.
+    const eyeTop = ground + 3.4
+    const wet = s.parts.filter((q) => q.water)
+    const sees = (q: Part, x: number, z: number) => !q.water && q.at[1] < eyeTop && q.at[1] + q.size[1] >= eyeTop && over(q, x, z, 0)
+    const clearRun = (x: number, z: number, t: number) => {
+      const dx = Math.sin(t), dz = Math.cos(t)
+      for (let d = 2; d <= LINE_MAX; d += 2) {
+        const px = x + dx * d, pz = z + dz * d
+        // (Players see across water too: a harbour basin is no end to a line.)
+        if ((base.support([px, ground, pz]) < 0 && !wet.some((q) => over(q, px, pz, 0))) || base.some(px, pz, (q) => sees(q, px, pz)) || nearby(px, pz).some((q) => sees(q, px, pz))) return d
+      }
+      return LINE_MAX
     }
-    if (pickAt < 0 || spots[pickAt].l < LONG_LINE) break
-    const [sp] = spots.splice(pickAt, 1)
-    // Across the line it breaks.
-    if (!put(kit.cover, 'cover', sp.p, sp.at + 90)) continue
-    n++; out.cover++
+    const line = (p: Vec3) => {
+      let best = 0, across = 0
+      for (let k = 0; k < 4; k++) { const t = (k * Math.PI) / 4, l = clearRun(p[0], p[2], t) + clearRun(p[0], p[2], t + Math.PI); if (l > best) { best = l; across = k * 45 } }
+      return [best, across] as const
+    }
+    // Lazily: a spot's line only ever gets shorter as cover goes down, so its last length is an upper bound and only
+    // the spots at the top of the list are measured again.
+    const spots = open.filter((p) => markers.every((m) => Math.hypot(m[0] - p[0], m[2] - p[2]) > 6)).map((p) => ({ p, l: Infinity, at: 0 }))
+    for (let n = out.cover, guard = 0; n < want * 2.5 && guard < 80 && spots.length; guard++) {
+      spots.sort((u, v) => v.l - u.l)
+      let pickAt = -1
+      for (let i = 0; i < spots.length; i++) {
+        const sp = spots[i]
+        if (placedNear(sp.p)) { sp.l = 0; continue }
+        ;[sp.l, sp.at] = line(sp.p)
+        // Still at least as long as the next one's bound: the most open spot.
+        if (i + 1 >= spots.length || sp.l >= spots[i + 1].l) { pickAt = i; break }
+        // Otherwise it sinks; look again from the top.
+        spots.sort((u, v) => v.l - u.l); i = -1
+      }
+      if (pickAt < 0 || spots[pickAt].l < LONG_LINE) break
+      const [sp] = spots.splice(pickAt, 1)
+      // Across the line it breaks.
+      if (!put(kit.cover, 'cover', sp.p, sp.at + 90)) continue
+      n++; out.cover++
+    }
   }
+  // Cover decides how a map plays: it gets its pick of the ground before the fronts, where those really fill up.
+  if (pieces.kerbs) { cover(); fronts() } else { fronts(); cover() }
   return added.length ? { ...s, parts: [...s.parts, ...added] } : s
 
   function placedNear(p: Vec3) { return nearby(p[0], p[2]).some((q) => Math.hypot(q.at[0] - p[0], q.at[2] - p[2]) < 6) }

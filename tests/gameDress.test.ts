@@ -6,6 +6,9 @@ import type { GameIdentity, PropKind } from '../src/lib/gameObjects/identity'
 import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, gameParts, prepare } from '../src/lib/gameObjects/wizardPieces'
 import { KITS } from '../src/lib/gameObjects/areaKits'
 import { wizardSample, type WizardOptions } from '../src/lib/mapWizard'
+import { gameDress } from '../src/lib/gameObjects/gameDress'
+import { KERB_OUT } from '../src/lib/gameObjects/areaKits'
+import { PB, box, ground, type Sample } from '../src/lib/sampleKit'
 
 type Fake = { id: string; name: string; size: [number, number, number]; kind?: PropKind; role: GameIdentity['role']; eye?: number; tris?: number }
 const fakes: Fake[] = [
@@ -67,6 +70,50 @@ describe('game dressing', () => {
     gp.commit(c)
     expect(gp.stats.triangles).toBe(600)
     expect(gp.stats.props).toBe(2)
+  })
+})
+
+describe('kerb things', () => {
+  // One wall right across the map along z = -20 (its face at z = -19), open ground in front of it.
+  const street = (): Sample => ({
+    id: 't', name: 't', icon: '', theme: 'Urban', modes: [], description: '', markers: [['Shared spawn', [0, 1, -8]]],
+    parts: [ground(120, 80, PB.concrete), box('Building', [120, 12, 2], [0, 1, -20], PB.concrete), box('Building', [120, 12, 2], [0, 1, 20], PB.concrete)],
+  } as unknown as Sample)
+  const kit = (name: string) => ({ sidewalk: [{ name, w: 1 }], alley: [], cover: [] })
+  const out = (name: string, id: string, edge?: 'street' | 'wall') => {
+    const gp = new GamePieces(entries, { setting: 'downtown', seed: 1, identify })
+    if (edge) gp.city = { ready: true, fill: () => false, keepOut: () => [], edgeAt: () => edge }
+    const at = gameParts(gameDress(street(), gp, kit(name), 0, 3)).filter((p) => p.game!.id === id && p.at[2] < 0)
+    expect(at.length).toBeGreaterThan(0)
+    // How far its near side is from the wall's face, metres.
+    return at.map((p) => (Math.abs(p.at[2] + 20) - 1) / 2)
+  }
+  it('stands parking meters a sidewalk out from a wall, and benches by it', () => {
+    for (const d of out('Parking meter', 'meter')) expect(d).toBeGreaterThanOrEqual(KERB_OUT)
+    for (const d of out('Bench', 'bench')) expect(d).toBeLessThan(1.5)
+  })
+  it("stands them right at a module's street side, which is its kerb already", () => {
+    for (const d of out('Parking meter', 'meter', 'street')) expect(d).toBeLessThan(1)
+    for (const d of out('Parking meter', 'meter', 'wall')) expect(d).toBeGreaterThanOrEqual(KERB_OUT)
+  })
+})
+
+describe('cover with its partner', () => {
+  it('brings a dumpster its lid', () => {
+    const lid: GameObjectEntry = { ...entries.find((e) => e.id === 'dump')!, id: 'lid', name: 'lid', size: [2.1, 1.9, 0.2] }
+    const all = [...entries.filter((e) => e.id === 'dump').map((e) => ({ ...e, assembly: [{ id: 'lid', at: [0, 1.6, 0] as [number, number, number], yaw: 0, share: 1 }] })), lid]
+    const gp = new GamePieces(all, { setting: 'downtown', seed: 1, identify: (e) => (e.id === 'lid' ? { category: 'Other', name: 'Dumpster lid', role: 'piece', settings: [] } : identify(e)), rule: (e) => ({ attach: 'ground', mayVary: ['turn'], ...(e.id === 'dump' ? { needs: ['lid'] } : {}) }) })
+    expect(gp.cover(10, -20, 10, 0)!.map((p) => [p.game!.id, p.at[1]])).toEqual([['dump', 1], ['lid', 4.2]])
+    // Both of them counted for both teams' halves.
+    expect(gp.stats.triangles).toBe(1200)
+  })
+  it('stands a fence on its base, the base on the floor', () => {
+    const e = (id: string, size: [number, number, number], x: Partial<GameObjectEntry> = {}): GameObjectEntry => ({ ...entries[0], id, name: id, size, tex: [id + '_co.tga'], ...x })
+    const all = [e('panel', [4, 0.1, 2], { long: 'x', assembly: [{ id: 'base', at: [0, -0.8, 0], yaw: 0, share: 1 }] }), e('base', [4, 0.5, 0.8])]
+    const gp = new GamePieces(all, { setting: 'downtown', seed: 1, identify: (x) => ({ category: 'Other', name: x.id, role: x.id === 'panel' ? 'fence' : 'piece', settings: [] }), rule: (x) => ({ attach: 'ground', mayVary: ['turn'], ...(x.id === 'panel' ? { needs: ['base'] } : {}) }) })
+    const run = gp.fence(0, -20, 16, 1, 1, 2)!
+    expect(run.map((p) => [p.game!.id, p.at[1]])).toEqual([['panel', 2.6], ['base', 1], ['panel', 2.6], ['base', 1]])
+    expect(gp.stats.triangles).toBe(2 * 2 * 600)
   })
 })
 

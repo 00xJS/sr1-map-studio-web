@@ -1,0 +1,316 @@
+// What the labelling work found out about pieces, made ready for the map wizard: which pieces are never placed
+// without another (completeParts), which are left hanging once a module or group stands on the map's flat floor
+// (held), which joined structures can stand on their own (standsAlone), and which of those go in a building's plot
+// and which on open ground (structureModules, structureGroups).
+//
+// Pure: library entries and rules in, parts out. Game frame (metres, the game's axes), as cityModules.ts.
+import type { Part } from '../sampleKit'
+import type { WizardSetting } from '../mapWizard'
+import { UNITS_PER_M } from '../player'
+import { local, world } from './cityStudy'
+import type { CityGroup, CityModule, CityStructure, ModulePart, PlacementRule, Side } from './cityModules'
+import { OPEN_SIDE } from './eyeCover'
+import type { GameObjectEntry } from './indexer'
+import { identify, type GameIdentity } from './identity'
+import type { Library } from './placement'
+
+type Rule = (e: GameObjectEntry) => PlacementRule
+/** What each model is: identify(), with the player's corrections on top. */
+type Who = (e: GameObjectEntry) => GameIdentity
+type Spot = { at: [number, number, number]; yaw: number }
+
+const r2 = (v: number) => Math.round(v * 100) / 100
+const RAD = Math.PI / 180
+
+// ---------------- partners ----------------
+
+/** A partner this near its own spot (metres) is there. */
+const AT_SPOT = 0.6
+
+/** Where the game puts `need` round `e` (in `e`'s own frame, radians): from its parts, or from the whole it is part of. */
+export function partnerSpots(e: GameObjectEntry, need: string, lib: Library): Spot[] {
+  const own = (e.assembly ?? []).filter((a) => a.id === need).map((a): Spot => ({ at: a.at, yaw: a.yaw }))
+  if (own.length) return own
+  return (lib.get(need)?.assembly ?? []).filter((a) => a.id === e.id).map((a) => ({ at: local([-a.at[0], -a.at[1], -a.at[2]], a.yaw), yaw: -a.yaw }))
+}
+
+export interface Completed { parts: ModulePart[]; added: number; dropped: number }
+
+/** How far (metres) a part's box may be from its building's and still be on it. */
+const ON_BUILDING = 0.6
+/** The same for a piece made for that building: a porch, its front steps. */
+const PORCH = 4
+const STANDS: ReadonlySet<string> = new Set(['ground', 'fence', 'building'])
+
+/** Whether the middle of `p` is over `b`'s footprint, `m` metres to spare, no higher than its top. */
+function onto(p: ModulePart, pe: GameObjectEntry, b: ModulePart, be: GameObjectEntry, m: number): boolean {
+  const [w, d] = b.ext ?? [be.size[0], be.size[1]]
+  const [x, , z] = local([p.at[0] - b.at[0], 0, p.at[2] - b.at[2]], b.yaw * RAD)
+  // (A thin thing on the wall is turned any way: half its short side is what reaches out from it.)
+  const reach = m + pe.size[1] / 2
+  return Math.abs(x) <= w / 2 + reach && Math.abs(z) <= d / 2 + reach && p.at[1] <= b.at[1] + be.size[2] + m && p.at[1] + pe.size[2] >= b.at[1] - m
+}
+
+/**
+ * A module's or group's parts with nothing by halves: the study cuts at a kerb or a neighbour's wall, which leaves a
+ * lamp without its foot or a fence without its posts. Every part gets the models its rule says it is never placed
+ * without, where the game puts them (another model of the same name at that spot will do: a bin's other foot), and
+ * what can't be made whole is left out: a window whose building isn't there, a piece made for another building.
+ */
+export function completeParts(parts: ModulePart[], lib: Library, rule: Rule, who: Who = identify): Completed {
+  const all: Completed = { parts, added: 0, dropped: 0 }
+  // (What one part relied on may itself be left out: looked at again until nothing changes.)
+  for (let n = 0; n < PASSES; n++) {
+    const c = completeOnce(all.parts, lib, rule, who)
+    if (!c.added && !c.dropped) break
+    all.parts = c.parts; all.added += c.added; all.dropped += c.dropped
+  }
+  return all
+}
+const PASSES = 6
+
+function completeOnce(parts: ModulePart[], lib: Library, rule: Rule, who: Who): Completed {
+  const out = [...parts], gone = new Set<ModulePart>()
+  const shells = parts.filter((p) => p.layer === 'shell' || who(lib.get(p.id)!).role === 'building')
+  /** Made for this kind of building (GameObjectEntry.kitOf): its porch may stand a few metres out from its walls. */
+  const madeFor = (e: GameObjectEntry, s: ModulePart) => (!!e.kitOf && lib.get(s.id)!.name.toLowerCase().includes(e.kitOf)) || !!rule(e).onlyOn?.includes(s.id)
+  const onShell = (p: ModulePart, e: GameObjectEntry) => shells.some((s) => s !== p && onto(p, e, s, lib.get(s.id)!, madeFor(e, s) ? PORCH : ON_BUILDING))
+  // Made for another kind of building (GameObjectEntry.kitOf): the end of the house next door, reaching over this one.
+  const strange = (e: GameObjectEntry) => !!e.kitOf && shells.length > 0 && !shells.some((s) => madeFor(e, s))
+  /** A piece of the world on no building (links.ts), standing on the ground: not a lamp's foot or a bin's lid, which go with theirs. */
+  const loose = (e: GameObjectEntry, rl: PlacementRule) => rl.attach === 'ground' && !!e.joins?.length && who(e).role === 'piece' && !e.kitOf && !e.partOf && !e.assembly?.length && !e.tops?.length
+    && !rl.needs?.length && !/ (base|lid)$|fence|barrier/i.test(who(e).name)
+  /** Whether something of the module is against such a piece: with nothing there (one foot of a track that isn't) it stands for nothing. */
+  const backed = (p: ModulePart, e: GameObjectEntry) => out.some((q) => {
+    if (q === p || gone.has(q)) return false
+    const f = lib.get(q.id)!
+    if (shells.includes(q)) return e.joins!.some((j) => { const b = lib.get(j.id); return !!b && who(b).role === 'building' }) && onto(p, e, q, f, ON_BUILDING)
+    if (q.layer === 'ground') return false
+    return onto(p, e, q, f, TOUCH + e.size[0] / 2)
+  })
+  const spotsOf = (p: ModulePart, e: GameObjectEntry, need: string) => partnerSpots(e, need, lib).map((s) => { const [x, y, z] = world(s.at, p.yaw * RAD); return { at: [p.at[0] + x, p.at[1] + y, p.at[2] + z] as [number, number, number], yaw: p.yaw + s.yaw / RAD } })
+  /** Whether a partner (or another model of its name) is at one of these spots. */
+  const there = (p: ModulePart, need: string, spots: Spot[]) => {
+    const name = who(lib.get(need)!).name
+    return out.some((q) => q !== p && !gone.has(q) && (q.id === need || who(lib.get(q.id)!).name === name) && spots.some((s) => Math.hypot(q.at[0] - s.at[0], q.at[1] - s.at[1], q.at[2] - s.at[2]) <= AT_SPOT))
+  }
+  let added = 0
+  // (An added part's own partners are looked at in turn; never more than were there to begin with.)
+  for (let i = 0; i < out.length; i++) {
+    const p = out[i], e = lib.get(p.id)
+    if (!e) continue
+    const rl = rule(e)
+    // (Ground and fences stand where they are, whoever's they were.)
+    if (p.layer !== 'shell' && rl.attach === 'building' && !STANDS.has(who(e).role) && (!onShell(p, e) || strange(e))) { gone.add(p); continue }
+    if (p.layer !== 'shell' && loose(e, rl) && !backed(p, e)) { gone.add(p); continue }
+    for (const need of rl.needs ?? []) {
+      const n = lib.get(need)
+      if (!n) continue
+      if (who(n).role === 'building') { if (!onShell(p, e)) gone.add(p); continue }
+      const spots = spotsOf(p, e, need)
+      if (there(p, need, spots)) continue
+      if (!spots.length || added >= parts.length) { gone.add(p); break }
+      out.push({ id: need, at: spots[0].at.map(r2) as [number, number, number], yaw: Math.round(spots[0].yaw * 10) / 10, layer: p.layer === 'shell' ? 'kit' : p.layer })
+      added++
+    }
+  }
+  // What was left out takes what can't be without it along.
+  for (let again = gone.size > 0; again;) {
+    again = false
+    for (const p of out) {
+      if (gone.has(p)) continue
+      const e = lib.get(p.id)
+      if (!e || !(rule(e).needs ?? []).some((n) => { const q = lib.get(n); return !!q && who(q).role !== 'building' && !there(p, n, spotsOf(p, e, n)) })) continue
+      gone.add(p); again = true
+    }
+  }
+  return gone.size || added ? { parts: out.filter((p) => !gone.has(p)), added, dropped: gone.size } : { parts, added: 0, dropped: 0 }
+}
+
+// ---------------- what holds what up ----------------
+
+/** Boxes this near (metres) touch; feet this near the floor stand on it. */
+const TOUCH = 0.3, FEET = 0.4
+
+/**
+ * The stand-ins of a module or group that something holds up, on a floor at `floor` (units): standing on it, or
+ * touching something that is held up. What hangs in the air (a sign whose post was cut off, an upper corner of the
+ * house next door) is left out. `fixed`: parts held by something that isn't among them (a wall behind the group).
+ */
+export function held(parts: Part[], floor: number, fixed: (p: Part) => boolean = () => false): Part[] {
+  const M = UNITS_PER_M, box = parts.map((p) => {
+    const t = ((p.rot ?? 0) * Math.PI) / 180, c = Math.abs(Math.cos(t)), s = Math.abs(Math.sin(t))
+    const hx = (c * p.size[0] + s * p.size[2]) / 2 + TOUCH * M / 2, hz = (s * p.size[0] + c * p.size[2]) / 2 + TOUCH * M / 2, y = TOUCH * M / 2
+    return [p.at[0] - hx, p.at[1] - y, p.at[2] - hz, p.at[0] + hx, p.at[1] + p.size[1] + y, p.at[2] + hz]
+  })
+  const ok = parts.map((p) => p.at[1] <= floor + FEET * M || fixed(p)), queue = parts.map((_, i) => i).filter((i) => ok[i])
+  while (queue.length) {
+    const a = box[queue.pop()!]
+    box.forEach((b, j) => {
+      if (ok[j] || a[0] > b[3] || b[0] > a[3] || a[1] > b[4] || b[1] > a[4] || a[2] > b[5] || b[2] > a[5]) return
+      ok[j] = true; queue.push(j)
+    })
+  }
+  return ok.every(Boolean) ? parts : parts.filter((_, i) => ok[i])
+}
+
+/**
+ * Which parts move as one when a module is set down on a flat floor: a part and the partners it is never without
+ * (a fence and its posts; not a building, which comes down by the ground round it), as a number per part (the same for
+ * parts that go together).
+ */
+export function units(parts: ModulePart[], lib: Library, rule: Rule, who: Who = identify): number[] {
+  const building = (e: GameObjectEntry) => who(e).role === 'building' || parts.some((p) => p.layer === 'shell' && p.id === e.id)
+  const of = parts.map((_, i) => i), root = (i: number): number => (of[i] === i ? i : (of[i] = root(of[i])))
+  parts.forEach((p, i) => {
+    const e = lib.get(p.id)
+    if (!e || building(e)) return
+    for (const need of rule(e).needs ?? []) {
+      if (!lib.has(need) || building(lib.get(need)!)) continue
+      const spots = partnerSpots(e, need, lib).map((s) => { const [x, y, z] = world(s.at, p.yaw * RAD); return [p.at[0] + x, p.at[1] + y, p.at[2] + z] })
+      parts.forEach((q, j) => { if (j !== i && q.id === need && spots.some((s) => Math.hypot(q.at[0] - s[0], q.at[1] - s[1], q.at[2] - s[2]) <= AT_SPOT)) of[root(j)] = root(i) })
+    }
+  })
+  return parts.map((_, i) => root(i))
+}
+
+// ---------------- structures ----------------
+
+/** Metres: the widest structure a map's plot or open lot takes, the tallest, and the smallest worth placing as one. */
+const WIDEST = 40, TALLEST = 40, NARROWEST = 1.5, LOWEST = 0.9
+/** A part this near the structure's lowest point (metres) is one of its feet. */
+const FOOT = 0.4
+/** Structures that are only ever part of something: rails need their stairs or deck, stairs something to lead to, a room its building. */
+const NEVER_ALONE = new Set<CityStructure['kind']>(['rails', 'stairs', 'room'])
+/** Parts that hold back earth or carry something a flat map hasn't got: built against a slope, a quay, a road. */
+const HOLDS_BACK = /retaining wall|guardrail|sea ?wall/i
+/** Parts that show a building: without one they are a front with nothing behind it. */
+const OF_A_BUILDING = /^(door|window|shutter|shop ?front|store ?front|marquee|awning)/i
+/** Share of a structure's long side its feet have to span: on less it leans on something that isn't there. */
+const STANCE = 0.4
+/** The city's own streets and the multiplayer maps; not the far stand-ins, the shops' insides or the cutscenes' sets. */
+const OUTDOORS = (s: CityStructure) => /^sr_chunk\d+b?$/i.test(s.source.chunk) || (s.source.pack === 'mp_city_stream' && !/_(al|mm|minimap)$/i.test(s.source.chunk))
+
+/** A piece this tall and this long next to a building's own (shares of the building's) is its other half, not a neighbour. */
+const HALF = { tall: 0.6, long: 0.4 }
+/** A building lower than this share of one it is joined to is that one's porch or annex. */
+const ANNEX = 0.6
+
+/**
+ * Whether what a structure touches outside itself makes it a part of that. A building with walls of its own may stand
+ * wall to wall with others and still be whole, unless what it touches is its other half or the bigger building it was
+ * built onto; anything else joined to a building or a piece is part of it.
+ */
+function partOfMore(s: CityStructure, q: GameObjectEntry): boolean {
+  const role = identify(q).role
+  if (role !== 'building' && role !== 'piece') return false
+  if (s.kind !== 'building') return true
+  return role === 'building' ? s.height < ANNEX * q.size[2] : q.size[2] >= HALF.tall * s.height && q.size[0] >= HALF.long * Math.max(...s.size)
+}
+
+/**
+ * Whether a structure makes sense with nothing round it: null, or why it doesn't. The game must stand its feet on the
+ * ground, and it may not be a part of something bigger it is joined to (partOfMore).
+ */
+export function standsAlone(s: CityStructure, lib: Library): string | null {
+  if (!OUTDOORS(s)) return 'Not from the streets'
+  if (Math.max(...s.size) > WIDEST || s.height > TALLEST) return 'Too big for a map'
+  if (Math.max(...s.size) < NARROWEST || s.height < LOWEST) return 'Too small to matter'
+  if (NEVER_ALONE.has(s.kind)) return 'Only ever part of something bigger'
+  const own = new Set(s.parts.map((p) => p.id))
+  for (const p of s.parts) {
+    const e = lib.get(p.id)
+    if (!e) return 'Not whole in this library'
+    const name = identify(e).name
+    if (HOLDS_BACK.test(name)) return 'Built against a slope or a road'
+    if (s.kind !== 'building' && OF_A_BUILDING.test(name)) return 'A front without its building'
+    for (const j of e.joins ?? []) {
+      const q = own.has(j.id) ? undefined : lib.get(j.id)
+      if (q && partOfMore(s, q)) return 'Joined to more in the city'
+    }
+  }
+  const feet = s.parts.filter((p) => { const t = lib.get(p.id)!.sits; return p.at[1] <= FOOT && !!t?.n && (t.ground / t.n >= 0.5 || t.lift < FOOT) })
+  if (!feet.length) return 'Its feet are not on the ground in the city'
+  const span = ([0, 2] as const).map((k) => {
+    const ends = feet.flatMap((p) => { const [w, d] = p.ext ?? [lib.get(p.id)!.size[0], lib.get(p.id)!.size[1]], c = Math.abs(Math.cos(p.yaw * RAD)), z = Math.abs(Math.sin(p.yaw * RAD)), half = (k ? w * z + d * c : w * c + d * z) / 2; return [p.at[k] - half, p.at[k] + half] })
+    return Math.max(...ends) - Math.min(...ends)
+  })
+  return Math.max(...span) >= STANCE * Math.max(...s.size) ? null : 'Its feet are not under it'
+}
+
+/** The settings each city chunk suits, from the modules cut out of it: most of them must agree. */
+export function chunkSettings(mods: CityModule[]): Map<string, WizardSetting[]> {
+  const by = new Map<string, { n: number; s: Map<WizardSetting, number> }>()
+  for (const m of mods) {
+    const c = by.get(m.source.chunk) ?? by.set(m.source.chunk, { n: 0, s: new Map() }).get(m.source.chunk)!
+    c.n++
+    for (const s of m.settings) c.s.set(s, (c.s.get(s) ?? 0) + 1)
+  }
+  return new Map([...by].map(([k, c]) => [k, [...c.s].filter(([, n]) => n >= c.n / 3).map(([s]) => s)]))
+}
+
+/** Solid at eye height (GameObjectEntry.eye) from here on: a building's walls. */
+const SOLID = 0.7
+const SIDES: Side[] = ['+x', '-x', '+z', '-z']
+
+/** The structure's biggest solid part, its walls, when it has one. */
+function wallsOf(s: CityStructure, lib: Library): ModulePart | null {
+  const big = (p: ModulePart) => { const e = lib.get(p.id)!; return e.size[0] * e.size[1] * e.size[2] }
+  const solid = s.parts.filter((p) => (lib.get(p.id)!.eye ?? 0) >= SOLID && lib.get(p.id)!.size[2] >= 2.5)
+  return solid.length ? solid.reduce((a, b) => (big(b) > big(a) ? b : a)) : null
+}
+
+/** Of an open side, the share other parts have to cover to close it; and how far in from it (metres) they may stand. */
+const CLOSED = 0.6, NEAR_SIDE = 1.5
+const TURNED: Record<Side, Side> = { '+x': '+z', '+z': '-x', '-x': '-z', '-z': '+x' }
+/** The side of something turned `yaw` degrees that its own side `s` faces (the nearest). */
+function turned(s: Side, yaw: number): Side { for (let n = ((Math.round(yaw / 90) % 4) + 4) % 4; n > 0; n--) s = TURNED[s]; return s }
+
+/**
+ * The sides of a building (in its module's frame) with no wall: GameObjectEntry.open of its shell, less what its other
+ * parts close (a front kept as a piece of its own). The building has to stand with these against another one's wall.
+ */
+export function openOf(parts: ModulePart[], lib: Library): Side[] {
+  const shell = parts.find((p) => p.layer === 'shell'), e = shell && lib.get(shell.id)
+  if (!shell || !e?.open) return []
+  const half = shell.ext ?? [e.size[0], e.size[1]]
+  return SIDES.filter((_, n) => {
+    if (e.open![n] < OPEN_SIDE) return false
+    const k = n < 2 ? 0 : 2, sign = n % 2 ? -1 : 1, edge = half[k / 2] / 2, wide = half[1 - k / 2]
+    const spans: [number, number][] = []
+    for (const p of parts) {
+      const q = lib.get(p.id)
+      if (p === shell || !q || q.open || q.size[2] < e.size[2] / 2) continue
+      const at = local([p.at[0] - shell.at[0], 0, p.at[2] - shell.at[2]], shell.yaw * RAD), t = (p.yaw - shell.yaw) * RAD, c = Math.abs(Math.cos(t)), s = Math.abs(Math.sin(t))
+      const [w, d] = p.ext ?? [q.size[0], q.size[1]], box = [(w * c + d * s) / 2, 0, (w * s + d * c) / 2]
+      if (at[k] * sign + box[k] < edge - NEAR_SIDE) continue
+      spans.push([Math.max(-wide / 2, at[2 - k] - box[2 - k]), Math.min(wide / 2, at[2 - k] + box[2 - k])])
+    }
+    let covered = 0, to = -Infinity
+    for (const [a, b] of spans.sort((x, y) => x[0] - y[0])) { covered += Math.max(0, b - Math.max(a, to)); to = Math.max(to, b) }
+    return covered < CLOSED * wide
+  }).map((s) => turned(s, shell.yaw))
+}
+
+/** Whole buildings the library had only as loose walls, as modules: they stand in a building's plot, a wall on every side. */
+export function structureModules(all: CityStructure[], lib: Library, settings: Map<string, WizardSetting[]>): CityModule[] {
+  return all.flatMap((s): CityModule[] => {
+    const shell = s.kind === 'building' && !standsAlone(s, lib) ? wallsOf(s, lib) : null
+    if (!shell) return []
+    const [x, z] = [s.source.at[0], s.source.at[2]], [w, d] = s.size
+    return [{
+      id: s.id, name: s.name, kind: 'lot', district: 'Stilwater', settings: settings.get(s.source.chunk) ?? [],
+      source: { pack: s.source.pack, chunk: s.source.chunk, rect: [x - w / 2, z - d / 2, x + w / 2, z + d / 2], y: s.source.at[1] },
+      size: s.size, floor: [0, 0], edges: SIDES.map((side) => ({ side, kind: 'wall', openings: [] })), entrances: [],
+      parts: s.parts.map((p) => (p === shell ? { ...p, layer: 'shell' } : p)), levels: [], tris: s.tris,
+    }]
+  })
+}
+
+/** Free-standing structures that aren't buildings (a frame, a run of wall, a scaffold), as groups for open ground. */
+export function structureGroups(all: CityStructure[], lib: Library, settings: Map<string, WizardSetting[]>): CityGroup[] {
+  return all.filter((s) => s.kind !== 'building' && !standsAlone(s, lib)).map((s) => ({
+    id: s.id, name: s.name, kind: 'cover', settings: settings.get(s.source.chunk) ?? [], anchor: 'ground', size: s.size, parts: s.parts, seen: s.seen,
+    examples: [{ pack: s.source.pack, chunk: s.source.chunk, at: s.source.at }], arrangement: 'fixed',
+  }))
+}

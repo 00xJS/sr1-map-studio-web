@@ -355,9 +355,11 @@ export class Half {
       if (!best) return
       const game = this.pieces?.cover(best.x, best.z, 10, best.across)
       if (!game) return
-      this.parts.push(game)
-      const turned = (game.rot ?? 0) % 180 === 90
-      this.take({ x: game.at[0], z: game.at[2], w: turned ? game.size[2] : game.size[0], d: turned ? game.size[0] : game.size[2] })
+      this.parts.push(...game)
+      for (const g of game) {
+        const turned = (g.rot ?? 0) % 180 === 90
+        this.take({ x: g.at[0], z: g.at[2], w: turned ? g.size[2] : g.size[0], d: turned ? g.size[0] : g.size[2] })
+      }
       solids = solid()
     }
   }

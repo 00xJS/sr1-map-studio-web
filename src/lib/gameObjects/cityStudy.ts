@@ -345,7 +345,7 @@ class Grid {
 }
 
 /** The settings each district suits (identity.ts has the same table for buildings). */
-const DISTRICT_SETTINGS: Record<string, WizardSetting[]> = {
+export const DISTRICT_SETTINGS: Record<string, WizardSetting[]> = {
   Downtown: ['downtown'], 'High end': ['downtown'], Museum: ['downtown'], Chinatown: ['downtown'], Mall: ['downtown'],
   'Red Light': ['downtown', 'rundown'], "Saint's Row": ['rundown'], Projects: ['rundown'], Barrio: ['rundown'], Suburbs: ['suburbs'],
   Factories: ['industrial'], Docks: ['docks', 'industrial'], 'Truck yard': ['industrial'], Airport: ['industrial'],
