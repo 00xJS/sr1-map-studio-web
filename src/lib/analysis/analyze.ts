@@ -178,7 +178,7 @@ export function finishMap(p: Prepared, counts: SightCounts): HealthReport {
   const blindShare = reachList.length ? blind / reachList.length : 0
   const openShare = reachList.length ? open / reachList.length : 0
 
-  const raised = raisedFloors(bvh, g)
+  const raised = raisedFloors(bvh, g, spawnIdx.map((i) => nodeOf[i]).filter((n) => n >= 0))
   const moves = [...raised, ...findMoves(bvh, g)]
   lap('moves')
   const far = [...new Set(weaponIdx.map((i) => markers[i].weapon).filter((w) => longReach(w)))] as string[]
@@ -375,7 +375,7 @@ function summarize(spawns: SpawnReport[], fairness: FairnessReport, unreachable:
   }
   if (raised.length) {
     const m2 = raised.reduce((a, r) => a + r.m2, 0)
-    findings.push(raised.length === 1 ? raised[0].text : `${raised.length} floors (about ${m2} m² in all) stand in the air with no ramp or steps onto them: players run into their edges and stop. Lower them to the ground, or take them out.`)
+    findings.push(raised.length === 1 ? raised[0].text : `${raised.length} floors (about ${m2} m² in all) stand in the air with nothing players can walk up onto them by (steps can be 0.28 m high at most): they run into their edges and stop. Lower them to the ground, or take them out.`)
   }
   // Worst first: seen from enemy spawns, then from pickups, then from the open map.
   const bad = spawns.filter((s) => s.risk === 'campable').sort((a, b) => b.seenBySpawns * 3 + b.seenByPickups + b.exposure * 10 - (a.seenBySpawns * 3 + a.seenByPickups + a.exposure * 10) || a.number - b.number)

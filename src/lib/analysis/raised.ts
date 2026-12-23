@@ -1,7 +1,7 @@
 // Floors standing in the air: a sheet of ground or a deck too low to walk under and too high to step onto, open
-// round its edge, with no ramp or steps up. From above it looks like the ground it covers, so players run at it and
-// stop dead at its edge. A stage or a crate has sides to be seen by, and a deck with steps can be walked onto: neither
-// is one of these.
+// round its edge, with no way to walk up onto it. From above it looks like the ground it covers, so players run at it
+// and stop dead at its edge. A stage or a crate has sides to be seen by, and a deck with steps can be walked onto:
+// neither is one of these. (Steps too tall to walk up are no way up.)
 import type { Bvh } from './bvh'
 import { PLAYER, type FloorGraph } from './floor'
 import { SOLID, type MoveFinding } from './types'
@@ -19,8 +19,8 @@ export interface RaisedFloor extends MoveFinding {
   m2: number
 }
 
-/** Every such floor next to ground players can reach, the biggest first. */
-export function raisedFloors(bvh: Bvh, g: FloorGraph): RaisedFloor[] {
+/** Every such floor next to ground players can reach, the biggest first. `starts`: the floor spots players start at. */
+export function raisedFloors(bvh: Bvh, g: FloorGraph, starts: readonly number[] = []): RaisedFloor[] {
   const { pos, count, crouchOnly, reachable, cell } = g.grid
   const { nx, colStart, edgeStart, edgeTo, edgeCost } = g
   const ys: number[] = [], tris: number[] = []
@@ -42,11 +42,11 @@ export function raisedFloors(bvh: Bvh, g: FloorGraph): RaisedFloor[] {
   }
   const col = new Int32Array(count)
   for (let c = 0; c + 1 < colStart.length; c++) for (let n = colStart[c]; n < colStart[c + 1]; n++) col[n] = c
-  /** Whether the way from a to b is walked, not jumped or dropped (floor.ts gives those a price of their own). */
+  /** Whether the way from a to b is walked: floor.ts prices a walk at its length, and a jump or a drop at more or less than that. */
   const walked = (a: number, b: number, cost: number) => {
     const dx = pos[b * 3] - pos[a * 3], dy = pos[b * 3 + 1] - pos[a * 3 + 1], dz = pos[b * 3 + 2] - pos[a * 3 + 2]
     const slow = crouchOnly[a] || crouchOnly[b] ? PLAYER.walk / PLAYER.crouchSpeed : 1
-    return cost <= Math.hypot(dx, dy, dz) * slow + 1e-3
+    return dy >= -PLAYER.step && Math.abs(cost - Math.hypot(dx, dy, dz) * slow) < 1e-2
   }
   /** Floor joined by walking alone (ramps, steps, level ground), and the floor of those spots standing over something. */
   const all = joined(count), sheets = joined(count)
@@ -56,7 +56,8 @@ export function raisedFloors(bvh: Bvh, g: FloorGraph): RaisedFloor[] {
     all.join(a, v)
     if (!Number.isNaN(under[a]) && !Number.isNaN(under[v])) sheets.join(a, v)
   }
-  // Where most of the walking is done: a pier joined to it by its quay is no trap, whatever lies under the pier.
+  // Where most of the walking is done: a pier joined to it by its quay is no trap, whatever lies under the pier. (Not
+  // where most of it is the floor in the air itself, unless that is where players start: a map built on a deck.)
   const spots = new Map<number, number>()
   let main = -1
   for (let n = 0; n < count; n++) if (reachable[n]) { const r = all.root(n), k = (spots.get(r) ?? 0) + 1; spots.set(r, k); if (main < 0 || k > spots.get(main)!) main = r }
@@ -67,7 +68,7 @@ export function raisedFloors(bvh: Bvh, g: FloorGraph): RaisedFloor[] {
   for (const [s, mine] of by) {
     if (mine.length < need * need || !holdsSquare(mine.map((n) => col[n]), nx, need)) continue
     const way = all.root(s)
-    if (way === main) continue
+    if (way === main && (mine.length <= spots.get(main)! / 2 || 2 * starts.filter((n) => all.root(n) === way).length > starts.length)) continue
     let round = 0, edges = 0, open = 0, best = Infinity, at = -1, to = -1
     sheet: for (const n of mine) for (const d of [1, -1, nx, -nx]) {
       const c = col[n] + d
@@ -93,7 +94,7 @@ export function raisedFloors(bvh: Bvh, g: FloorGraph): RaisedFloor[] {
     const metres = Math.round(((pos[to * 3 + 1] - pos[at * 3 + 1]) / UNITS_PER_M) * 10) / 10, m2 = Math.round((mine.length * cell * cell) / UNITS_PER_M ** 2)
     out.push({
       kind: 'raised-floor', at: [pos[at * 3], pos[at * 3 + 1], pos[at * 3 + 2]], to: [pos[to * 3], pos[to * 3 + 1], pos[to * 3 + 2]], metres, m2,
-      text: `A floor of about ${m2} m² stands ${metres} m in the air, with no ramp or steps onto it: players run into its edge and stop. Lower it to the ground, or take it out.`,
+      text: `A floor of about ${m2} m² stands ${metres} m in the air, with nothing players can walk up onto it by (steps can be 0.28 m high at most): they run into its edge and stop. Lower it to the ground, or take it out.`,
     })
   }
   return out.sort((a, b) => b.m2 - a.m2 || a.at[0] - b.at[0])
