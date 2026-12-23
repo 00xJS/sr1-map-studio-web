@@ -494,7 +494,7 @@ describe('room at the places', () => {
     expect(told('wall').filter((i) => i.extra !== undefined).map((i) => i.extra)).toEqual([0, 1, 2, 3, 4])
     // Counted from the person to protect: the first enemy is still enemy 1.
     const p = m.steps.findIndex((s) => s.kind === 'protect')
-    expect(told('wall').filter((i) => i.at === p).map((i) => i.text.split(' is ')[0])).toEqual(['The person', ...[1, 2, 3, 4, 5].map((n) => `The enemy ${n}`)])
+    expect(told('wall').filter((i) => i.at === p).map((i) => i.text.split(' is ')[0])).toEqual(['The person', ...[1, 2, 3, 4, 5].map((n) => `Enemy ${n}`)])
     expect(checkMission(m, [], (a) => (a.body === 'vehicle' ? 'wall' : undefined)).filter((i) => /solid/.test(i.text))).toHaveLength(asks.filter((a) => a.body === 'vehicle').length)
   })
 })

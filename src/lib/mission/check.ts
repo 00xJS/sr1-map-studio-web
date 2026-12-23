@@ -106,9 +106,10 @@ export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | '
     const a = roomAsk(p), r = a && room(a), t = p.target
     if (!r || r === 'ok') continue
     const what = t.at === 'start' ? 'start' : t.at === 'extra' ? EXTRA[m.extras[t.extra].kind] : stepSpots(m.steps[t.step])[m.steps[t.step].kind === 'protect' ? t.part + 1 : t.part].what
+    const who = /^enemy/.test(what) ? what.replace('e', 'E') : `The ${what}`
     out.push({
       level: 'look', at: t.at === 'start' ? 'start' : t.at === 'extra' ? 'mission' : t.step, ...(t.at === 'extra' ? { extra: t.extra } : {}),
-      text: r === 'shell' ? `The ${what} is inside a closed building: there seems to be no way in or out.` : `The ${what} is too close to something solid, or partly inside it. Move it a little.`,
+      text: r === 'shell' ? `${who} is inside a closed building: there seems to be no way in or out.` : `${who} is too close to something solid, or partly inside it. Move it a little.`,
     })
   }
   return out
