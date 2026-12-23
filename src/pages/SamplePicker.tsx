@@ -3,7 +3,7 @@
 // bottom. This file stays light so the dialog opens at once; each way's choices load behind a skeleton
 // (StartPaths.tsx) and the build itself is startBuild.ts.
 import { lazy, Suspense, useState, type ReactNode } from 'react'
-import { Modal, toastError } from '../ui'
+import { ErrorBoundary, Modal, toastError } from '../ui'
 import type { Project } from '../lib/project'
 import type { WizardOptions } from '../lib/mapWizard'
 import type { PendingEdits } from '../lib/pendingEdits'
@@ -61,7 +61,7 @@ export function SamplePicker(props: { onClose: () => void; onBuilt: (p: Project,
   const [path, setPath] = useState<StartPath | null>(props.initial ?? null)
   const [progress, setProgress] = useState<string | null>(null)
   const [footer, setFooter] = useState<HTMLElement | null>(null)
-  const [tuned, setTuned] = useState<WizardOptions | undefined>()
+  const [tuned, setTuned] = useState<{ o: WizardOptions; extras?: PendingEdits } | undefined>()
   const busy = progress !== null
   const create = async (c: StartChoice) => {
     setProgress('Starting…')
@@ -79,13 +79,13 @@ export function SamplePicker(props: { onClose: () => void; onBuilt: (p: Project,
   const way = WAYS.find((w) => w.id === path)
   const shared: PathProps = { busy, progress, footer, onCreate: (c) => void create(c), onClose: props.onClose }
   let body: ReactNode = null
-  if (path === 'generate') body = <GeneratePath {...shared} key={tuned?.seed} initial={tuned} />
-  else if (path === 'describe') body = <DescribePath {...shared} onTune={(o) => { setTuned(o); setPath('generate') }} />
+  if (path === 'generate') body = <GeneratePath {...shared} key={tuned?.o.seed} initial={tuned?.o} extras={tuned?.extras} />
+  else if (path === 'describe') body = <DescribePath {...shared} onTune={(o, extras) => { setTuned({ o, extras }); setPath('generate') }} />
   else if (path === 'city') body = <CityPath {...shared} />
   else if (path === 'catalog') body = <CatalogPath {...shared} onBlank={props.onBlank} />
   else if (path === 'open') body = <OpenGameMapPath onDone={props.onClose} />
   return (
-    <Modal title={way ? <span className="row" style={{ gap: 8 }}><span aria-hidden>{way.icon}</span>{way.title}</span> : 'Start a map'} wide onClose={close}
+    <Modal title={way ? <span className="row" style={{ gap: 8 }}><span aria-hidden>{way.icon}</span>{way.title}</span> : 'Start a map'} wide onClose={close} keepOpen={!!path}
       footer={<>
         {path && <button className="quiet" onClick={() => { setPath(null); setTuned(undefined) }} disabled={busy}>← Back</button>}
         {busy && path !== 'generate' && <span className="grow small muted row" style={{ gap: 8 }}><span className="progress" style={{ width: 80 }}><div /></span>{progress}</span>}
@@ -107,7 +107,7 @@ export function SamplePicker(props: { onClose: () => void; onBuilt: (p: Project,
           {props.onBlank && <button className="link small" style={{ alignSelf: 'flex-start' }} onClick={props.onBlank}>or start with a blank map</button>}
         </div>
       )}
-      {path && <Suspense fallback={<StartSkeleton />}>{body}</Suspense>}
+      {path && <ErrorBoundary><Suspense fallback={<StartSkeleton />}>{body}</Suspense></ErrorBoundary>}
     </Modal>
   )
 }

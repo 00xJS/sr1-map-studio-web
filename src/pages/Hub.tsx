@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { accountsEnabled, useBackend, type HubMapMeta, type HubSort } from '../lib/backend'
-import { toastError, Avatar, timeAgo } from '../ui'
+import { Avatar, LoadFailed, timeAgo } from '../ui'
 import { PORTABLE, SITE_URL } from '../lib/portable'
 import './home.css'
 
@@ -75,6 +75,8 @@ export default function Hub() {
   const [res, setRes] = useState<{ items: HubMapMeta[]; total: number } | null>(null)
   const [tags, setTags] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
   const [week, setWeek] = useState<HubMapMeta | null>(null)
 
   const setParam = (changes: Record<string, string | number | null>) => {
@@ -96,11 +98,12 @@ export default function Hub() {
     if (!b) return
     let live = true
     setLoading(true)
+    setFailed(false)
     b.listHub({ search, sort, tag: tag || undefined, page, pageSize: PAGE_SIZE })
-      .then((r) => live && setRes(r), (e) => live && toastError(e))
+      .then((r) => live && setRes(r), () => live && setFailed(true))
       .finally(() => live && setLoading(false))
     return () => { live = false }
-  }, [b, search, sort, tag, page])
+  }, [b, search, sort, tag, page, tries])
 
   useEffect(() => { b?.mapOfWeek().then(setWeek, () => {}) }, [b])
 
@@ -134,7 +137,7 @@ export default function Hub() {
       <div className="row wrap">
         <input className="grow" type="search" placeholder="Search maps, tags, authors…" value={text} onChange={(e) => setText(e.target.value)} style={{ minWidth: 200 }} aria-label="Search maps" />
         <div className="btn-group" role="group" aria-label="Sort">
-          {SORTS.map((s) => <button key={s.id} className={sort === s.id ? 'on' : ''} onClick={() => setParam({ sort: s.id === 'new' ? null : s.id })}>{s.label}</button>)}
+          {SORTS.map((s) => <button key={s.id} className={sort === s.id ? 'on' : ''} aria-pressed={sort === s.id} onClick={() => setParam({ sort: s.id === 'new' ? null : s.id })}>{s.label}</button>)}
         </div>
       </div>
       {chipTags.length > 0 && (
@@ -145,7 +148,7 @@ export default function Hub() {
           {tag && <button className="chip hub-tag" onClick={() => setParam({ tag: null })}>✕ clear</button>}
         </div>
       )}
-      {!res ? <p className="muted">Loading…</p> : res.items.length === 0 ? (
+      {failed ? <LoadFailed what="the Showcase" onRetry={() => setTries((n) => n + 1)} /> : !res ? <p className="muted">Loading…</p> : res.items.length === 0 ? (
         <div className="card" style={{ alignItems: 'center', textAlign: 'center', padding: 40 }}>
           <h3>{search || tag ? 'No maps match' : 'No maps yet'}</h3>
           <p className="muted">{search || tag ? 'Try other words or clear the tag filter.' : 'Be the first: build a map from the sample maps, shapes and prefabs, then choose Publish in the editor.'}</p>

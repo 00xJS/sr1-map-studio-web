@@ -4,6 +4,8 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { UNLOCKS, useSetup, type SetupItem, type SetupState } from '../lib/setup'
 import { useGameObjects } from '../lib/gameObjects/client'
+import { PORTABLE } from '../lib/portable'
+import { folderPickerSupported } from '../lib/sr1char/folder'
 
 const has: Record<Exclude<SetupItem, 'library'>, (s: SetupState) => boolean> = {
   datapack: (s) => !s.loaded || !!s.datapack?.ready,
@@ -18,6 +20,12 @@ export function useHasSetup(what: SetupItem): boolean {
   const ok = useSetup(what === 'library' ? () => true : has[what])
   return what === 'library' ? lib : ok
 }
+
+/** Whether this browser can open the player's game folder (the desktop version always runs in one that can). */
+export const canReadGame = () => PORTABLE || folderPickerSupported()
+
+/** In place of a button that would ask for the game folder, where the browser can't open one. */
+export const NoFolders = () => <span className="small faint">This needs a browser that can open a folder (Chrome or Edge on a computer).</span>
 
 export function NeedsSetup({ what, children, tone = 'warn' }: { what: SetupItem; children?: ReactNode; tone?: 'warn' | 'info' }) {
   const ok = useHasSetup(what)

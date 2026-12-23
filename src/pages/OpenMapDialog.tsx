@@ -19,8 +19,10 @@ export default function OpenMapHost() {
 
 function OpenMapDialog({ sources, onClose }: { sources: MapSource[]; onClose: () => void }) {
   const [src, setSrc] = useState<MapSource | null>(sources.length === 1 ? sources[0] : null)
+  // Not closed half way through opening a map or writing one into the game.
+  const [working, setWorking] = useState(false)
   return (
-    <Modal title="Open a Saints Row map" onClose={onClose} wide>
+    <Modal title="Open a Saints Row map" onClose={working ? undefined : onClose} wide>
       {!src ? (
         <div className="col">
           <p className="muted small">{sources.length} maps in what you picked. Which one?</p>
@@ -28,12 +30,12 @@ function OpenMapDialog({ sources, onClose }: { sources: MapSource[]; onClose: ()
             {sources.map((s) => <button key={s.name} className="sm" style={{ justifyContent: 'flex-start' }} onClick={() => setSrc(s)}>{s.name}</button>)}
           </div>
         </div>
-      ) : <MapPanel key={src.name} src={src} onBack={sources.length > 1 ? () => setSrc(null) : undefined} onClose={onClose} />}
+      ) : <MapPanel key={src.name} src={src} onBack={sources.length > 1 ? () => setSrc(null) : undefined} onClose={onClose} onBusy={setWorking} />}
     </Modal>
   )
 }
 
-function MapPanel({ src, onBack, onClose }: { src: MapSource; onBack?: () => void; onClose: () => void }) {
+function MapPanel({ src, onBack, onClose, onBusy }: { src: MapSource; onBack?: () => void; onClose: () => void; onBusy: (on: boolean) => void }) {
   const nav = useNavigate()
   const [info, setInfo] = useState<MapInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -42,6 +44,7 @@ function MapPanel({ src, onBack, onClose }: { src: MapSource; onBack?: () => voi
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [done, setDone] = useState<UpgradeResult | null>(null)
+  useEffect(() => { onBusy(!!busy) }, [busy, onBusy])
 
   useEffect(() => {
     let live = true
@@ -82,15 +85,16 @@ function MapPanel({ src, onBack, onClose }: { src: MapSource; onBack?: () => voi
       // Asked for first, while the click still counts: the maps folder, then (inside) the game folder.
       const maps = how === 'install' ? await mapsFolder() : null
       const r = await runUpgrades(info, picked, true)
-      setDone(r)
-      if (!r.applied.length) { toast('Nothing was changed: ' + Object.values(r.skipped).join(' '), 'bad', 9000); return }
+      if (!r.applied.length) { setDone(r); toast('Nothing was changed: ' + Object.values(r.skipped).join(' '), 'bad', 9000); return }
       if (maps) {
         const exists = await mapFolderExists(maps, r.folder)
         if (exists && !(await confirmDialog('Replace the map in your game?', <p>This writes the upgraded files over <b>SaintsReborn/dist/maps/{r.folder}</b>. Download the zip instead if you want to keep the old files.</p>, { confirm: 'Replace' }))) return
         const n = await writeMap(maps, r.entries)
+        setDone(r)
         toast(`${r.folder} upgraded in your game (${n} files). Start the game to try it.`, 'ok', 8000)
       } else {
         downloadBlob(await lazyZip(r.entries)(), `${r.folder}.zip`)
+        setDone(r)
         toast('Upgraded map downloaded: unzip it into SaintsReborn/dist/maps.', 'ok', 8000)
       }
     } catch (e) { toastError(e) } finally { setBusy(null) }
@@ -105,7 +109,7 @@ function MapPanel({ src, onBack, onClose }: { src: MapSource; onBack?: () => voi
           <span className="small muted">{id.modes.length ? id.modes.join(', ') : 'No game modes listed'}{id.otherModes.length ? ` (+ ${id.otherModes.join(', ')})` : ''} · {id.alwaysClearWeather ? 'always clear weather' : 'changing weather'}</span>
           <span className="small muted">{counts}</span>
         </div>
-        {onBack && <button className="sm quiet" onClick={onBack}>← Other maps</button>}
+        {onBack && <button className="sm quiet" disabled={!!busy} onClick={onBack}>← Other maps</button>}
       </div>
 
       <div className="card col">

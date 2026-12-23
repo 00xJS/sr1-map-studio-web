@@ -17,6 +17,7 @@ import type { RaceGraph } from '../lib/analysis/analysis.worker'
 import { useUser } from '../lib/backend'
 import type { MinimapRect } from '../lib/minimap'
 import { isDataPackPath, type Project } from '../lib/project'
+import { isWalkFirst } from '../lib/walkFirst'
 import { FileButton, toastError } from '../ui'
 import { BOT_NAMES, RaceBots, raceGraph } from './bots'
 import { RUN_LABELS, availableRuns, bestTime, elapsed, formatTime, newRun, progress, raceScores, recordTime, targets, weaponName, type GameEvent, type RunMode } from './game'
@@ -43,7 +44,8 @@ const GHOST_ON_KEY = 'sr1-play-ghost-on'
 const BOTS = 3
 const timed = (m: RunMode): m is 'weapons' | 'dropoffs' => m === 'weapons' || m === 'dropoffs'
 
-interface Source { project: Project; mapKey: string; shared: boolean; back: { to: string; label: string }; token?: string }
+/** `start`: a catalog map being walked before it's chosen; the way to choose it. */
+interface Source { project: Project; mapKey: string; shared: boolean; back: { to: string; label: string }; token?: string; start?: string }
 
 export default function PlayPage() {
   const { id, token } = useParams()
@@ -60,7 +62,7 @@ export default function PlayPage() {
   useEffect(() => {
     setSrc(null); setError('')
     if (id) {
-      openLocal(id).then((p) => p ? setSrc({ project: p, mapKey: 'local:' + id, shared: false, back: { to: `/editor/${id}`, label: 'Back to the editor' } }) : setError('This map isn’t saved in this browser.'), (e) => setError(String(e?.message || e)))
+      openLocal(id).then((p) => p ? setSrc({ project: p, mapKey: 'local:' + id, shared: false, ...(isWalkFirst(id) ? { back: { to: '/maps', label: 'Back to the catalog' }, start: `/editor/${id}` } : { back: { to: `/editor/${id}`, label: 'Back to the editor' } }) }) : setError('This map isn’t saved in this browser.'), (e) => setError(String(e?.message || e)))
     } else if (token) {
       fetchShare(token).then((doc) => fromDoc(doc, 's:' + token, token)).catch((e) => setError(String(e?.message || e)))
     }
@@ -118,7 +120,7 @@ interface Finish {
   rank?: number; postError?: string[]; posting?: boolean
 }
 
-function PlayView({ project, mapKey, shared, back, token }: Source) {
+function PlayView({ project, mapKey, shared, back, token, start: startLink }: Source) {
   const host = useRef<HTMLDivElement>(null)
   const viewer = useRef<Viewer | null>(null)
   const session = useRef<PlaySession | null>(null)
@@ -186,6 +188,16 @@ function PlayView({ project, mapKey, shared, back, token }: Source) {
       if (url) URL.revokeObjectURL(url)
     }
   }, [project])
+
+  // The run waits while a menu or the finish is up, so its time and the bots do too.
+  const held = phase === 'paused' || !!finish
+  useEffect(() => { session.current?.pause(held) }, [held])
+  // Esc only lets go of the mouse (the browser keeps the key): that opens the menu.
+  const wasLocked = useRef(false)
+  useEffect(() => {
+    if (wasLocked.current && !walk.locked && !finish) setPhase((p) => (p === 'playing' ? 'paused' : p))
+    wasLocked.current = walk.locked
+  }, [walk.locked, finish])
 
   // One play counted per opening of a link.
   useEffect(() => { if (token) void recordPlay(token) }, [token])
@@ -403,6 +415,7 @@ function PlayView({ project, mapKey, shared, back, token }: Source) {
               Plays in your browser: no game needed.</p>
             <div className="row between small">
               <Link to={back.to}>{back.label}</Link>
+              {startLink && <Link to={startLink} className="btn sm" title="Keeps it in My maps and opens it in the editor">Start this map</Link>}
               {token && <button className="sm quiet" onClick={() => setReporting(true)}>Report this map</button>}
             </div>
           </div>
@@ -451,7 +464,7 @@ function PlayHud({ session: s, mapKey }: { session: PlaySession; mapKey: string 
     <div className="play-hud">
       <b>{RUN_LABELS[run.mode]}</b>
       {run.mode !== 'roam' && <>
-        <div className="play-time">{formatTime(elapsed(run, performance.now()))}</div>
+        <div className="play-time">{formatTime(elapsed(run, s.now()))}</div>
         <div className="small">{done} / {total} {noun}{best ? ` · best ${formatTime(best)}` : ''}{run.started === null ? ' · the clock starts when you move' : ''}</div>
       </>}
       {scores && <div className="small">You {scores[0]} · bots {scores.slice(1).join(' / ')}</div>}

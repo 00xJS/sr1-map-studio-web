@@ -8,6 +8,7 @@ import Home from './pages/Home'
 import Connect from './pages/Connect'
 import { OpenOrImport } from './pages/OpenOrImport'
 import About from './pages/About'
+import { RouteEffects } from './pages/RouteEffects'
 import { ThemeToggle } from './ThemeToggle'
 import { PORTABLE, SITE_URL } from './lib/portable'
 
@@ -57,7 +58,7 @@ export function Shell({ children }: { children: ReactNode }) {
           : <Link to="/account" className="btn">Sign in</Link>)}
         <ThemeToggle />
       </header>
-      {children}
+      <ErrorBoundary label="This page hit an error">{children}</ErrorBoundary>
       <footer className="site-footer">
         <span>Free and open source. Original SR1 Map Studio by <Kewizzle /> · Rebuilt and expanded for the web by <ZeroXJS /></span>
         {PORTABLE && <span>Portable version · <Link to="/about#portable">How it works</Link> · <a href={SITE_URL} target="_blank" rel="noreferrer">Online version</a></span>}
@@ -70,7 +71,7 @@ export function Shell({ children }: { children: ReactNode }) {
 const HubOff = () => (
   <div className="page page-narrow">
     <h1>Showcase</h1>
-    <p className="muted">The public Showcase is turned off on this site. To share a map, use <b>Backup</b> on <Link to="/">My maps</Link> and send the <code>.sr1map.zip</code>; the other person opens it with <b>Import project…</b>.</p>
+    <p className="muted">The public Showcase is turned off on this site. To share a map, use <b>Backup</b> on <Link to="/">My maps</Link> and send the <code>.sr1map.zip</code>; the other person opens it with <b>Open or import…</b>.</p>
   </div>
 )
 
@@ -109,6 +110,7 @@ export default function App() {
           <Route path="*" element={<Shell><div className="page"><h1>Page not found</h1><Link to="/">Back to my maps</Link></div></Shell>} />
         </Routes>
       </Suspense>
+      <RouteEffects />
       <OpenMap />
       <Dialogs />
       <Toasts />

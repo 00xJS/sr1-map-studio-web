@@ -19,10 +19,13 @@ import { AI_AVAILABLE } from '../lib/portable'
 const EXAMPLES = ['A rainy rooftop map with a central tower for 8 players', 'Tight neon arena for 1v1', 'Paintball field with long lanes, 10 players', 'Docks at night with lots of cover']
 /** Characters: long, imaginative descriptions are welcome; the model reads all of it. */
 const MAX_CHARS = 3000
+/** The description and its plan, kept while the site is open: going back or closing the dialog doesn't lose them. */
+let draft: { text: string; plan: MapPlan | null } | null = null
 
-export function DescribeMap({ busy, onCreate, onTune, game = false, footer = null }: { busy: boolean; onCreate: (s: Sample, edits?: PendingEdits) => void; onTune: (o: WizardOptions) => void; game?: boolean; footer?: HTMLElement | null }) {
-  const [text, setText] = useState('')
-  const [plan, setPlan] = useState<MapPlan | null>(null)
+export function DescribeMap({ busy, onCreate, onTune, game = false, footer = null }: { busy: boolean; onCreate: (s: Sample, edits?: PendingEdits) => void; onTune: (o: WizardOptions, extras?: PendingEdits) => void; game?: boolean; footer?: HTMLElement | null }) {
+  const [text, setText] = useState(() => draft?.text ?? '')
+  const [plan, setPlan] = useState<MapPlan | null>(() => draft?.plan ?? null)
+  useEffect(() => { draft = { text, plan } }, [text, plan])
   const [asking, setAsking] = useState(false)
   const [thought, setThought] = useState('')
   const [error, setError] = useState('')
@@ -60,6 +63,9 @@ export function DescribeMap({ busy, onCreate, onTune, game = false, footer = nul
     } finally { setAsking(false); abort.current = null }
   }
 
+  /** What the plan adds once the map is open. */
+  const extras = plan?.then.length ? { actions: plan.then, label: 'AI: extras for ' + (plan.options.name || sample?.name) } : undefined
+
   if (setup) return <div className="card" style={{ maxWidth: 520 }}><KeySetup onSaved={() => { setHasKey(true); setSetup(false) }} onCancel={() => setSetup(false)} /></div>
 
   return (
@@ -96,7 +102,7 @@ export function DescribeMap({ busy, onCreate, onTune, game = false, footer = nul
                 <ul>{plan.then.map((a, i) => <li key={i}>{describeEdit(a)}</li>)}</ul>
               </div>
             )}
-            {!plan.city && <button className="link small" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => onTune(plan.options)}>Fine-tune in Generate</button>}
+            {!plan.city && <button className="link small" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => onTune(plan.options, extras)}>Fine-tune in Generate</button>}
           </div>
         )}
       </div>
@@ -104,7 +110,7 @@ export function DescribeMap({ busy, onCreate, onTune, game = false, footer = nul
         {sample ? (plan?.city ? <CitySketch s={sample} /> : <Sketch s={sample} />) : <div className="card muted small" style={{ aspectRatio: '1', maxWidth: 420, display: 'grid', placeItems: 'center', textAlign: 'center' }}>Your map's layout shows here, seen from above.</div>}
         {plan && <FooterActions footer={footer}>
           <button disabled={busy} onClick={() => setPlan({ ...plan, options: { ...plan.options, seed: newSeed() } })} title="Same choices, a different map">🎲 Reroll</button>
-          <button className="primary" disabled={busy || !sample} onClick={() => sample && onCreate({ ...sample, name: plan.options.name || sample.name }, plan.then.length ? { actions: plan.then, label: 'AI: extras for ' + (plan.options.name || sample.name) } : undefined)}>Create this map</button>
+          <button className="primary" disabled={busy || !sample} onClick={() => { if (!sample) return; draft = null; onCreate({ ...sample, name: plan.options.name || sample.name }, extras) }}>Create this map</button>
         </FooterActions>}
         {plan && <span className="faint small">{plan.city ? 'Spawns and weapons are spread along the streets.' : 'Fair by design: both halves match, red starts at the top, blue at the bottom.'}{plan.then.length ? ' Extras are added in the editor and undo as one step.' : ''}</span>}
       </div>

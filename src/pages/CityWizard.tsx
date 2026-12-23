@@ -5,6 +5,7 @@ import { CITY_SIZES, DISTRICTS, citySample, type CitySize } from '../lib/cityGen
 import { newSeed } from '../lib/mapWizard'
 import type { Sample } from '../lib/sampleKit'
 import { FooterActions } from './FooterActions'
+import { Choice } from '../ui'
 
 const LOT_COLOURS = Object.fromEntries(Object.values(DISTRICTS).map((d) => [`${d.label} lot`, d.sketch]))
 
@@ -84,7 +85,7 @@ export function CityWizard({ busy, onCreate, footer = null }: { busy: boolean; o
         <div className="col" style={{ gap: 6 }}>
           <span className="section-title">Size</span>
           <div className="row wrap">
-            {(Object.keys(CITY_SIZES) as CitySize[]).map((k) => <button key={k} className={'sm' + (size === k ? ' on' : '')} onClick={() => setSize(k)}>{CITY_SIZES[k].label}</button>)}
+            {(Object.keys(CITY_SIZES) as CitySize[]).map((k) => <Choice key={k} on={size === k} onClick={() => setSize(k)}>{CITY_SIZES[k].label}</Choice>)}
           </div>
           <span className="faint small">{CITY_SIZES[size].hint}</span>
         </div>

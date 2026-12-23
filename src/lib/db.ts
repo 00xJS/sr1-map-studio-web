@@ -35,7 +35,11 @@ export function openDb(name = DB_NAME): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
-  if (name === DB_NAME) dbPromise = p
+  if (name === DB_NAME) {
+    dbPromise = p
+    // A failed opening isn't kept: the next ask tries again.
+    p.catch(() => { if (dbPromise === p) dbPromise = null })
+  }
   return p
 }
 

@@ -1,16 +1,34 @@
 // Small shared UI pieces: inputs, modals, toasts and confirm dialogs.
-import { Component, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Component, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { create } from 'zustand'
 import type { Vec3 } from './lib/project'
 import { feature, statusTag, type FeatureId } from './lib/featureStatus'
 
 // ---------------- error boundary ----------------
 
-export class ErrorBoundary extends Component<{ children: ReactNode; label?: string }, { error: Error | null }> {
-  state = { error: null as Error | null }
-  static getDerivedStateFromError(error: Error) { return { error } }
+/** A part of the site that couldn't be fetched: usually this tab was open while the site was updated, and the old file is gone. */
+const NOT_LOADED = /dynamically imported module|importing a module script|unable to preload/i
+const RELOAD = "Part of Map Studio couldn't be loaded. It was probably updated since you opened this page, or you're offline. Reload the page to carry on."
+const notLoaded = (err: unknown) => err instanceof Error && NOT_LOADED.test(err.message)
+
+/** Shows what went wrong in place of its children, until another page is opened. `quiet`: shows nothing instead (extras the page is fine without). */
+export class ErrorBoundary extends Component<{ children: ReactNode; label?: string; quiet?: boolean }, { error: Error | null; at: string }> {
+  state = { error: null as Error | null, at: '' }
+  static getDerivedStateFromError(error: Error) { return { error, at: location.pathname } }
+  // React keeps one boundary for pages that sit in the same place, so the last page's error is dropped on the way to the next.
+  static getDerivedStateFromProps(_: unknown, s: { error: Error | null; at: string }) { return s.error && s.at !== location.pathname ? { error: null } : null }
   render() {
     if (!this.state.error) return this.props.children
+    if (this.props.quiet) return null
+    if (notLoaded(this.state.error)) return (
+      <div className="page page-narrow">
+        <div className="callout warn"><div className="col">
+          <b>Reload the page</b>
+          <span className="small">{RELOAD}</span>
+          <div className="row"><button className="primary" onClick={() => location.reload()}>Reload</button></div>
+        </div></div>
+      </div>
+    )
     return (
       <div className="page page-narrow">
         <div className="callout bad"><div className="col">
@@ -26,27 +44,39 @@ export class ErrorBoundary extends Component<{ children: ReactNode; label?: stri
 
 // ---------------- toasts ----------------
 
-type Toast = { id: number; text: string; tone: 'info' | 'ok' | 'bad' }
+/** Something to press on a toast. */
+interface ToastAction { label: string; run: () => void }
+type Toast = { id: number; text: string; tone: 'info' | 'ok' | 'bad'; action?: ToastAction }
 const useToasts = create<{ items: Toast[] }>(() => ({ items: [] }))
 let toastId = 1
-export function toast(text: string, tone: Toast['tone'] = 'info', ms = 4500) {
+const dropToast = (id: number) => useToasts.setState((s) => ({ items: s.items.filter((t) => t.id !== id) }))
+export function toast(text: string, tone: Toast['tone'] = 'info', ms = 4500, action?: ToastAction) {
   const id = toastId++
-  useToasts.setState((s) => ({ items: [...s.items, { id, text, tone }] }))
-  setTimeout(() => useToasts.setState((s) => ({ items: s.items.filter((t) => t.id !== id) })), ms)
+  useToasts.setState((s) => ({ items: [...s.items, { id, text, tone, action }] }))
+  setTimeout(() => dropToast(id), ms)
 }
 /** Shows an error, unless it says it is nothing to report (`quiet`: work for a map no longer open). */
 export const toastError = (err: unknown) => {
   if ((err as { quiet?: boolean } | null)?.quiet) return
-  toast(err instanceof Error ? err.message : String(err), 'bad', 8000)
+  toast(notLoaded(err) ? RELOAD : err instanceof Error ? err.message : String(err), 'bad', 8000)
 }
 
 export function Toasts() {
   const items = useToasts((s) => s.items)
   return (
     <div className="toasts" role="status">
-      {items.map((t) => <div key={t.id} className={'toast ' + t.tone}>{t.text}</div>)}
+      {items.map((t) => (
+        <div key={t.id} className={'toast ' + t.tone + (t.action ? ' row' : '')}>
+          {t.action ? <><span className="grow">{t.text}</span><button className="sm" onClick={() => { dropToast(t.id); t.action!.run() }}>{t.action.label}</button></> : t.text}
+        </div>
+      ))}
     </div>
   )
+}
+
+/** In place of a list that couldn't be fetched. */
+export function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return <div className="row wrap" role="alert"><span className="muted">Couldn't load {what}.</span><button className="sm" onClick={onRetry}>Try again</button></div>
 }
 
 // ---------------- feature status ----------------
@@ -67,7 +97,8 @@ export const modalOpen = () => modalStack.length > 0
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-export function Modal(props: { title: ReactNode; onClose?: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+/** `keepOpen`: a click outside doesn't close it (something typed or chosen in it would be lost); Escape and ✕ still do. */
+export function Modal(props: { title: ReactNode; onClose?: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; keepOpen?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const onClose = useRef(props.onClose)
@@ -97,7 +128,7 @@ export function Modal(props: { title: ReactNode; onClose?: () => void; children:
     }
   }, [])
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose?.() }}>
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !props.keepOpen) props.onClose?.() }}>
       <div ref={box} tabIndex={-1} className={'modal' + (props.wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header><h2 className="grow" id={titleId}>{props.title}</h2>{props.onClose && <button className="quiet icon" onClick={props.onClose} aria-label="Close">✕</button>}</header>
         <div className="content">{props.children}</div>
@@ -192,6 +223,11 @@ export function Check(props: { checked: boolean; onChange: (v: boolean) => void;
       <span>{props.children}</span>
     </label>
   )
+}
+
+/** One of a row of choices: says which is chosen to screen readers too, not by its colour alone. */
+export function Choice({ on, className = '', ...rest }: { on: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className={`sm choice ${on ? 'on ' : ''}${className}`.trim()} aria-pressed={on} {...rest} />
 }
 
 /** A button that opens a file picker. */

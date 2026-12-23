@@ -78,6 +78,9 @@ export class PlaySession {
   /** The ghost and the bots. */
   private figures = new THREE.Group()
   private raf = 0
+  /** Time spent paused so far, and when this pause began: the session's clock leaves both out. */
+  private lost = 0
+  private pausedAt: number | null = null
   private t0 = performance.now()
   private last = performance.now()
   private ghost: { samples: GhostSample[]; body: WalkBody; at: Vec3 | null } | null = null
@@ -112,6 +115,16 @@ export class PlaySession {
     }
   }
 
+  /** The session's clock, ms: stands still while paused, so the run's time, its ghost and weapons coming back do too. */
+  now() { return (this.pausedAt ?? performance.now()) - this.lost }
+
+  /** Stops the run (its clock, the player, the bots and the ghost) while a menu is open, or goes on from where it was. */
+  pause(on: boolean) {
+    this.viewer.walk?.hold(on)
+    if (on) this.pausedAt ??= performance.now()
+    else if (this.pausedAt !== null) { this.lost += performance.now() - this.pausedAt; this.pausedAt = null }
+  }
+
   /** A fresh run (same or another mode), back at a spawn. */
   restart(mode: RunMode = this.run.mode, spawnIndex = 0) {
     this.spawn = this.pickSpawn(spawnIndex)
@@ -121,6 +134,7 @@ export class PlaySession {
     this.buildProps()
     if (this.viewer.walk) this.viewer.walkTo(this.spawn.at, this.spawn.yaw)
     else this.viewer.startWalk(this.spawn.at, this.spawn.yaw, this.onExit, this.onWalk)
+    this.pause(false)
   }
 
   /** Where the player stands and faces (for the minimap). */
@@ -162,8 +176,10 @@ export class PlaySession {
     return out
   }
 
-  private tick = (now: number) => {
+  private tick = () => {
     this.raf = requestAnimationFrame(this.tick)
+    if (this.pausedAt !== null) return
+    const now = this.now()
     const dt = Math.min(0.1, (now - this.last) / 1000)
     this.last = now
     const w = this.viewer.walk

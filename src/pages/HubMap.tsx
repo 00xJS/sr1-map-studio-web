@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { accountsEnabled, useBackend, useUser, type HubMapDetail, type ReportReason } from '../lib/backend'
 import { remixHubMap, type Progress } from '../lib/sync'
-import { Avatar, Field, Modal, confirmDialog, timeAgo, toast, toastError, useBusy } from '../ui'
+import { Avatar, Field, LoadFailed, Modal, confirmDialog, timeAgo, toast, useBusy } from '../ui'
 import { AccountsOff, Stars } from './Hub'
+import { useOpenWhenDone } from './useOpenWhenDone'
 
 const REASONS: { id: ReportReason; label: string }[] = [
   { id: 'game-data', label: 'Contains Saints Row game files' },
@@ -60,7 +61,7 @@ export function ReportDialog({ mapId, onClose, send: sendTo }: { mapId: string; 
     onClose()
   })
   return (
-    <Modal title="Report this map" onClose={onClose} footer={<>
+    <Modal title="Report this map" onClose={onClose} keepOpen={!!details.trim()} footer={<>
       <button className="quiet" onClick={onClose}>Cancel</button>
       <button className="primary" disabled={busy || (!b && !sendTo)} onClick={send}>Send report</button>
     </>}>
@@ -81,15 +82,18 @@ export default function HubMap() {
   const b = useBackend()
   const user = useUser()
   const navigate = useNavigate()
+  const openWhenDone = useOpenWhenDone()
   const [map, setMap] = useState<HubMapDetail | null | undefined>(undefined)
   const [reporting, setReporting] = useState(false)
   const [progress, setProgress] = useState<string>('')
   const [run, busy] = useBusy()
 
-  const load = () => b?.getHubMap(id).then(setMap, (e) => { toastError(e); setMap(null) })
+  const [failed, setFailed] = useState(false)
+  const load = () => { setFailed(false); return b?.getHubMap(id).then(setMap, () => setFailed(true)) }
   useEffect(() => { void load() }, [b, id, user?.id])
 
   if (!accountsEnabled) return <AccountsOff />
+  if (failed) return <div className="page"><LoadFailed what="this map" onRetry={() => void load()} /></div>
   if (map === undefined) return <div className="page"><p className="muted">Loading…</p></div>
   if (map === null) return (
     <div className="page page-narrow">
@@ -115,7 +119,7 @@ export default function HubMap() {
     try {
       const newId = await remixHubMap(map.id, onProgress)
       toast('Remix created in My maps.', 'ok')
-      navigate(`/editor/${newId}`)
+      openWhenDone(`/editor/${newId}`, map.title)
     } finally { setProgress('') }
   })
   const unpublish = () => run(async () => {

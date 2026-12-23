@@ -17,6 +17,9 @@ export function noteWalkFirst(w: WalkFirst) { write([...read().filter((x) => x.i
 /** The temporary map the player last walked, if it is still waiting for an answer. */
 export const lastWalkFirst = (): WalkFirst | null => read().at(-1) ?? null
 
+/** Whether a map is a temporary one still being walked. */
+export const isWalkFirst = (id: string) => read().some((x) => x.id === id)
+
 /** The player starts it: it stays as one of their maps. */
 export function keepWalkFirst(id: string) { write(read().filter((x) => x.id !== id)) }
 

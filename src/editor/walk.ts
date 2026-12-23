@@ -122,6 +122,7 @@ export class Walker {
   private off: (() => void)[] = []
   /** Touch controls: stick position (x right, y forward, each -1..1), added to the keys. */
   readonly stick = { x: 0, y: 0 }
+  private held = false
   onState?: (s: WalkState) => void
 
   constructor(private host: WalkHost, at: Vec3, yawDeg: number, private onExit: () => void, body?: WalkBody | null) {
@@ -143,9 +144,11 @@ export class Walker {
       this.pitch = clampPitch(this.pitch - e.movementY * 0.0022)
     })
     on<KeyboardEvent>(window, 'keydown', (e) => {
+      // Held: the menu over the map has the keyboard.
+      if (this.held) return
       const k = e.key.toLowerCase()
       if (e.key === 'Escape' && document.pointerLockElement !== host.canvas) { e.preventDefault(); this.onExit(); return }
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName)) return
       if (['w', 'a', 's', 'd', ' ', 'shift', 'c', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); e.preventDefault(); e.stopPropagation() }
       if (k === 'v') { this.third = !this.third; this.emit() }
       if (k === 'r') this.respawn(this.start.at, this.start.yaw)
@@ -164,6 +167,12 @@ export class Walker {
   press(key: string, down: boolean) {
     if (down) this.keys.add(key); else this.keys.delete(key)
     if (key === 'shift') this.emit()
+  }
+
+  /** Stops the walker where it is, in the air too, and leaves the keyboard to the page (a menu is open); false lets it go on. */
+  hold(on: boolean) {
+    this.held = on
+    if (on) { this.keys.clear(); this.stick.x = this.stick.y = 0 }
   }
 
   /** Facing angle in radians (0 faces −Z, turning left is positive). */
@@ -258,6 +267,7 @@ export class Walker {
   }
 
   step(dt: number) {
+    if (this.held) return
     dt = Math.min(dt, 0.05)
     const was = { x: this.pos.x, z: this.pos.z }
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
