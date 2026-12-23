@@ -99,6 +99,30 @@ export interface CityGroup {
   arrangement?: 'fixed' | 'varies'
 }
 
+export type StructureKind = 'building' | 'track' | 'bridge' | 'stairs' | 'room' | 'walls' | 'rails' | 'frame' | 'other'
+
+/**
+ * Pieces of the world that belong to no building, as the game joined them: a run of el track on its supports, a
+ * flight of stairs with its rails, the walls and floors of a room (links.ts). Found from what touches what, so one
+ * placement is enough. Long runs are cut into lengths a map can hold.
+ */
+export interface CityStructure {
+  id: string
+  /** A plain name ("Stairs: railings, posts"). */
+  name: string
+  kind: StructureKind
+  /** Where its example stands: packfile, chunk and the game position of its own frame's origin (the middle of its footprint, at its lowest feet). */
+  source: { pack: string; chunk: string; at: Vec3 }
+  /** Across (x) and deep (z), and its height, metres. */
+  size: [number, number]
+  height: number
+  /** In its own frame (the game's axes); a fence that touches it comes along as layer 'fence'. */
+  parts: ModulePart[]
+  /** How many times the game builds the same set of pieces. */
+  seen: number
+  tris: number
+}
+
 /** What a single model needs to stand right, and what about it can't change. */
 export interface PlacementRule {
   /** Where it goes: on the ground, mounted on a wall, on a roof, hanging from above, or only on its own building. */
@@ -136,6 +160,12 @@ export function cityModules(entries: GameObjectEntry[]): CityModule[] {
 export function groups(entries: GameObjectEntry[]): CityGroup[] {
   const have = new Set(entries.map((e) => e.id))
   return entries.flatMap((e) => e.groups ?? []).filter((g) => g.parts.every((p) => have.has(p.id))).sort((a, b) => b.seen - a.seen)
+}
+
+/** The structures loose pieces make together (links.ts), biggest first. Only those whose every part is in `entries`. */
+export function structures(entries: GameObjectEntry[]): CityStructure[] {
+  const have = new Set(entries.map((e) => e.id))
+  return entries.flatMap((e) => e.structures ?? []).filter((s) => s.parts.every((p) => have.has(p.id))).sort((a, b) => b.parts.length - a.parts.length || (a.id < b.id ? -1 : 1))
 }
 
 /**

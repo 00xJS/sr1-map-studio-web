@@ -88,6 +88,9 @@ const SEE_THROUGH = /(_gl|_fm|_lv)\.|alpha|glass|fence|chain|grate|grill|leaf|le
 /** Which building a graffiti layer is painted on, from its name ("fnorhpr1a" and "p8rhpr1a_..." are the rhpr1a buildings'). */
 const paintHost = (name: string) => { const m = name.toLowerCase().match(/^(?:fno|p\d+)([a-z]+\d+[a-z])/); return m ? ` (the ${m[1]} buildings)` : '' }
 
+/** How many of a model's placements have it fixed to something (a wall, a roof, a ceiling) rather than standing on the ground. */
+const mounted = (s: NonNullable<GameObjectEntry['sits']>) => (s.wall + s.roof + s.hang) / s.n
+
 /** Catalogue entry for one model; `rule` is its placement rule (placement.ts), `ident` its identity (labels first). */
 export function catalogEntry(e: GameObjectEntry, ident: GameIdentity = identify(e), rule?: PlacementRule): CatalogEntry {
   const [long, short, height] = e.size
@@ -118,6 +121,8 @@ export function catalogEntry(e: GameObjectEntry, ident: GameIdentity = identify(
   else if (e.kitOf) structure = { value: 'kit', sure: 0.85, why: `Only ever used on buildings of kind ${e.kitOf}` }
   else if (CONNECTOR.test(e.name) && dims[2] < 4 && (ident.role === 'fence' || ident.role === 'piece')) structure = { value: 'connector', sure: 0.6, why: 'Named as a corner, end, cap, post or joint of a wall, fence or rail' }
   else if (e.assembly?.length) structure = { value: 'assembly', sure: 0.85, why: `Comes with ${e.assembly.length} part${e.assembly.length === 1 ? '' : 's'} the game always places with it` }
+  else if (ident.role === 'piece' && e.sits && e.sits.n >= 3 && mounted(e.sits) >= 0.8)
+    structure = { value: 'part', sure: 0.7, why: `Fixed to a wall, a roof or a ceiling in ${Math.round(mounted(e.sits) * 100)}% of the ${e.sits.n} placements looked at` }
   else if (ident.role === 'piece') structure = { value: 'part', sure: 0.55, why: 'A piece of something bigger (a wall, window, roof or trim), by its name' }
   else structure = { value: 'standalone', sure: e.seen >= 3 ? 0.8 : 0.6, why: `Placed on its own${e.seen ? `, ${e.seen} time${e.seen === 1 ? '' : 's'}` : ''}` }
 
@@ -125,8 +130,10 @@ export function catalogEntry(e: GameObjectEntry, ident: GameIdentity = identify(
   const solid = e.eye ?? e.sits?.cover
   const standOn = height <= JUMP_ONTO && short >= STAND_ON && form.value === 'model'
   const blocks = solid === undefined ? form.value === 'model' : solid >= 0.5
-  const cover: Judged<CoverGiven> = !blocks || height < CROUCH * 0.8
-    ? { value: 'none', sure: solid === undefined ? 0.5 : 0.8, why: blocks ? `Only ${fmt(height)} m tall` : 'See-through at eye height' }
+  // Too low to hide behind is measured: it holds however solid the thing is. See-through needs its solidity measured.
+  const low = height < CROUCH * 0.8
+  const cover: Judged<CoverGiven> = low || !blocks
+    ? { value: 'none', sure: low || solid !== undefined ? 0.8 : 0.5, why: low ? `Only ${fmt(height)} m tall` : 'See-through at eye height' }
     : height < STAND ? { value: 'crouch', sure: 0.7, why: `${fmt(height)} m tall: hides a crouching player` }
       : { value: 'stand', sure: solid === undefined ? 0.6 : 0.8, why: `${fmt(height)} m tall${solid !== undefined ? `, ${Math.round(solid * 100)}% solid at eye height` : ''}` }
 

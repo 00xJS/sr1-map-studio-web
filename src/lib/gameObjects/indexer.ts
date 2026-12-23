@@ -10,7 +10,8 @@ import { baseName, buildingCode, skipName } from './classify'
 import { BUILDINGS, CATEGORIES, buildingKind, chunkDistricts, identify } from './identity'
 import { SITS_LEN, Solid, probeChunk, probeSinks, sitsFrom, type Sits, type Target } from './sits'
 import { cityData, isStudyChunk, studyChunk, studyCity, type Cover, type Site } from './cityStudy'
-import type { CityGroup, CityModule } from './cityModules'
+import { linkChunk, linkCity } from './links'
+import type { CityGroup, CityModule, CityStructure } from './cityModules'
 
 export type Vec3 = [number, number, number]
 
@@ -101,7 +102,18 @@ export interface GameObjectEntry {
   groups?: CityGroup[]
   /** Buildings: this building cut out of the city with what stands on and around it (cityStudy.ts; cityModules.ts cityModules()). */
   modules?: CityModule[]
+  /**
+   * Pieces and fences that stand on no building: the models whose surfaces touch this one where the game put it, the
+   * most repeated first (links.ts). One placement is enough, so this knows the el track, bridge and room pieces the
+   * game uses once.
+   */
+  joins?: Joint[]
+  /** The structures (an el track run, a bridge, a flight of stairs, a room) this piece is the biggest part of (cityModules.ts structures()). */
+  structures?: CityStructure[]
 }
+
+/** A model that touches another: where its feet stand in the other's cut-out frame (metres), its turn (radians) and how many placements have it there. */
+export interface Joint { id: string; at: Vec3; yaw: number; n: number }
 
 export interface GamePart { id: string; at: Vec3; yaw: number; share: number }
 
@@ -157,6 +169,11 @@ export interface Candidate extends GameObjectEntry {
   sitSums?: number[]; sitCover?: number
   /** Whole buildings: how far below the floor round them their lowest point is, summed, and over how many placements. */
   sinkSum?: number; sinkN?: number
+  /**
+   * Pieces and fences on no building, and what they touch (links.ts): each placement's number in its chunk with where
+   * it stands (number, x, y, z, turn), and pairs of touching placements' numbers.
+   */
+  stands?: number[]; touches?: number[]
 }
 
 /** Smaller than this across is a speck nobody could place. */
@@ -412,6 +429,7 @@ export function indexChunk(ch: Chunk, pack: string, chunk: string, onPlaces?: (p
   // Which building each piece stands on (the smallest whose footprint, a little larger, holds its feet), and
   // where on it, in the building's own frame.
   const hosts = places.filter((p) => buildingKind(out.get(p.key)!) === 'whole')
+  const hosted = new Set<Placement>()
   for (const p of places) {
     const c = out.get(p.key)!
     if (buildingKind(c) || !hosts.length) continue
@@ -426,6 +444,7 @@ export function indexChunk(ch: Chunk, pack: string, chunk: string, onPlaces?: (p
       if (a < area) { area = a; best = h; at = o }
     }
     if (!best) continue
+    hosted.add(p)
     const id = keyId(best.key)
     ;(c.on ??= {})[id] = (c.on[id] ?? 0) + 1
     let t = (p.yaw - best.yaw) % (2 * Math.PI); if (t > Math.PI) t -= 2 * Math.PI; if (t <= -Math.PI) t += 2 * Math.PI
@@ -434,6 +453,11 @@ export function indexChunk(ch: Chunk, pack: string, chunk: string, onPlaces?: (p
   }
   standing(ch, places, out, structure, hosts, boundsOf)
   if (isStudyChunk(pack, chunk)) studyChunk(ch, places, out)
+  // (After the study: both keep a model's size across, and the study's is its first placement's.)
+  linkChunk(ch, places, out, (p) => hosted.has(p), (n) => {
+    const inst = ch.instances[n], b = inst && boundsOf(inst.mesh)
+    return b ? worldBox(b, inst.position, inst.rotation) : null
+  })
   onPlaces?.(places, out)
   // How solid each building is at eye height, as the map wizard will see it (editor units: twice the metres).
   for (const c of out.values()) {
@@ -673,7 +697,7 @@ export function mergeCandidates(all: Iterable<Candidate>): GameObjectEntry[] {
     const upBest = [...g.ups.entries()].sort((a, b) => b[1] - a[1])[0][0]
     const score = (c: Candidate) => (c.up === upBest ? 1e9 : 0) + (perChunk.get(c.pack + '/' + c.chunk) ?? 0)
     const best = g.copies.reduce((a, b) => (score(b) > score(a) ? b : a))
-    const { key: _k, up: _u, names: _n, raw: _r, districts: _d, close: _c, around: _a, on: _o, onAt: _oa, spots: _s, foot: _f, sites: _si, cover: _cv, sitSums: _ss, sitCover: _sc, sinkSum: _sk, sinkN: _sn, ...e } = best
+    const { key: _k, up: _u, names: _n, raw: _r, districts: _d, close: _c, around: _a, on: _o, onAt: _oa, spots: _s, foot: _f, sites: _si, cover: _cv, sitSums: _ss, sitCover: _sc, sinkSum: _sk, sinkN: _sn, stands: _st, touches: _t, ...e } = best
     const names = [...g.names.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n)
     const entry: GameObjectEntry = { ...e, name: names[0] ?? e.name, seen: g.seen }
     if (names.length > 1) entry.names = names.slice(1, 5)
@@ -692,6 +716,7 @@ export function mergeCandidates(all: Iterable<Candidate>): GameObjectEntry[] {
   for (const e of entries) e.cat = identify(e).category
   // How the city is put together: its recurring groups and its buildings cut out as modules.
   studyCity(entries, cityData([...by.values()].flatMap((g) => g.copies)))
+  linkCity(entries, [...by.values()].flatMap((g) => g.copies))
   const rank = (c: string) => { const i = CATEGORIES.indexOf(c); return i < 0 ? CATEGORIES.length : i }
   return entries.sort((a, b) => rank(a.cat) - rank(b.cat) || b.seen - a.seen || a.name.localeCompare(b.name))
 }

@@ -2,8 +2,8 @@
 // model in the game library, fast. One row per model, every judgement editable in place, several at once, from the
 // keyboard, with undo; the least sure first when asked. The other reviews (placeholders, placement rules, groups,
 // modules) are tabs here too. The labels are this browser's own (labels.ts: game data never leaves the device);
-// export and import move them between browsers.
-import { useEffect, useMemo, useRef, useState } from 'react'
+// export and import (LabelBackup) keep a copy and move them between browsers.
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { toast, toastError } from '../ui'
 import { useIsAdmin } from '../lib/admin'
@@ -11,14 +11,15 @@ import { useUser } from '../lib/backend'
 import { SETTINGS, type WizardSetting } from '../lib/mapWizard'
 import { buildIndex, connect, loadIndex, useGameObjects, NeedGameFolder } from '../lib/gameObjects/client'
 import { identify, type GameRole, type PropKind } from '../lib/gameObjects/identity'
-import { loadCityLabels, loadLabels, setLabels, useGameLabels, withLabels, type GameLabel, type GameLabels } from '../lib/gameObjects/labels'
+import { labelSet, loadCityLabels, loadLabels, replaceLabels, setLabels, useGameLabels, withLabels, type GameLabel } from '../lib/gameObjects/labels'
+import { undoImport, type LabelStep } from '../lib/gameObjects/labelBackup'
 import type { CatalogEntry, Form, Structure } from '../lib/gameObjects/catalog'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
 import { gamePiecesSuit } from '../lib/gameObjects/wizardPieces'
 import { PrefabThumb } from '../editor/PrefabThumb'
 import { missingThumbs, resetThumbs } from '../lib/prefabThumbs'
 import { FORMS, PlaceholderView, STRUCTURES, useCatalogue } from './CatalogReview'
-import { CityView, PlacementView } from './CityReview'
+import { CityView, LabelBackup, PlacementView } from './CityReview'
 import '../editor/gameObjectActions'
 
 const ROLES: [GameRole, string][] = [['building', 'Building'], ['prop', 'Prop'], ['fence', 'Fence / wall run'], ['piece', 'Part of something'], ['ground', 'Ground / road'], ['skip', 'Never place']]
@@ -38,6 +39,10 @@ export default function AdminLabels() {
   const user = useUser()
   const { entries, status, progress, connected } = useGameObjects()
   const [tab, setTab] = useState<Tab>('labels')
+  // Undo: the labels before and after each change here (one step per change or import, however many models it touched).
+  // The other tabs' changes aren't steps, so a step only takes back what is still as it left it.
+  const undo = useRef<LabelStep[]>([])
+  const remember = (step: LabelStep) => { undo.current.push(step); if (undo.current.length > 100) undo.current.shift() }
   const reload = async () => {
     if (!connected) {
       try { await connect(true) } catch (e) { toastError(e instanceof NeedGameFolder ? new Error('Choose your Saints Reborn folder to see the models.') : e); return }
@@ -71,6 +76,7 @@ export default function AdminLabels() {
         <div className="card col" style={{ gap: 8 }}>
           <span>{status === 'indexing' ? `Reading your game (${progress ? `${progress.done}/${progress.total || '…'}` : '…'})…` : 'Your game library isn\'t loaded in this browser yet.'}</span>
           {status !== 'indexing' && <button className="primary" style={{ alignSelf: 'flex-start' }} onClick={() => buildIndex(true).catch(toastError)}>Load my game library</button>}
+          <LabelBackup entries={null} onImport={remember} />
         </div>
       ) : (
         <>
@@ -78,9 +84,9 @@ export default function AdminLabels() {
             {TABS.map(([k, name]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{name}</button>)}
             <span className="grow" />
             <button className="sm" onClick={() => void reload()} title="Asks again for every picture that didn't load (and opens your game files if they aren't open)">{connected ? '↻ Reload pictures' : 'Show pictures'}</button>
-            <Backup />
+            <LabelBackup entries={entries} onImport={remember} />
           </div>
-          {tab === 'labels' && <LabelDesk entries={entries} key={(connected ? 'pictures' : 'none')} />}
+          {tab === 'labels' && <LabelDesk entries={entries} undo={undo} remember={remember} key={(connected ? 'pictures' : 'none')} />}
           {tab === 'placeholders' && <div className="col" style={{ gap: 10 }} key={'ph' + connected}><PlaceholderView entries={entries} /></div>}
           {tab === 'placement' && <div className="col" style={{ gap: 10 }} key={'pl' + connected}><PlacementView entries={entries} /></div>}
           {(tab === 'groups' || tab === 'modules') && <div className="col" style={{ gap: 10 }} key={tab + connected}><CityView which={tab} entries={entries} /></div>}
@@ -90,35 +96,7 @@ export default function AdminLabels() {
   )
 }
 
-/** Export and import the labels as a file (to keep a copy, or move them to another browser). */
-function Backup() {
-  const { labels } = useGameLabels()
-  const file = useRef<HTMLInputElement>(null)
-  const exportAll = () => {
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({ kind: 'sr1-game-labels', version: 1, labels }, null, 1)], { type: 'application/json' }))
-    a.download = 'game-labels.json'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  }
-  const importFrom = async (f: File) => {
-    try {
-      const data = JSON.parse(await f.text()) as { kind?: string; labels?: GameLabels }
-      if (data.kind !== 'sr1-game-labels' || !data.labels || typeof data.labels !== 'object') throw new Error('That file isn\'t a labels export.')
-      await setLabels(data.labels)
-      toast(`Imported ${Object.keys(data.labels).length} labels (merged with the ones here).`, 'ok')
-    } catch (e) { toastError(e) }
-  }
-  return (
-    <>
-      <button className="sm quiet" onClick={exportAll} disabled={!Object.keys(labels).length}>Export labels</button>
-      <button className="sm quiet" onClick={() => file.current?.click()}>Import labels</button>
-      <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFrom(f); e.target.value = '' }} />
-    </>
-  )
-}
-
-function LabelDesk({ entries }: { entries: GameObjectEntry[] }) {
+function LabelDesk({ entries, undo, remember }: { entries: GameObjectEntry[]; undo: MutableRefObject<LabelStep[]>; remember: (step: LabelStep) => void }) {
   const { labels } = useGameLabels()
   const cat = useCatalogue(entries)
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries])
@@ -132,8 +110,6 @@ function LabelDesk({ entries }: { entries: GameObjectEntry[] }) {
   const [shown, setShown] = useState(PAGE)
   const [focus, setFocus] = useState(0)
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  // Undo: the labels as they were before each change (one step per change, however many models it touched).
-  const undo = useRef<Record<string, GameLabel | null>[]>([])
 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -161,9 +137,10 @@ function LabelDesk({ entries }: { entries: GameObjectEntry[] }) {
 
   /** Changes some models' labels, as one undo step. */
   const change = (patch: Record<string, GameLabel | null>) => {
-    undo.current.push(Object.fromEntries(Object.keys(patch).map((id) => [id, labels[id] ?? null])))
-    if (undo.current.length > 100) undo.current.shift()
-    void setLabels(patch)
+    const now = () => ({ labels: Object.fromEntries(Object.keys(patch).map((id) => [id, useGameLabels.getState().labels[id] ?? null])) })
+    const before = now()
+    void setLabels(patch) // (Shown at once, stored later.)
+    remember({ before, after: now() })
   }
   const edit = (ids: string[], f: (l: GameLabel) => GameLabel | null) => change(Object.fromEntries(ids.map((id) => [id, f({ ...labels[id] })])))
   const targets = (id: string) => (picked.has(id) && picked.size > 1 ? [...picked] : [id])
@@ -179,7 +156,9 @@ function LabelDesk({ entries }: { entries: GameObjectEntry[] }) {
       else if ((ev.key === 'x' || ev.key === 'X') && row) setPicked((p) => { const n = new Set(p); if (n.has(row.c.id)) n.delete(row.c.id); else n.add(row.c.id); return n })
       else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z') {
         const last = undo.current.pop()
-        if (last) { void setLabels(last); toast('Undone.', 'info', 1500) }
+        const back = last && undoImport(labelSet(), last)
+        if (back && Object.keys(back).length) { void replaceLabels(back); toast('Undone.', 'info', 1500) }
+        else if (last) toast('Changed again since, so it stays as it is.', 'info', 2500)
         ev.preventDefault()
       }
     }

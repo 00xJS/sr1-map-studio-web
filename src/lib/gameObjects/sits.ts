@@ -57,12 +57,12 @@ export interface Target { inst: number; key: string; at: Vec3; yaw: number; ext:
 type Box = { min: Vec3; max: Vec3 }
 
 /** A mesh's triangles (9 floats each, its own frame) with a bounding-volume tree over them. */
-interface Bvh { tri: Float32Array; order: Uint32Array; nodes: Float32Array; kids: Int32Array }
+export interface Bvh { tri: Float32Array; order: Uint32Array; nodes: Float32Array; kids: Int32Array }
 
 const LEAF = 8
 
 /** The positions of a mesh's triangles (strips decoded as chunk.ts meshTriangles decodes them; positions only). */
-function meshTris(ch: Chunk, mi: number): Float32Array {
+export function meshTris(ch: Chunk, mi: number): Float32Array {
   const mesh = ch.meshes[mi]
   const dv = new DataView(ch.bytes.buffer, ch.bytes.byteOffset, ch.bytes.byteLength)
   const out = new Float32Array(Math.max(0, meshIndexCount(mesh) - 2) * 9)
@@ -90,7 +90,7 @@ function meshTris(ch: Chunk, mi: number): Float32Array {
   return out.subarray(0, n)
 }
 
-function buildBvh(tri: Float32Array): Bvh {
+export function buildBvh(tri: Float32Array): Bvh {
   const nt = tri.length / 9
   const order = new Uint32Array(nt)
   const cen = new Float32Array(nt * 3)

@@ -13,6 +13,7 @@ import { chunkPegNames, pegHeadNames, pegHeadSize, shrink, hasAlpha, textureDire
 import { objText, surfaceOf } from '../src/lib/gameObjects/place'
 import { gameObjectPaths } from '../src/lib/gameObjects/policy'
 import { identify, RULE_CATEGORIES } from '../src/lib/gameObjects/identity'
+import { structures } from '../src/lib/gameObjects/cityModules'
 import { displayName } from '../src/lib/gameObjects/tags'
 import { showcasePlan } from '../src/lib/hubRules'
 import { newProject, type SceneItem } from '../src/lib/project'
@@ -393,6 +394,17 @@ describe.skipIf(!GAME_TESTS || !haveGame)('the library from a local game install
       for (const b of e.belongsTo ?? []) expect(byId.get(b)?.cat).toBe(BUILDINGS)
     }
     expect(lib.filter((e) => e.kit).every((b) => b.kit!.every((id) => byId.get(id)?.kitOf))).toBe(true)
+    // What joins what (links.ts): nearly every piece on no building touches something, and the structures are usable.
+    const joined = lib.filter((e) => e.joins?.length), built = structures(lib)
+    const inOne = new Set(built.flatMap((s) => s.parts.map((p) => p.id)))
+    const alone = lib.filter((e) => identify(e).role === 'piece' && !e.kitOf && !e.copyOf)
+    const linked = alone.filter((e) => e.joins?.length || inOne.has(e.id)).length
+    console.log(`links: ${joined.length} joined models, ${linked} of ${alone.length} pieces on no building; ${built.length} structures`)
+    expect(linked / alone.length).toBeGreaterThan(0.85)
+    expect(built.length).toBeGreaterThan(1500)
+    expect(joined.every((e) => e.joins!.every((j) => byId.has(j.id)))).toBe(true)
+    expect(new Set(built.map((s) => s.id)).size).toBe(built.length)
+    for (const kind of ['track', 'bridge', 'stairs', 'room'] as const) expect(built.some((s) => s.kind === kind)).toBe(true)
     // Layouts: most buildings have one, and every piece in it stands on the building.
     const laid = lib.filter((e) => e.layout)
     expect(laid.length).toBeGreaterThan(lib.filter((e) => e.cat === BUILDINGS).length * 0.7)

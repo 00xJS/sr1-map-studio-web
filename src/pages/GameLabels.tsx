@@ -8,7 +8,8 @@ import * as THREE from 'three'
 import { buildIndex, getObject, useGameObjects } from '../lib/gameObjects/client'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
 import { identify, type GameRole } from '../lib/gameObjects/identity'
-import { snapshot } from '../lib/gameObjects/compose'
+import { assemble, snapshot } from '../lib/gameObjects/compose'
+import { structures, type CityStructure } from '../lib/gameObjects/cityModules'
 
 const KEY = 'sr1:gameLabels'
 type Mark = { role: boolean; category: boolean; name: boolean; note?: string; truth?: GameRole }
@@ -70,6 +71,34 @@ function Picture({ e, big }: { e: GameObjectEntry; big?: number }) {
   return url ? <img src={url} width={px} height={px} alt="" style={{ display: 'block' }} /> : <div style={{ width: px, height: px, display: 'grid', placeItems: 'center', opacity: 0.5 }}>{url === '' ? 'no picture' : '…'}</div>
 }
 
+/** `?structures=1` (or a kind: track, stairs, room...): what links.ts joined, drawn together, a seeded sample of them. */
+function Structures({ entries, kind, count, seed, px }: { entries: GameObjectEntry[]; kind: string; count: number; seed: number; px: number }) {
+  const list = useMemo(() => {
+    const all = structures(entries).filter((s) => kind === '1' || s.kind === kind), r = rng(seed)
+    for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [all[i], all[j]] = [all[j], all[i]] }
+    return all.slice(0, count)
+  }, [entries, kind, count, seed])
+  const by = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries])
+  const [urls, setUrls] = useState<Record<string, string>>({})
+  useEffect(() => {
+    let off = false
+    void (async () => {
+      for (const s of list) {
+        if (off) return
+        const url = await assemble(s.parts.map((p) => ({ id: p.id, at: p.at, yaw: (p.yaw * Math.PI) / 180 })), (id) => by.get(id), 64, 400).then((g) => snapshot(g, px)).catch(() => '')
+        if (!off) setUrls((u) => ({ ...u, [s.id]: url }))
+      }
+    })()
+    return () => { off = true }
+  }, [list, by, px])
+  const line = (s: CityStructure) => `${s.parts.length} parts · ${s.size.map((v) => Math.round(v)).join(' × ')} × ${Math.round(s.height)} m · ${s.source.chunk}${s.seen > 1 ? ` · ×${s.seen}` : ''}`
+  return (
+    <div id="structures" data-done={list.every((s) => s.id in urls)} style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, ${px + 4}px)`, gap: 4, padding: 4, fontSize: 11 }}>
+      {list.map((s, i) => <div key={s.id}>{urls[s.id] ? <img src={urls[s.id]} width={px} height={px} alt="" /> : <div style={{ width: px, height: px }}>{s.id in urls ? 'no picture' : '…'}</div>}<b>{i + 1}. {s.name}</b><div>{line(s)}</div></div>)}
+    </div>
+  )
+}
+
 export default function GameLabels() {
   const q = new URLSearchParams(location.search)
   const pool = +(q.get('pool') ?? 3000), count = +(q.get('count') ?? 300), seed = +(q.get('seed') ?? 1)
@@ -117,6 +146,7 @@ export default function GameLabels() {
 
   if (err) return <div className="page"><p>{err}</p></div>
   if (!entries) return <div className="page"><p className="muted">Reading the library…</p></div>
+  if (q.get('structures')) return <Structures entries={entries} kind={q.get('structures')!} count={+(q.get('count') ?? 24)} seed={seed} px={big ?? 220} />
   const shown = sample.slice(page * per, page * per + per)
   return (
     <div style={{ padding: 4, fontSize: 11 }}>

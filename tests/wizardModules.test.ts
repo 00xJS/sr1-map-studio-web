@@ -2,11 +2,12 @@
 // with made-up modules, groups, placement rules and library: no game data. Modules join only where their edges
 // suit each other, their openings reach the streets, fenced-off roofs stay out of reach, single props keep to
 // their rules, the budget holds, and with nothing to build from the wizard falls back to single game models.
+import { markOf } from '../src/lib/gameObjects/labels'
 import { describe, expect, it } from 'vitest'
 import type { GameObjectEntry } from '../src/lib/gameObjects/indexer'
 import type { GameIdentity } from '../src/lib/gameObjects/identity'
 import type { CityGroup, CityModule, ModuleEdge, PlacementRule, Side } from '../src/lib/gameObjects/cityModules'
-import { ALLEY, GameCity, cityFrame, onItsWall, settle, edgeToward, footprintOf, gamePoint, joinOk, reachability, rotFor, sideDir, sideFacing, type Dir, type Placed } from '../src/lib/gameObjects/wizardModules'
+import { ALLEY, GameCity, cityFrame, hollow, onItsWall, settle, edgeToward, footprintOf, gamePoint, joinOk, reachability, rotFor, sideDir, sideFacing, type Dir, type Placed } from '../src/lib/gameObjects/wizardModules'
 import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, facingVec, gameParts } from '../src/lib/gameObjects/wizardPieces'
 import { wizardSample, wizardSize, type WizardOptions } from '../src/lib/mapWizard'
 import { over } from '../src/lib/sampleScale'
@@ -465,5 +466,72 @@ describe('city groups: wall things go on a wall', () => {
     expect(onItsWall(group([['crate', -1, 1], ['poster1', 0, 0]]), onWall)).toBeNull()
     const plain = group([['crate', -1, 1], ['crate', 1, 1]])
     expect(onItsWall(plain, onWall)).toBe(plain)
+  })
+})
+
+describe('city modules: only ones with walls', () => {
+  const shell = (p: Partial<GameObjectEntry>): GameObjectEntry => ({ id: 'shell', name: 'bsad9a', cat: 'Buildings', profile: '', pack: 'p', chunk: 'c', record: 0, parts: [1, 2, 3], size: [20, 15, 12], tris: 900, tex: ['X01_metal_me.tga'], seen: 2, ...p })
+  const hull: GameObjectEntry = { ...shell({}), id: 'hull', name: 'p1bsad9a_hull', parts: undefined, tex: ['X01_brick_co.tga'], eye: 0.95 }
+  const why = (e: GameObjectEntry, o: { hullAt?: number; floors?: number } = {}) => {
+    const m = mod('m', [24, 20], [edge('+z', 'street', [0, 6])], {
+      parts: [{ id: 'shell', at: [0, 0, 0], yaw: 0, layer: 'shell' }, ...(o.hullAt !== undefined ? [{ id: 'hull', at: [0, o.hullAt, 0] as [number, number, number], yaw: 0, layer: 'kit' as const }] : [])],
+      levels: Array.from({ length: o.floors ?? 0 }, (_, i) => ({ height: 4 * (i + 1), reach: 'none' as const })),
+    })
+    return hollow(m, new Map([[e.id, e], [hull.id, hull]]))
+  }
+
+  it('keeps out window frames, awnings and paint hanging where walls should be', () => {
+    expect(why(shell({ eye: 0.1 }))).toMatch(/Open at street level/)
+    expect(why(shell({ eye: 0.6 }))).toMatch(/Pieces of a front/)
+    expect(why(shell({ eye: 0.9, tex: ['X45_Win2Dec_gl.tga', 'X45_LrgWin1a_co.tga'] }))).toMatch(/Only windows/)
+    expect(why(shell({ eye: 0.95, tex: ['A01_graffiti04_d.tga'] }))).toMatch(/Only the paint/)
+  })
+
+  it('keeps the ones whose hull piece, floors or design make them buildings', () => {
+    expect(why(shell({ eye: 0.95 }))).toBeNull()
+    expect(why(shell({}))).toBeNull()
+    // The walls are a kit piece standing on the ground; one up in the air is no help at street level.
+    expect(why(shell({ eye: 0.1 }), { hullAt: 0 })).toBeNull()
+    expect(why(shell({ eye: 0.95, tex: ['A01_graffiti04_d.tga'] }), { hullAt: 0 })).toBeNull()
+    expect(why(shell({ eye: 0.1 }), { hullAt: 5 })).not.toBeNull()
+    // An arcade under real floors, a low hall under a pitched roof, a gas station's canopy.
+    expect(why(shell({ eye: 0.2 }), { floors: 5 })).toBeNull()
+    expect(why(shell({ eye: 0.6, tex: ['X35_plaster_co.tga'] }))).toBeNull()
+    expect(why(shell({ name: 'gaspmp1a', eye: 0.15 }), { floors: 1 })).toBeNull()
+  })
+
+  it('leaves them out of maps, says how many, and takes the player\'s word for one they checked', () => {
+    const bad = shell({ id: 'badshell', eye: 0.05, modules: [mod('bad', [12, 12], [edge('+z', 'street', [0, 6])], { parts: [{ id: 'badshell', at: [0, 0, 0], yaw: 0, layer: 'shell' }] })] })
+    const o = { setting: 'downtown' as const, seed: 1, rule, groups: [] }
+    const without = new GameCity([bad], o)
+    expect([without.stats.hollow, without.ready]).toEqual([1, false])
+    const checked = new GameCity([bad], { ...o, cityLabels: { groups: {}, modules: { bad: { ok: true } } } })
+    expect([checked.stats.hollow, checked.ready]).toEqual([0, true])
+    // The mark follows the module it was made for when a rebuild has given it another id.
+    const moved = new GameCity([bad], { ...o, cityLabels: { groups: {}, modules: { elsewhere: { ok: true, mark: markOf(bad.modules![0]) } } } })
+    expect([moved.stats.hollow, moved.ready]).toEqual([0, true])
+  })
+
+  it('fills a docks map out with industrial buildings, and no other setting with them', () => {
+    expect(city(opts({ setting: 'docks' }), { modules: [M_('shedyard')] }).ready).toBe(true)
+    expect(city(opts({ setting: 'suburbs' }), { modules: [M_('shedyard')] }).ready).toBe(false)
+  })
+
+  it('never stands cover on a spot players start at', () => {
+    let covers = 0
+    const on: string[] = []
+    for (const setting of ['docks', 'downtown'] as const) for (const layout of ['blocks', 'crossroads'] as const) for (const seed of [1, 2, 3, 4]) {
+      const o = opts({ setting, layout, seed, players: 12 })
+      const s = wizardSample(o, city(o, { modules: [M_(setting === 'docks' ? 'shedyard' : 'corner')] }).pieces)
+      const cover = s.parts.filter((p) => p.label === 'Game cover')
+      covers += cover.length
+      for (const [type, [x, , z]] of s.markers) if (/spawn/i.test(type)) for (const c of cover) {
+        const a = ((c.rot ?? 0) * Math.PI) / 180, dx = x - c.at[0], dz = z - c.at[2]
+        const u = Math.abs(dx * Math.cos(a) - dz * Math.sin(a)), v = Math.abs(dx * Math.sin(a) + dz * Math.cos(a))
+        if (u < c.size[0] / 2 + 0.9 && v < c.size[2] / 2 + 0.9) on.push(`${setting} ${layout} ${seed}: ${type} at ${x},${z}`)
+      }
+    }
+    expect(covers).toBeGreaterThan(20)
+    expect(on).toEqual([])
   })
 })
