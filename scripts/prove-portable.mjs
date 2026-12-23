@@ -182,9 +182,7 @@ try {
   // Edge makes connections of its own in any window (to Microsoft's servers, past the proxy given here): reported, not
   // counted against the program.
   ensure(!report.outside.some((o) => !/^(msedge|chrome)\.exe /.test(o)), 'the program itself connected to nothing but this PC')
-  // The logo wall's texture has no small picture (public/textures/thumbs); the site asks for it too.
-  const known = (e) => /textures\/thumbs\/saints_reborn_wall\.jpg/.test(e) || /^Failed to load resource/.test(e)
-  ensure(report.errors.every(known), 'no errors on the page')
+  ensure(!report.errors.length, 'no errors on the page')
   console.log('\nPROVEN')
 } catch (e) {
   console.error('\nFAILED:', e.message)

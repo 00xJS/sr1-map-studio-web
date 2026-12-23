@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { lauxlib, lua, lualib, to_jsstring, to_luastring } from 'fengari'
 import { strFromU8 } from 'fflate'
-import { missionMod, modFolder } from '../src/lib/mission/mod'
+import { MOD_FOLDER, missionMod } from '../src/lib/mission/mod'
 import { newEnemy, newMission, newStep, spot, STEP_KINDS, type GoStep, type Mission } from '../src/lib/mission/model'
 
 /** Bytes as a string of char codes 0-255, the way Lua sees them. */
@@ -46,8 +46,13 @@ export function fakePacks(slot: string, lines = 40): Packs {
   }
 }
 
-/** Runs the mod's patch.lua: the files it writes per packfile, and what it logs. */
-export function applyMod(m: Mission, packs: Packs, from = 0): { packs: Packs; log: string[]; written: string[] } {
+/** Runs the mod's patch.lua with this mission in it (or several, unpacked one over the other): the files it writes per packfile, and what it logs. */
+export function applyMod(m: Mission | Mission[], packs: Packs, from = 0): { packs: Packs; log: string[]; written: string[] } {
+  return applyFiles(Object.assign({}, ...[m].flat().map((x) => missionMod(x, from))), packs)
+}
+
+/** The same for a mod's files as they are. */
+export function applyFiles(mod: Record<string, Uint8Array>, packs: Packs): { packs: Packs; log: string[]; written: string[] } {
   const L = newState()
   const out: Packs = Object.fromEntries(Object.entries(packs).map(([k, v]) => [k, { ...v }]))
   const log: string[] = [], written: string[] = []
@@ -61,7 +66,18 @@ export function applyMod(m: Mission, packs: Packs, from = 0): { packs: Packs; lo
   lua.lua_newtable(L)
   for (const [k, fn] of Object.entries(fns)) { lua.lua_pushcfunction(L, fn); lua.lua_setfield(L, -2, to_luastring(k)) }
   lua.lua_setglobal(L, to_luastring('wml'))
-  run(L, latin(missionMod(m, from)[modFolder(m) + '/patch.lua']), 'patch.lua')
+  // patch.lua reads the missions from its own folder.
+  lua.lua_pushcfunction(L, () => {
+    const path = arg(1), f = mod[path.replace(/^M:\/mods\//, '')], name = to_luastring('@' + path)
+    if (!f) { lua.lua_pushnil(L); lua.lua_pushstring(L, to_luastring(`cannot open ${path}`)); return 2 }
+    if (lauxlib.luaL_loadbuffer(L, f, f.length, name) !== lua.LUA_OK) { lua.lua_pushnil(L); lua.lua_insert(L, -2); return 2 }
+    lua.lua_pushvalue(L, 3)
+    lua.lua_setupvalue(L, -2, 1)
+    return 1
+  })
+  lua.lua_setglobal(L, to_luastring('loadfile'))
+  run(L, `wml.mod_folder = "M:/mods/${MOD_FOLDER}"`)
+  run(L, latin(mod[MOD_FOLDER + '/patch.lua']), 'patch.lua')
   return { packs: out, log, written }
 }
 
@@ -126,4 +142,4 @@ export class Game {
   wait(s: number) { return this.do(`W.run(${s})`) }
 }
 
-export const textOf = (m: Mission, file: string) => strFromU8(missionMod(m)[`${modFolder(m)}/${file}`])
+export const textOf = (m: Mission, file: string) => strFromU8(missionMod(m)[`${MOD_FOLDER}/${file}`])

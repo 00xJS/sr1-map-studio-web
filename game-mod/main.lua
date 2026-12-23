@@ -1,6 +1,8 @@
--- SR1 Map Studio Companion
+-- SR1 Map Studio
 --
--- Two helpers for testing maps made with SR1 Map Studio:
+-- The one mod for everything made with SR1 Map Studio. patch.lua puts the
+-- missions in the missions folder into the game before it starts; this file
+-- is for testing maps:
 --   surfaces.lua  custom textures get the surface their name asks for
 --                 (footsteps and bullet impacts), not concrete;
 --   reload.lua    reloads the multiplayer map you're playing, on a key or
@@ -8,6 +10,27 @@
 --   playtest.lua  records where you went, fell, got stuck or pressed End,
 --                 for SR1 Map Studio to show on the map.
 -- Settings are in mod.ini. Written for Lua 5.4 (Windows) and 5.5 (Mac).
+
+-- The map helpers used to be a mod of their own. With that one still on,
+-- everything here would happen twice, so this leaves the maps to it.
+local function old_mod_on()
+  local mods, mine = (wml.mod_folder or ""):match("^(.*)[/\\]([^/\\]+)[/\\]*$")
+  local f = mods and io.open(mods .. "/modlist.ini", "r")
+  if not f then return nil end
+  local on
+  for line in f:lines() do
+    local id = line:match("^%s*%+%s*(.-)%s*$")
+    local low = id and id:lower()
+    if (low == "companion-mod" or low == "sr1mapstudiocompanion") and low ~= mine:lower() then on = id end
+  end
+  f:close()
+  return on
+end
+local old = old_mod_on()
+if old then
+  wml.log("SR1 Map Studio: turn off or delete the old mod \"" .. old .. "\", which this one replaces. Until then it looks after your maps.")
+  return
+end
 
 local function setting(name, default)
   local v = wml.setting(name, default)
@@ -51,4 +74,4 @@ if setting("playtest_log", true) == true then
   if not ok then wml.log("Playtest log off: " .. tostring(err)) end
 end
 
-wml.log("SR1 Map Studio Companion loaded" .. (debug and " (debug log on)" or ""))
+wml.log("SR1 Map Studio loaded" .. (debug and " (debug log on)" or ""))

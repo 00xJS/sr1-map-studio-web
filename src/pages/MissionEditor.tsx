@@ -11,7 +11,7 @@ import { buildCityMap, connectCity, loadCityMap, NeedGameFolder, workerCityFloor
 import type { CityMap } from '../lib/gameObjects/worker'
 import { canExport, checkMission } from '../lib/mission/check'
 import { pickFloor, type Floor } from '../lib/mission/floors'
-import { missionZip, modFolder } from '../lib/mission/mod'
+import { missionZip, zipName } from '../lib/mission/mod'
 import {
   atOnce, BYSTANDERS, COMES, comesOf, ENEMY_WEAPONS, FRIENDS, GANGS, hasCrew, MAX_CROWD, MAX_EXTRAS, MAX_GROUP, MAX_STEPS, newEnemy, newMission, newStep, OBJECTS, PICKUPS, ROLES, SLOTS, spot, STEP_KINDS, stepCentre, stepLabel, WEAPONS,
   type Comes, type Enemy, type Extra, type Friend, type Mission, type Slot, type Step, type StepKind, type Toughness,
@@ -229,7 +229,7 @@ export default function MissionEditor() {
     setProgress('Opening your game files…')
     try { setMap(await buildCityMap(true, (d, t) => setProgress(`Reading the city: ${d} of ${t} parts`))) } catch (e) { toastError(e instanceof NeedGameFolder ? new Error('Choose your Saints Reborn folder (the one with dist/game/packfiles) to read the city.') : e) } finally { setProgress(null) }
   })()
-  const save = async (from = 0) => { try { downloadBlob(await missionZip(m, from), modFolder(m) + (from ? ` TEST step ${from + 1}` : '') + '.zip') } catch (e) { toastError(e) } }
+  const save = async (from = 0) => { try { downloadBlob(await missionZip(m, from), zipName(m) + (from ? ` TEST step ${from + 1}` : '') + '.zip') } catch (e) { toastError(e) } }
 
   /** Which floor the selected place is on, when there is more than one. */
   const height = at && (
@@ -450,7 +450,7 @@ export default function MissionEditor() {
               <Field label="Text when the vehicle is lost"><input value={m.failVehicle} maxLength={160} onChange={(e) => change((c) => ({ ...c, failVehicle: e.target.value }))} /></Field>
               <Field label="Text when someone who has to live dies"><input value={m.failFriend} maxLength={160} onChange={(e) => change((c) => ({ ...c, failFriend: e.target.value }))} /></Field>
               <Field label="Text when someone is left behind"><input value={m.failBehind} maxLength={160} onChange={(e) => change((c) => ({ ...c, failBehind: e.target.value }))} /></Field>
-              <Field label="Slot" hint={`The game has ${SLOTS.length} leftover places for a new mission. Missions in different slots can be turned on together.`}><Pick label="Slot" value={m.slot} options={SLOTS.map((s, i) => [s, `Slot ${i + 1}`] as [Slot, string])} onChange={(slot) => change((c) => ({ ...c, slot }))} /></Field>
+              <Field label="Slot" hint={`The game has ${SLOTS.length} leftover places for a new mission. Missions in different slots can be in the game together.`}><Pick label="Slot" value={m.slot} options={SLOTS.map((s, i) => [s, `Slot ${i + 1}`] as [Slot, string])} onChange={(slot) => change((c) => ({ ...c, slot }))} /></Field>
             </div>
           </details>
           <div className="card col small" style={{ gap: 6 }}>
@@ -460,7 +460,7 @@ export default function MissionEditor() {
                 <span className={x.level === 'stop' ? 'bad' : 'warn'}>●</span><span>{typeof x.at === 'number' ? `Step ${x.at + 1}: ` : ''}{x.text}</span>
               </button>
             )) : <span className="muted">Nothing wrong found.</span>}
-            <span className="faint">As in the game's own missions, dying or being arrested fails it, and the game offers to try again. To play it: unpack the zip into SaintsReborn/dist/mods and turn it on in the mod loader. The game counts as modded while it's on. Keep a copy of your save first.</span>
+            <span className="faint">As in the game's own missions, dying or being arrested fails it, and the game offers to try again. To play it: unpack the zip into SaintsReborn/dist/mods and turn on SR1 Map Studio in the mod loader. Your other missions stay in the mod. The game counts as modded while it's on. Keep a copy of your save first.</span>
           </div>
         </div>
       </div>

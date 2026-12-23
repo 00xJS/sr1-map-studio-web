@@ -51,7 +51,7 @@ describe('the mission creator', () => {
     await waitFor(() => expect(saved().steps.map((x) => x.kind)).toEqual(['fight', 'go']))
     fireEvent.click(download())
     await waitFor(() => expect(s.zip).toHaveBeenCalled())
-    expect(s.zip.mock.calls[0][1]).toBe('Mission - Mine.zip')
+    expect(s.zip.mock.calls[0][1]).toBe('SR1 Map Studio mod - Mine.zip')
   })
 
   it('undoes one thing at a time, and every place comes back with its height', async () => {
@@ -137,6 +137,6 @@ describe('the mission creator', () => {
     await waitFor(() => expect(download().disabled).toBe(false))
     click('Download a test that starts here')
     await waitFor(() => expect(s.zip).toHaveBeenCalled())
-    expect(s.zip.mock.calls[0][1]).toBe('Mission - First Test TEST step 5.zip')
+    expect(s.zip.mock.calls[0][1]).toBe('SR1 Map Studio mod - First Test TEST step 5.zip')
   })
 })

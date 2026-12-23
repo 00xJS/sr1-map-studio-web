@@ -35,7 +35,7 @@ export function checkMission(m: Mission, others: Pick<Mission, 'id' | 'name' | '
   if (!m.steps.length) stop('mission', 'Add at least one step.')
   if (m.steps.length > MAX_STEPS) stop('mission', `At most ${MAX_STEPS} steps.`)
   const same = others.find((o) => o.id !== m.id && o.slot === m.slot)
-  if (same) look('mission', `"${same.name}" uses the same slot, so the two can't be turned on together. Pick another slot under Mission settings.`)
+  if (same) look('mission', `"${same.name}" uses the same slot, so only one of the two can be in the game. Pick another slot under Mission settings.`)
 
   let last: { x: number; z: number } | null = m.start
   const taken = new Set<string>()

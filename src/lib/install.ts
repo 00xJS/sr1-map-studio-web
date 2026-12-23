@@ -24,15 +24,15 @@ export async function rememberedMapsFolder(): Promise<string | null> {
 
 export async function forgetMapsFolder() { await db.setMeta(KEY, null); changed() }
 
-/** Accepts the maps folder itself, dist, or the SaintsReborn folder. */
+/** Accepts the maps folder itself, dist, the SaintsReborn folder, or any folder with the game and its maps in it (dist-v0.10, the older game an update keeps). */
 async function resolveMaps(picked: DirHandle): Promise<DirHandle> {
   if (picked.name.toLowerCase() === 'maps') return picked
   const tryDir = async (h: DirHandle, name: string) => {
     try { return (await h.getDirectoryHandle(name)) as DirHandle } catch { return null }
   }
   const dist = picked.name.toLowerCase() === 'dist' ? picked : await tryDir(picked, 'dist')
-  const maps = dist && (await tryDir(dist, 'maps'))
-  if (maps) return maps
+  const maps = await tryDir(dist ?? picked, 'maps')
+  if (maps && (dist || (await tryDir(picked, 'game')))) return maps
   throw new Error(`"${picked.name}" isn't the game's maps folder. Choose SaintsReborn/dist/maps (or the SaintsReborn folder).`)
 }
 
@@ -68,7 +68,7 @@ export async function installedProjectId(maps: DirHandle, folder: string): Promi
 
 /**
  * Whether installing over maps/<folder> needs the "Replace installed map?" question: only when the folder is there
- * and isn't this project's own last install (the companion mod then reloads that one in the match by itself).
+ * and isn't this project's own last install (the SR1 Map Studio mod then reloads that one in the match by itself).
  */
 export async function replaceNeedsAsking(maps: DirHandle, folder: string, projectId: string): Promise<boolean> {
   if (!(await mapFolderExists(maps, folder))) return false

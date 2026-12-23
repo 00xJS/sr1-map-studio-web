@@ -1,7 +1,7 @@
--- SR1 Map Studio Companion - playtest recorder.
+-- SR1 Map Studio - playtest recorder.
 --
 -- While you play a multiplayer match, this writes what happened to
--- playtest/<map>-<date>-<time>.jsonl in the mod's folder, one JSON object a
+-- playtest/<map>-<date>-<time>.log in the mod's folder, one JSON object a
 -- line, so SR1 Map Studio can show the spots on the map:
 --   start   the match's map and, from MAP_STUDIO_EXPORT.txt, the project and
 --           how its editor units turn into game metres
@@ -16,7 +16,9 @@
 --   end     the recording stopped (the match ended or the map reloaded)
 -- Every line has t (seconds since the start), map, pos (x, y, z in game
 -- metres) and heading. Each load of the map starts a new file; the newest
--- logs are kept (playtest_keep in mod.ini) and older ones deleted.
+-- logs are kept (playtest_keep in mod.ini) and older ones deleted. They end
+-- in .log because the mod loader runs every patch.lua again when any other
+-- file in a mod's folder is new.
 --
 -- Read only: it reads the game's memory and never changes it. The addresses
 -- and the camera-push test are the Minimap Probe's: the local player's
@@ -161,12 +163,12 @@ local function exists(path)
   return f ~= nil
 end
 
--- A new file in dir: <map>-<date>-<time>.jsonl, with -2, -3 ... when a log
+-- A new file in dir: <map>-<date>-<time>.log, with -2, -3 ... when a log
 -- from the same second is already there (leaving and coming back quickly).
 local function new_log(dir, map)
   local base = map:gsub("[^%w_%-]", "_") .. "-" .. os.date("%Y%m%d-%H%M%S")
   for n = 1, 99 do
-    local name = base .. (n > 1 and "-" .. n or "") .. ".jsonl"
+    local name = base .. (n > 1 and "-" .. n or "") .. ".log"
     if not exists(dir .. SEP .. name) then
       local file = io.open(dir .. SEP .. name, "w")
       return file, name
@@ -174,18 +176,18 @@ local function new_log(dir, map)
   end
 end
 
--- Keeps the newest `keep` logs: index.txt beside them lists the ones this
+-- Keeps the newest `keep` logs: index.log beside them lists the ones this
 -- mod wrote, oldest first (Lua can't list a folder), and the oldest go.
 -- name, the log just opened, is the newest wherever else the index has it,
 -- so it is never the one deleted.
 local function remember(dir, name)
-  local index = dir .. SEP .. (dir == mod_folder and "playtest-index.txt" or "index.txt")
+  local index = dir .. SEP .. (dir == mod_folder and "playtest-index.log" or "index.log")
   local list, seen = {}, { [name] = true }
   local f = io.open(index, "r")
   if f then
     for line in f:lines() do
       -- Only plain log names, each once: the index can't point anywhere else.
-      if line:match("^[%w_%-]+%.jsonl$") and not seen[line] then
+      if line:match("^[%w_%-]+%.log$") and not seen[line] then
         seen[line] = true
         list[#list + 1] = line
       end

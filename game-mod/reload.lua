@@ -1,4 +1,4 @@
--- SR1 Map Studio Companion - reload the multiplayer map you're playing.
+-- SR1 Map Studio - reload the multiplayer map you're playing.
 --
 -- A match reads its map files from dist/maps/<folder>/levels every time the
 -- level loads, so a map that was installed again only needs its level loaded
@@ -239,15 +239,37 @@ end
 local dist_folder = parent(parent(wml.mod_folder or "") or "") or ""
 local maps_folder = join(dist_folder, "maps")
 
--- The map folders the game mounted, from its log (dist/saintsrow_sdk.log):
+-- The running game's log, as the files it can be in. Saints Reborn 1.3 starts
+-- a new one each run, dist/logs/saintsrow_sdk_<run>.log, and deletes the
+-- oldest; before that it was dist/saintsrow_sdk.log. The older parts of a long
+-- log are in .1.log, .2.log and so on. Lua can't list a folder, so the run
+-- numbers are tried in turn (once a session).
+local LAST_RUN, GAP = 2000, 200
+local log_base
+local function game_logs()
+  if not log_base then
+    local newest
+    for n = 1, LAST_RUN do
+      if newest and n > newest + GAP then break end
+      if file_size(join(join(dist_folder, "logs"), string.format("saintsrow_sdk_%03d.log", n))) then newest = n end
+    end
+    log_base = newest and join(join(dist_folder, "logs"), string.format("saintsrow_sdk_%03d", newest))
+      or join(dist_folder, "saintsrow_sdk")
+  end
+  local out = { log_base .. ".log" }
+  for i = 1, 9 do out[#out + 1] = log_base .. "." .. i .. ".log" end
+  return out
+end
+
+-- The map folders the game mounted, from its log:
 -- "Map packs: <folder> mounted as srbundle<N>:".
 local function mounted_folders()
   local found, seen = {}, {}
-  for _, name in ipairs({ "saintsrow_sdk.log", "saintsrow_sdk.1.log" }) do
-    local text = read_file(join(dist_folder, name))
+  for _, path in ipairs(game_logs()) do
+    local text = read_file(path)
     if text then
-      for path in text:gmatch("Map packs: ([^\r\n]-) mounted as srbundle%d+:") do
-        if not seen[path] then seen[path] = true; found[#found + 1] = path end
+      for folder in text:gmatch("Map packs: ([^\r\n]-) mounted as srbundle%d+:") do
+        if not seen[folder] then seen[folder] = true; found[#found + 1] = folder end
       end
     end
     if #found > 0 then break end

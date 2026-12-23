@@ -4,7 +4,7 @@ import { editorToGame, exportFactLines, frameOf, gameToEditor, parsePlaytest, pl
 import type { Vec3 } from '../src/lib/project'
 import { installedProjectId, replaceNeedsAsking } from '../src/lib/install'
 
-// Recorded by companion-mod/playtest.lua against a scripted run (tests/playtestLua.test.ts): run on a roof,
+// Recorded by game-mod/playtest.lua against a scripted run (tests/playtestLua.test.ts): run on a roof,
 // pressed against a wall, End, off the edge to the street, past a pillar, down a ramp, through a gap, respawn,
 // the pause menu, End again, match over.
 const sample = readFileSync('tests/fixtures/playtest-rooftop.jsonl', 'utf8')

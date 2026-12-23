@@ -6,11 +6,11 @@ import { describe, expect, it } from 'vitest'
 import { missionCts } from '../src/lib/mission/cts'
 import { canExport, checkMission } from '../src/lib/mission/check'
 import { canPut, floorsAt, groundOf, pickFloor } from '../src/lib/mission/floors'
-import { missionMod, modFolder } from '../src/lib/mission/mod'
+import { MOD_FOLDER, missionMod, zipName } from '../src/lib/mission/mod'
 import { atOnce, batches, MAX_GROUP, SLOTS, freeSlot, newEnemy, newMission, newStep, readMission, spot, type FightStep, type GoStep, type HoldStep, type MeetStep, type Mission, type ProtectStep, type TakeStep, type WreckStep } from '../src/lib/mission/model'
 import { missionScript } from '../src/lib/mission/script'
 import { cleanText } from '../src/lib/mission/text'
-import { Game, applyMod, everything, fakePacks, fromUtf16, helpText, textOf } from './missionHarness'
+import { Game, applyFiles, applyMod, everything, fakePacks, fromUtf16, helpText, textOf } from './missionHarness'
 
 const at = (x: number, z: number) => spot(x, z, -4)
 
@@ -30,7 +30,7 @@ describe('the mod', () => {
   it('adds the mission to every file it needs and nothing else', () => {
     const m = small(), before = fakePacks(m.slot)
     const { packs, log, written } = applyMod(m, before)
-    expect(log).toEqual([`Mission added as ${slot} (12 files changed)`.replace('12', String(written.length))])
+    expect(log).toEqual([`Mission added as ${slot}: ${m.name} (${written.length} files changed)`])
     expect([...new Set(written)].sort()).toEqual(['misc.vpp_xbox2/DE_Strings.txt', 'misc.vpp_xbox2/US_Strings.txt', `misc.vpp_xbox2/${slot}.cts`, `misc.vpp_xbox2/${slot}.lua`, 'misc.vpp_xbox2/mission_help.xtbl', 'misc.vpp_xbox2/mission_start.cts', 'misc.vpp_xbox2/sr_city.lua', 'misc2.vpp_xbox2/US_Strings.txt', 'misc2.vpp_xbox2/mission_help.xtbl', 'misc2.vpp_xbox2/mission_start.cts', 'misc2.vpp_xbox2/sr_city.lua'])
     const a = before['misc2.vpp_xbox2'], b = packs['misc2.vpp_xbox2']
     // What was there stays, in order.
@@ -61,7 +61,7 @@ describe('the mod', () => {
     odd['misc2.vpp_xbox2']['US_Strings.txt'] = 'no count here'
     const r = applyMod(m, odd)
     expect(r.written).toEqual([])
-    expect(r.log.join()).toMatch(/Mission not added: .*US_Strings/)
+    expect(r.log.join()).toMatch(/Mission not added \(.*\): .*US_Strings/)
     const other = { ...small(), name: 'Another' }
     const twice = applyMod(other, applyMod(m, fakePacks(m.slot)).packs)
     expect(twice.written).toEqual([])
@@ -72,18 +72,35 @@ describe('the mod', () => {
     const a = small(), b = { ...small(), slot: SLOTS[2], name: 'Second' }
     const first = fakePacks(a.slot)
     Object.assign(first['misc.vpp_xbox2'], { [b.slot + '.lua']: '-- x', [b.slot + '.cts']: '// x' })
-    const both = applyMod(b, applyMod(a, first).packs)
-    expect(both.log.join()).toMatch(/Mission added/)
+    const both = applyMod([a, b], first)
+    expect(both.log.filter((l) => l.startsWith('Mission added'))).toHaveLength(2)
     const city = both.packs['misc2.vpp_xbox2']['sr_city.lua']
     expect(city.match(/mission_add\(/g)).toHaveLength(2)
   })
 
-  it('is only our own work: no file but the four, and plain names', () => {
+  it('changes nothing without a mission, and one bad mission leaves the others in', () => {
+    const a = small(), b = { ...small(), slot: SLOTS[2], name: 'Second' }, packs = fakePacks(a.slot)
+    Object.assign(packs['misc.vpp_xbox2'], { [b.slot + '.lua']: '-- x', [b.slot + '.cts']: '// x' })
+    const mod = missionMod(b), bad = (text: string) => ({ ...mod, [`${MOD_FOLDER}/missions/${a.slot}.lua`]: new TextEncoder().encode(text) })
+    const none = Object.fromEntries(Object.entries(mod).filter(([p]) => !p.includes('/missions/')))
+    expect(applyFiles(none, packs)).toMatchObject({ written: [], log: [] })
+    for (const text of ['return {', 'return { name = "x" }', 'wml.packfile_write("misc.vpp_xbox2", "sr_city.lua", "gone")', 'return os.exit()']) {
+      const { log, packs: after } = applyFiles(bad(text), packs)
+      expect(log).toEqual([expect.stringMatching(new RegExp(`^Mission not added \\(${a.slot}\\)`)), expect.stringMatching(/^Mission added as .*Second/)])
+      expect(after['misc.vpp_xbox2'][a.slot + '.lua']).toBe('-- leftover')
+    }
+  })
+
+  it('has the same slots as the mission creator', () => {
+    expect([...textOf(small(), 'patch.lua').match(/local SLOTS = \{([^}]*)\}/)![1].matchAll(/"(\w+)"/g)].map((x) => x[1])).toEqual([...SLOTS])
+  })
+
+  it('is only our own work: the mod and three files for the mission, and plain names', () => {
     const m = { ...small(), name: '../..\\Evil: "party"\n' }
-    expect(Object.keys(missionMod(m)).map((k) => k.split('/').pop()).sort()).toEqual(['README.txt', 'mission.sr1mission.json', 'mod.ini', 'patch.lua'])
-    expect(modFolder(m)).toBe('Mission - Evil party')
-    expect(readMission(JSON.parse(textOf(m, 'mission.sr1mission.json'))).steps).toHaveLength(3)
-    expect(textOf(m, 'mod.ini').split('\r\n').filter((l) => l.startsWith('name'))).toEqual(['name = Mission: ../..Evil: "party"'])
+    expect(Object.keys(missionMod(m)).sort()).toEqual(['README.md', 'main.lua', `missions/${m.slot}.lua`, `missions/${m.slot}.sr1mission.json`, `missions/${m.slot}.txt`, 'mod.ini', 'patch.lua', 'playtest.lua', 'playtest/README.md', 'reload.lua', 'surfaces.lua'].map((f) => `${MOD_FOLDER}/${f}`).sort())
+    expect(zipName(m)).toBe('SR1 Map Studio mod - Evil party')
+    expect(readMission(JSON.parse(textOf(m, `missions/${m.slot}.sr1mission.json`))).steps).toHaveLength(3)
+    expect(textOf(m, 'mod.ini').split('\r\n').filter((l) => l.startsWith('name'))).toEqual(['name = SR1 Map Studio'])
   })
 })
 
@@ -333,11 +350,11 @@ describe('the script', () => {
     g.do(`W.driving = "${car}"`).goTo(200, 0).wait(2).goTo(300, 0).wait(2)
     expect(g.get('W.result')).toBe('won')
     // It says what it is, pays nothing, and carries the whole mission.
-    expect(textOf(m, 'patch.lua')).not.toMatch(/\$from/)
-    const mod = missionMod(m, 3), text = (f: string) => new TextDecoder().decode(mod[`${modFolder(m)}/${f}`])
-    expect(text('mod.ini')).toMatch(/TEST from step 4: Long/)
-    expect(text('patch.lua')).toMatch(/"radar_genstarta", 0, 0, 0/)
-    expect(readMission(JSON.parse(text('mission.sr1mission.json')))).toEqual(m)
+    expect(textOf(m, `missions/${m.slot}.lua`)).not.toMatch(/\$from/)
+    const mod = missionMod(m, 3), text = (f: string) => new TextDecoder().decode(mod[`${MOD_FOLDER}/missions/${m.slot}${f}`])
+    expect(text('.lua')).toMatch(/TEST from step 4: Long/)
+    expect(text('.lua')).toMatch(/"radar_genstarta", 0, 0, 0/)
+    expect(readMission(JSON.parse(text('.sr1mission.json')))).toEqual(m)
     // Every step of a mission with everything in it can be the first.
     const all = everything()
     for (let i = 0; i < all.steps.length; i++) expect(() => begin(new Game(all, undefined, i)).wait(3)).not.toThrow()
