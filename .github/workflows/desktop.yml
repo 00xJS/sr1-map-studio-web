@@ -1,5 +1,5 @@
 # Publishes the desktop version (docs/DESKTOP.md) when someone presses "Run workflow" on GitHub: main as it is then
-# becomes a release, if it passes the checks, which is what the program's "Check for updates" button finds.
+# becomes a release, if it passes the checks and a person approves it, which is what the program's "Check for updates" button finds.
 name: Desktop version
 
 on:
@@ -13,8 +13,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GitHub makes a missing environment by itself, with nobody to ask. So this stops the run unless "desktop-release"
+  # (Settings > Environments) has a required reviewer, which is what makes the release job wait for a click.
+  guard:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          reviewers=$(gh api "repos/$GH_REPO/environments/desktop-release" --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length') || reviewers=0
+          if ! [[ "$reviewers" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Nobody would be asked before publishing. See Updates in docs/DESKTOP.md: the environment desktop-release needs a required reviewer."
+            exit 1
+          fi
+
   # Runs the npm packages' code, so it can't publish anything.
   build:
+    needs: guard
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 60
@@ -26,12 +46,12 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The version counts every commit.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -47,15 +67,17 @@ jobs:
       - run: npm run desktop
         env:
           PORTABLE_VERSION: ${{ steps.version.outputs.version }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop
           path: release/SR1-Map-Studio-desktop-${{ steps.version.outputs.version }}.zip
           if-no-files-found: error
           retention-days: 7
 
+  # Waits for a person to approve it (the environment's required reviewer).
   release:
     needs: build
+    environment: desktop-release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -64,7 +86,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: desktop
       - run: |

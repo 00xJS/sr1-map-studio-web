@@ -58,8 +58,9 @@ notes its mistakes, a picture and each map's score in `release/ai-app-tests/`. P
 
 ## Updates
 
-`portable/Updater.cs` asks GitHub for the newest release when the player presses **Check for updates** in Settings,
-or at start if they turned that on. That is the only time the program goes online. It downloads the zip, checks it
+`portable/Updater.cs` asks GitHub for the newest desktop release when the player presses **Check for updates** in Settings,
+or at start if they turned that on. That is the only time the program goes online. Drafts, test releases and releases of
+anything else don't count: the tag has to be `v` and a version, with a desktop zip of that same version. It downloads the zip, checks it
 against the SHA-256 GitHub gives, and swaps the program's files when Map Studio restarts or closes. If one can't be
 swapped, the ones before it go back, and an update cut off halfway is put right at the next start. `data/` is never
 touched.
@@ -68,6 +69,12 @@ touched.
 repository's Actions page (branch `main`). What is on `main` then becomes a public release, if it passes the type check
 and the tests. Its version is `package.json`'s first two numbers and the number of commits, so each is newer than the
 last.
+
+Publishing waits for a person's OK. That takes one setting on GitHub, which the workflow can't make itself: under
+**Settings > Environments**, make an environment named `desktop-release`, turn on **Required reviewers** and add
+yourself. Leave **Prevent self-review** off if you are the only one, or you can't approve your own run. Without that
+setting the workflow stops before it builds. The GitHub helpers it uses are pinned to exact commits, with the version
+in a comment; change both together.
 
 ## What goes in the zip
 

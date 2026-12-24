@@ -189,6 +189,8 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(CSC))('an update', (
   const PORT = 41800 + Math.floor(Math.random() * 40), TOP = 'SR1 Map Studio/'
   let dir: string, exe: string, next: Uint8Array, feed: ReturnType<typeof createServer>, at: string
   let release: { tag: string; zip: Uint8Array; digest?: string } | null = null
+  /** Other releases on the same page, before and after the desktop one. */
+  let others: object[] = []
   const running = () => fetch(`http://127.0.0.1:${PORT}/`).then((r) => r.text(), () => '')
   const ask = async (what: string) => (await fetch(`http://127.0.0.1:${PORT}/__portable/update/${what}`, { method: 'POST', headers: { 'X-Map-Studio': '1' } }))
   /** Asks, then waits until it is no longer busy. */
@@ -198,7 +200,7 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(CSC))('an update', (
     throw new Error('still busy')
   }
   const start = async () => {
-    spawn(exe, ['--no-window', '--no-game', '--port', String(PORT), '--update-feed', at + '/latest'], { stdio: 'ignore' })
+    spawn(exe, ['--no-window', '--no-game', '--port', String(PORT), '--update-feed', at + '/releases'], { stdio: 'ignore' })
     for (let i = 0; i < 100 && !(await running()); i++) await new Promise((r) => setTimeout(r, 50))
   }
   /** Stops whichever program answers on this test's own port (after an update it isn't the one started here). */
@@ -219,10 +221,11 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(CSC))('an update', (
     writeFileSync(join(dir, 'app', 'mcp.json'), '{}')
     writeFileSync(join(dir, 'data', 'map.txt'), 'my map')
     feed = createServer((q, a) => {
-      if (!release) { a.statusCode = 404; a.end(); return }
+      if (!release) { a.end(JSON.stringify(others)); return }
       if (q.url === '/zip') { a.end(release.zip); return }
       const digest = 'digest' in release ? release.digest : 'sha256:' + createHash('sha256').update(release.zip).digest('hex')
-      a.end(JSON.stringify({ tag_name: release.tag, body: 'Better maps', html_url: at, assets: [{ name: 'notes.txt' }, { name: 'SR1-Map-Studio-desktop-2.0.10.zip', size: release.zip.length, digest, browser_download_url: at + '/zip' }] }))
+      const mine = { tag_name: release.tag, body: 'Better maps', html_url: at, assets: [{ name: 'notes.txt' }, { name: `SR1-Map-Studio-desktop-${release.tag.slice(1)}.zip`, size: release.zip.length, digest, browser_download_url: at + '/zip' }] }
+      a.end(JSON.stringify([...others, mine, ...others]))
     })
     await new Promise<void>((r) => feed.listen(0, '127.0.0.1', r))
     at = `http://127.0.0.1:${(feed.address() as { port: number }).port}`
@@ -234,6 +237,22 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(CSC))('an update', (
     expect((await settle('check')).state).toBe('none')
     release = { tag: 'v2.0.9', zip: pack(whole()) }
     expect(await settle('check')).toMatchObject({ state: 'current', latest: '2.0.9' })
+  })
+  it('only counts finished desktop releases', async () => {
+    const zip = (v: string) => [{ name: `SR1-Map-Studio-desktop-${v}.zip`, size: 1, browser_download_url: at + '/zip' }]
+    others = [
+      { tag_name: 'v9.0.0', assets: [{ name: 'game-mod.zip' }] },
+      { tag_name: 'mod-v9.0.1', assets: zip('9.0.1') },
+      { tag_name: 'v9.0.2', assets: zip('2.0.1') },
+      { tag_name: 'v9.0.3', draft: true, assets: zip('9.0.3') },
+      { tag_name: 'v9.0.4', prerelease: true, assets: zip('9.0.4') },
+      { tag_name: 'v2.0.3', assets: zip('2.0.3') },
+    ]
+    expect(await settle('check')).toMatchObject({ state: 'current', latest: '2.0.9' })
+    release = null
+    others = others.slice(0, 5)
+    expect((await settle('check')).state).toBe('none')
+    others = []
   })
   it('refuses a damaged one, one with no checksum, and one that writes where it shouldn\'t', async () => {
     const bad: [string, NonNullable<typeof release>, RegExp][] = [

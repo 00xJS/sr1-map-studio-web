@@ -1,4 +1,4 @@
-// The desktop version's update (docs/DESKTOP.md): asks GitHub for the newest release when the player presses the
+// The desktop version's update (docs/DESKTOP.md): asks GitHub for the newest desktop release when the player presses the
 // button (or has turned on asking at start), downloads its zip, checks it against the checksum GitHub gives, and swaps
 // the program's files once the window has closed. data\ (the player's maps) is never touched. This is the only thing in the
 // program that connects to the internet.
@@ -17,7 +17,7 @@ using System.Threading;
 class Updater
 {
     public const string Repo = "00xJS/sr1-map-studio-web";
-    public const string DefaultFeed = "https://api.github.com/repos/" + Repo + "/releases/latest";
+    public const string DefaultFeed = "https://api.github.com/repos/" + Repo + "/releases?per_page=100";
     const string Top = "SR1 Map Studio/", Exe = "SR1 Map Studio.exe";
     const long Biggest = 400L * 1024 * 1024, BiggestUnzipped = 1200L * 1024 * 1024;
 
@@ -112,30 +112,55 @@ class Updater
                 if (r != null && r.StatusCode == HttpStatusCode.NotFound) { lock (gate) state = "none"; return; }
                 throw;
             }
-            Dictionary<string, object> d = (Dictionary<string, object>)Mcp.Json().DeserializeObject(text);
-            Match v = Regex.Match((string)d["tag_name"], @"(\d+)\.(\d+)\.(\d+)$");
-            if (!v.Success) throw new IOException("The newest release has no version number.");
-            foreach (object o in (object[])d["assets"])
+            object[] all = Mcp.Json().DeserializeObject(text) as object[];
+            if (all == null) throw new IOException("GitHub's answer wasn't a list of releases.");
+            Dictionary<string, object> d = null, a = null;
+            Version best = null;
+            foreach (object o in all)
             {
-                Dictionary<string, object> a = (Dictionary<string, object>)o;
-                if (!Regex.IsMatch((string)a["name"], @"^SR1-Map-Studio-desktop-[\d.]+\.zip$")) continue;
-                object digest;
-                string hash = a.TryGetValue("digest", out digest) && digest is string ? (string)digest : "";
-                lock (gate)
-                {
-                    latest = v.Groups[1].Value + "." + v.Groups[2].Value + "." + v.Groups[3].Value;
-                    notes = d["body"] as string ?? "";
-                    page = d["html_url"] as string ?? "";
-                    size = Convert.ToInt64(a["size"]);
-                    sum = hash;
-                    zipUrl = (string)a["browser_download_url"];
-                    got = 0;
-                    state = new Version(latest) > Mine ? "available" : "current";
-                }
-                return;
+                Dictionary<string, object> r = o as Dictionary<string, object>, z = null;
+                Version v = r == null ? null : Desktop(r, out z);
+                if (v == null || (best != null && v <= best)) continue;
+                best = v;
+                d = r;
+                a = z;
             }
-            throw new IOException("The newest release has no desktop download.");
+            // Releases of other things only, or none at all.
+            if (best == null) { lock (gate) state = "none"; return; }
+            object digest;
+            string hash = a.TryGetValue("digest", out digest) && digest is string ? (string)digest : "";
+            lock (gate)
+            {
+                latest = best.ToString();
+                notes = d["body"] as string ?? "";
+                page = d["html_url"] as string ?? "";
+                size = Convert.ToInt64(a["size"]);
+                sum = hash;
+                zipUrl = (string)a["browser_download_url"];
+                got = 0;
+                state = best > Mine ? "available" : "current";
+            }
         });
+    }
+
+    /// The version of a finished desktop release and its zip, or null for any other release: a draft, a test release, or
+    /// one of something else. The zip has to carry the same version as the release (desktop.yml names both).
+    static Version Desktop(Dictionary<string, object> r, out Dictionary<string, object> zip)
+    {
+        zip = null;
+        object x;
+        foreach (string not in new string[] { "draft", "prerelease" }) if (r.TryGetValue(not, out x) && x is bool && (bool)x) return null;
+        Match v = Regex.Match(r.TryGetValue("tag_name", out x) ? x as string ?? "" : "", @"^v(\d{1,6}\.\d{1,6}\.\d{1,6})\z");
+        object[] files = r.TryGetValue("assets", out x) ? x as object[] : null;
+        if (!v.Success || files == null) return null;
+        foreach (object o in files)
+        {
+            Dictionary<string, object> a = o as Dictionary<string, object>;
+            if (a == null || !a.TryGetValue("name", out x) || x as string != "SR1-Map-Studio-desktop-" + v.Groups[1].Value + ".zip") continue;
+            zip = a;
+            return new Version(v.Groups[1].Value);
+        }
+        return null;
     }
 
     public void Download()
