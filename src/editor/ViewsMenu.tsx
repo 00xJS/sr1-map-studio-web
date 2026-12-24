@@ -1,11 +1,11 @@
-// The camera pad's saved views: the list (Alt+1 … 9 or Shift+1 … 9 go to them), saving where the camera is, deleting one.
+// The camera buttons' saved views: the list (Alt+1 … 9 or Shift+1 … 9 go to them), saving where the camera is, deleting one.
 import { useEffect } from 'react'
 import { useMenuKeys } from './menuKeys'
 import { goToView, removeView, saveCurrentView, useSavedViews } from './savedViews'
 import { toast } from '../ui'
 import { digitKey, keyLabel } from '../lib/keys'
 
-export function ViewsMenu() {
+export function ViewsMenu({ label }: { label?: string }) {
   const { views, open } = useSavedViews()
   const close = () => useSavedViews.setState({ open: false })
   const save = () => { const name = saveCurrentView(); if (name) toast(`Saved as ${name}: ${digitKey('view', useSavedViews.getState().views.length)} comes back to it.`, 'ok', 2400) }
@@ -19,7 +19,7 @@ export function ViewsMenu() {
   return (
     <div className="menu-wrap" onPointerDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
       <button className={'sm' + (open ? ' on' : '')} title={`Saved views (${keyLabel('view').replace(' / ', ' or ')})`} aria-label="Saved views" aria-expanded={open}
-        onClick={() => useSavedViews.setState({ open: !open })}>📍</button>
+        onClick={() => useSavedViews.setState({ open: !open })}><span aria-hidden>📍</span>{label && <span className="strip-label">{label}</span>}</button>
       {open && (
         <div ref={list} className="menu views-menu" role="menu" aria-label="Saved views">
           {views.map((v, i) => (

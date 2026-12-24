@@ -11,6 +11,8 @@ import * as act from './actions'
 import { goToView, useSavedViews } from './savedViews'
 import { getViewer } from './Viewport'
 import { hiddenSet, layerHidden } from '../lib/layers'
+import { runQuick } from './quick'
+import { showPicked } from './layout'
 import { NUDGE_KEYS, nudge, nudgeDirection } from './act/nudge'
 import { toast, toastError } from '../ui'
 import { FLY, NUDGE, RUN, comboOf, keyDef, keyLabel, keyRow, mainKey, pressedAction, type KeyGroup } from '../lib/keys'
@@ -49,6 +51,9 @@ function duplicate(st: St) {
 
 const tryIt = (fn: () => void) => { try { fn() } catch (err) { toastError(err) } }
 
+/** The number pressed, by its place on the row (Shift and Alt change what it types) or on the number pad. */
+const digitOf = (e: KeyboardEvent) => Number(e.code.slice(5)) || Number(e.key)
+
 /** A row for one action or several, named and grouped as in keys.ts unless told otherwise. */
 const row = (ids: string | string[], o: Partial<Omit<Shortcut, 'ids' | 'keys'>> & { gap?: string } = {}): Shortcut => {
   const all = [ids].flat(), { gap = ' / ', ...rest } = o, d = keyDef(all[0])
@@ -75,7 +80,7 @@ export const SHORTCUTS: Shortcut[] = [
     // Shift+number too, for browsers that keep Alt+number for their tabs (Linux). While flying, Shift means faster.
     when: ({ e }) => !e.shiftKey || e.altKey || !getViewer()?.view.flying,
     run: ({ e }) => {
-      const n = Number(e.code.slice(5)) || Number(e.key)
+      const n = digitOf(e)
       if (!goToView(n - 1)) toast(useSavedViews.getState().views.length ? `No saved view ${n}.` : 'No saved views yet: 📍 on the camera buttons saves one.', 'info', 2000)
     },
   }),
@@ -98,7 +103,7 @@ export const SHORTCUTS: Shortcut[] = [
         tryIt(() => { const n = act.copyItems(selectedItems()); toast(`Copied ${n} object${n === 1 ? '' : 's'}. ${mainKey('paste')} pastes, in this map or another.`, 'ok', 2200) })
       } else {
         e.preventDefault()
-        tryIt(() => { if (!act.pasteItems()) toast(`Nothing copied yet: pick objects and press ${mainKey('copy')}.`, 'info', 2200) })
+        tryIt(() => { if (act.pasteItems()) showPicked(); else toast(`Nothing copied yet: pick objects and press ${mainKey('copy')}.`, 'info', 2200) })
       }
     },
   }),
@@ -107,6 +112,7 @@ export const SHORTCUTS: Shortcut[] = [
     // Not what a hidden layer holds: Delete would then take things nobody can see.
     const hidden = st.project ? hiddenSet(st.project) : new Set<string>()
     st.selectItems(st.project?.scene_items.flatMap((it, i) => (layerHidden(hidden, it) ? [] : [i])) ?? [])
+    showPicked()
   } }),
   row('delete', {
     when: ({ st }) => st.multi.length > 1 || !!st.selection,
@@ -136,6 +142,7 @@ export const SHORTCUTS: Shortcut[] = [
   }),
   row('mirror', { run: ({ st }) => { st.set({ mirror: !st.mirror }); toast(st.mirror ? 'Mirror mode off' : 'Mirror mode on: edits are copied across the middle', 'info', 1800) } }),
   ...TOOL_ENTRIES.map((t) => row('tool-' + t.id, { run: () => chooseTool(t.id) })),
+  row('quick', { run: ({ e }) => { if (!e.repeat) runQuick(digitOf(e) - 1) } }),
   row('snap', { run: ({ st }) => st.set({ snap: !st.snap }) }),
 
   // The road tool (groundTools.ts)

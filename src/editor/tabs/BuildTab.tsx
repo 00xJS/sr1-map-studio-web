@@ -5,13 +5,14 @@ import { mirrorCentreNow, useEditor } from '../store'
 import * as act from '../actions'
 import { getViewer } from '../Viewport'
 import { chooseTool } from '../Tools'
+import { anyPicked, showPicked } from '../layout'
 import { openPrefabBrowser } from '../PrefabBrowser'
 import { LayersPanel } from '../panels/LayersPanel'
 import { AssetsPanel } from '../panels/AssetsPanel'
 import { MaterialsPanel } from '../panels/MaterialsPanel'
 import { More } from '../More'
 import { DummyPicker } from '../DummyPanel'
-import { weaponName } from '../Inspector'
+import { pickedName, weaponName } from '../Inspector'
 import { FileButton, confirmDialog, toastError, useBusy } from '../../ui'
 import { catalogs } from '../../lib/catalogs'
 import { dataPackStatus, hasGroup, type DataPackStatus } from '../../lib/datapack'
@@ -154,6 +155,8 @@ function ObjectList() {
   const multi = useEditor((s) => s.multi)
   const select = useEditor((s) => s.select)
   const list = useRef<HTMLDivElement>(null)
+  // Behind the Selected tab the list keeps its place, and shows what was picked meanwhile when it's back.
+  const front = useEditor((s) => s.tab === 'build')
   const [query, setQuery] = useState('')
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const shown = (text: string) => words.every((w) => text.toLowerCase().includes(w))
@@ -172,7 +175,7 @@ function ObjectList() {
     const top = row.offsetTop - box.offsetTop, bottom = top + row.offsetHeight
     if (top < box.scrollTop) box.scrollTop = top - 24
     else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight + 4
-  }, [sel?.kind, sel?.index, multi.length])
+  }, [sel?.kind, sel?.index, multi.length, front])
   const row = (key: string, kind: 'item' | 'marker' | 'light', i: number, label: ReactNode, extra?: ReactNode) => (
     <button type="button" key={key} className={'list-item' + (on(kind, i) ? ' selected' : '')} aria-pressed={on(kind, i)}
       onClick={(e) => {
@@ -211,6 +214,10 @@ function ObjectList() {
         {lights.map((i) => { const l = project.lights[i]; return row(l.uid, 'light', i, l.name, !l.enabled ? <span className="meta">off</span> : undefined) })}
         {!lights.length && none}
       </div>
+      {anyPicked({ selection: sel, multi }) && <div className="row picked-line">
+        <span className="grow ellipsis small">{pickedName(project, sel, multi)}</span>
+        <button className="sm" onClick={showPicked}>Change it</button>
+      </div>}
     </div>
   )
 }

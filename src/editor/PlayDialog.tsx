@@ -2,6 +2,7 @@
 // installs it (or downloads a zip where the browser can't write folders).
 import { useEffect, useState } from 'react'
 import { useEditor } from './store'
+import { openTab } from './layout'
 import { useExport } from './useExport'
 import { ExportProgressBar } from './ExportProgressBar'
 import { Checklist, useApplyFix, useChecklist } from './Checklist'
@@ -117,7 +118,7 @@ export function PlayDialog({ onClose, onSamples }: { onClose: () => void; onSamp
               <span className="faint small">Use Chrome or Edge on a computer to install it straight into your game.</span>
             </div>
           )}
-          <span className="faint small">Sky, minimap and the other settings for the game: <button className="link" onClick={() => { onClose(); useEditor.getState().set({ tab: 'game' }) }}>the Game tab</button></span>
+          <span className="faint small">Sky, minimap and the other settings for the game: <button className="link" onClick={() => { onClose(); openTab('game') }}>the Game tab</button></span>
         </>
       )}
     </Modal>

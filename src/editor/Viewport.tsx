@@ -22,19 +22,19 @@ import { attachHealthOverlay, useHealth } from './health'
 import { OVERLAYS } from './HealthPanel'
 import { attachGroundTools } from './groundTools'
 import { attachMeasure, measureClick } from './measure'
-import { ViewsMenu } from './ViewsMenu'
+import { CameraPad } from './ViewStrip'
+import { QuickBar } from './QuickBar'
+import { followPlaced, showPicked } from './layout'
 import { dropHasMap } from '../lib/mapFolder/files'
 import { openMapDrop } from '../lib/mapFolder/store'
-import { coarsePointer, useNarrow } from '../lib/touch'
+import { useNarrow } from '../lib/touch'
 import { fmtM, toMetres } from '../lib/units'
-import { FLY, RUN, hints, keyRow, mainKey, withKey } from '../lib/keys'
+import { RUN, hints, keyRow, mainKey, withKey } from '../lib/keys'
+import { usePrefs } from '../lib/prefs'
 
 let active: Viewer | null = null
 /** The editor's viewer (for camera center, snapping and thumbnails). */
 export const getViewer = () => active
-
-/** Touch screen without a mouse (tablets, phones). */
-const coarse = coarsePointer()
 
 /** With Snap on, click-placed things land on the grid. */
 function snapped(p: Vec3): Vec3 {
@@ -93,30 +93,6 @@ function applyTool(point: Vec3, item: number, face: number, normal?: Vec3): bool
     default:
       return false
   }
-}
-
-const PAD: [string, string, () => void][] = [
-  ['⟲', 'Circle left', () => active?.orbitBy(-45)],
-  ['⟳', 'Circle right', () => active?.orbitBy(45)],
-  ['+', 'Zoom in', () => active?.zoomBy(0.7)],
-  ['−', 'Zoom out', () => active?.zoomBy(1.4)],
-  ['⤢', 'See the whole map', () => active?.frameAll()],
-]
-
-/** Camera buttons for people who don't use mouse-drag controls. */
-function CameraPad() {
-  const freeCam = useEditor((s) => s.freeCam)
-  const plan = useEditor((s) => s.plan)
-  return (
-    <div className="camera-pad" data-tour="camera">
-      <button className={'sm' + (plan ? ' on' : '')} title={plan ? withKey('Plan view on: the map from straight above. Click for the 3D view', 'plan') + '.' : withKey('Plan view: the map from straight above, flat', 'plan')} aria-label="Plan view" aria-pressed={plan}
-        onClick={() => useEditor.getState().set({ plan: !plan })}>▦</button>
-      {!plan && <button className={'sm' + (freeCam ? ' on' : '')} title={freeCam ? `Free camera on: hold right mouse to look, ${keyRow(FLY)} to fly. Click for the orbit camera.` : 'Free camera, like the desktop app'} aria-label="Free camera"
-        onClick={() => useEditor.getState().set({ freeCam: !freeCam })}>🎥</button>}
-      {PAD.filter(([, label]) => !plan || !label.startsWith('Circle')).map(([icon, label, fn]) => <button key={label} className="sm" title={label} aria-label={label} onClick={fn}>{icon}</button>)}
-      <ViewsMenu />
-    </div>
-  )
 }
 
 const SPAWNS = ['Shared spawn', 'Red team spawn', 'Blue team spawn']
@@ -265,8 +241,7 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
   const project = useEditor((s) => s.project)
   const placeMode = useEditor((s) => s.placeMode)
   const walking = useEditor((s) => s.walking)
-  const freeCam = useEditor((s) => s.freeCam)
-  const plan = useEditor((s) => s.plan)
+  const quickBar = usePrefs((s) => s.quickBar)
   const idle = useEditor((s) => s.tool === 'select' && !s.placeMode)
   const narrow = useNarrow()
   const [dropping, setDropping] = useState(false)
@@ -276,9 +251,9 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
     const viewer = new Viewer(el, {
       onPick(sel, additive) {
         const st = useEditor.getState()
-        if (additive && sel?.kind === 'item') { st.toggleItem(sel.index); return }
-        // The inspector shows on top of whichever tab is open.
+        if (additive && sel?.kind === 'item') { st.toggleItem(sel.index); showPicked(); return }
         st.select(sel)
+        if (sel) showPicked()
       },
       onFlySpeed(speed) { toast(`Free camera speed: ${fmtM(toMetres(speed, useEditor.getState().project?.settings.world_scale))} a second`, 'info', 1200) },
       onTransformMany(updates, done) {
@@ -376,7 +351,8 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
     const unsubGhost = useEditor.subscribe(syncGhost)
     const offHealth = attachHealthOverlay(viewer)
     const offLook = attachLook(viewer)
-    return () => { unsub(); unsubGhost(); offHealth(); offLook(); ground(); offMeasure(); setThumbnailProvider(null); active = null; viewer.dispose() }
+    const offPlaced = followPlaced()
+    return () => { unsub(); offPlaced(); unsubGhost(); offHealth(); offLook(); ground(); offMeasure(); setThumbnailProvider(null); active = null; viewer.dispose() }
   }, [])
 
   const empty = !project?.scene_items.length
@@ -417,14 +393,11 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
           </div>
         </div>
       )}
-      <CameraPad />
-      <ViewBadges />
-      <div className="viewport-hint">{plan
-        ? (coarse ? 'Plan view · One finger: slide · Pinch: zoom · Tap: select' : `Plan view · Drag: slide · Scroll: zoom · ${hints([keyRow(FLY), 'slide'], [mainKey('plan'), 'back to 3D', ': '])}`)
-        : freeCam
-        ? `Free camera: hold right mouse to look · ${hints([keyRow(FLY), 'fly'], [keyRow(['fly-down', 'fly-up'], '/'), 'down/up'], [mainKey('fly-fast'), 'faster'])} · Wheel: speed`
-        : coarse ? 'One finger: spin · Pinch: zoom · Two fingers: slide · Tap: select'
-        : `Left-drag: spin · Right-drag: slide · Scroll: zoom · ${hints([keyRow(FLY), 'fly'], [mainKey('back'), 'back to Move', ': '], [mainKey('keys'), 'all shortcuts', ': '])}`}</div>
+      {narrow && <CameraPad />}
+      <div className="view-bottom">
+        <ViewBadges />
+        {!narrow && quickBar && <QuickBar />}
+      </div>
       </>}
     </div>
   )

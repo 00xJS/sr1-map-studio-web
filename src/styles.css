@@ -226,7 +226,7 @@
     --key-dot-stroke: 1px #4a4050;
   }
   /* Things drawn over a map or a game view keep the dark colours. */
-  :root:not([data-theme="dark"]) :is(.play-page, .preview-box, .viewport-hint) {
+  :root:not([data-theme="dark"]) :is(.play-page, .preview-box) {
     color-scheme: dark;
     --bg: #0c0b0f;
     --bg-raised: #141017;
@@ -431,7 +431,7 @@
   --team-blue: #2a5fc4;
   --key-dot-stroke: 1px #4a4050;
 }
-:root[data-theme="light"] :is(.play-page, .preview-box, .viewport-hint) {
+:root[data-theme="light"] :is(.play-page, .preview-box) {
   color-scheme: dark;
   --bg: #0c0b0f;
   --bg-raised: #141017;
@@ -544,8 +544,6 @@
   :root:is([data-text="large"], [data-text="largest"]) .topnav nav { order: 1; flex-basis: 100%; margin-left: -10px; }
   :root:is([data-text="large"], [data-text="largest"]) .topnav .brand { margin-right: auto; }
 }
-/* The hint under the 3D view stops short of the camera buttons. */
-:root:is([data-text="large"], [data-text="largest"]) .viewport-hint { max-width: calc(100% - 300px); }
 /* Less motion, asked for on the Settings page or by the system (src/lib/prefs.ts sets it). */
 :root[data-motion="less"] :is(*, *::before, *::after) { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 /* Faint text on a picked row or button is on a brighter colour. */
@@ -688,12 +686,11 @@ label.check { display: inline-flex; align-items: center; gap: 7px; cursor: point
 .editor-bar .name { font-weight: 700; background: transparent; border-color: transparent; font-size: var(--fs-md); width: clamp(110px, 14vw, 220px); }
 .editor-bar .name:hover { border-color: var(--line); }
 .save-state { font-size: var(--fs-xs); color: var(--text-faint); min-width: 44px; }
-.editor-main { display: grid; grid-template-columns: 1fr minmax(360px, 420px); min-height: 0; }
+.editor-main { display: grid; min-height: 0; }
 .viewport { position: relative; min-width: 0; min-height: 0; background: var(--bg-deep); }
 .viewport canvas { display: block; outline: none; }
 .viewport-overlay { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
 .viewport-overlay > * { pointer-events: auto; }
-.viewport-hint { position: absolute; left: 10px; bottom: 10px; font-size: max(10px, calc(11px * var(--text-scale))); color: var(--text-faint); pointer-events: none; text-shadow: 0 1px 2px #000; }
 .viewport-banner { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: var(--accent-soft); border: 1px solid var(--accent); padding: 6px 12px; border-radius: 99px; font-weight: 600; display: flex; gap: 10px; align-items: center; }
 .empty-viewport { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none; }
 .empty-viewport .card { max-width: 420px; align-items: center; pointer-events: auto; }
@@ -815,7 +812,6 @@ button.link:hover { background: none; text-decoration: underline; }
 button.big { padding: 12px; font-size: calc(15px * var(--text-scale)); }
 .inspector-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); min-height: 44px; font-size: var(--fs-md); position: sticky; top: 0; z-index: 2; background: var(--bg-panel); }
 .inspector .palette { position: static; width: auto; max-height: 46vh; box-shadow: none; padding: 8px; }
-.side > .inspector { flex: 0 1 auto; max-height: 58%; overflow: auto; background: var(--bg-panel); border-bottom: 2px solid var(--accent-line); font-size: var(--fs-sm); }
 .inspector-body { padding: 0 14px 12px; }
 .look-row { gap: 8px; }
 .inspector .form-grid > *, .inspector .form-grid input { min-width: 0; }
@@ -1089,7 +1085,6 @@ button.link.why { margin-left: 4px; font-size: var(--fs-xs); }
 .tools-sheet .toolstrip .tool-label { display: block; font-size: var(--fs-xs); }
 .tools-sheet .toolstrip .tool.gap { margin-top: 0; }
 .editor.phone .tooloptions { left: 8px; right: 8px; }
-.editor.phone .viewport-hint { display: none; }
 .editor.phone .first-coach { bottom: 72px; }
 .editor.phone .editor-bar > .spacer { display: none; }
 
@@ -1160,13 +1155,6 @@ button.choice.on { box-shadow: inset 0 -2px 0 var(--accent); }
   .editor-bar { gap: 6px; padding-inline: 6px; }
   .editor-bar .name { width: 70px; }
   .editor-bar .save-state { display: none; } /* the note under the bar still says when it isn't saved */
-}
-/* Beside the side panel, not over it: what the chat, the history and the messages are about stays usable. */
-@media (min-width: 901px) {
-  .ai-chat { right: 436px; bottom: 56px; max-height: min(64vh, 640px); }
-  .history-panel { right: 432px; }
-  body:has(.editor) .toasts { right: 436px; bottom: 56px; }
-  body:has(.ai-chat) .toasts { right: auto; left: 76px; bottom: 34px; }
 }
 .toast { position: relative; padding-right: 34px; }
 .toast-close { position: absolute; top: 4px; right: 4px; min-width: 0; padding: 2px 7px; border: 0; background: none; color: var(--text-faint); font-size: var(--fs-xs); }

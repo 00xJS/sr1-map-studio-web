@@ -29,7 +29,7 @@ export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error'
 /** Why the map isn't being saved: the browser refused it, or another tab saved this map since (nothing is written then
  *  until the player chooses which one to keep; see SaveNotice.tsx), or it was moved to Recently deleted. */
 export type SaveProblem = null | 'failed' | 'elsewhere' | 'deleted'
-export type SideTab = 'build' | 'check' | 'game' | 'ship'
+export type SideTab = 'selected' | 'build' | 'check' | 'game' | 'ship'
 
 export interface HistoryEntry { project: Project; label: string; merge?: string }
 
@@ -63,7 +63,7 @@ interface EditorState {
   placeMarkerType: string
   faceRange: [number, number]
   logs: string[]
-  /** The side panel's tab. */
+  /** The side panel's tab; 'selected' is what's picked (layout.ts opens it). */
   tab: SideTab
   /** "Show all settings": every "More settings" disclosure starts open, and the build log shows. */
   allSettings: boolean
@@ -410,7 +410,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     listen()
     // Paint taken from another map: this one doesn't have that picture.
     const { swatch } = get(), src = swatch?.source, { snap } = prefs()
-    set({ project, ...(snap === 'last' ? {} : { snap: snap === 'on' }), mirror: false, selection: null, multi: [], lastItem: -1, past: [], future: [], saveState: 'saved', saveProblem: null, placeMode: null, tool: 'select', logs: [], locked: null, ...(src?.kind === 'file' && !project.files[src.vpath] ? { swatch: null } : {}) })
+    set({ project, ...(snap === 'last' ? {} : { snap: snap === 'on' }), mirror: false, selection: null, multi: [], lastItem: -1, past: [], future: [], saveState: 'saved', saveProblem: null, placeMode: null, tool: 'select', logs: [], locked: null, ...(get().tab === 'selected' ? { tab: 'build' as const } : {}), ...(src?.kind === 'file' && !project.files[src.vpath] ? { swatch: null } : {}) })
     t?.stop()
   },
   close() {

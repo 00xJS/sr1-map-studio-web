@@ -5,8 +5,8 @@
 //
 // A key is written as its modifiers and name in lower case: 'h', 'shift+m', 'ctrl+shift+z' (Ctrl is Cmd on a Mac),
 // 'arrowup', 'space'. '#' stands for the numbers 1 to 9: 'alt+#' is one key for nine things. An action that takes the
-// plain numbers for itself (a quick bar) is `digits: true` with keys ['#'], and Move, Turn and Size then give up 1, 2
-// and 3 here.
+// plain numbers for itself (the quick bar) is `digits: true` with keys ['#']; Move, Turn and Size are on 1, 2 and 3
+// there, unless the player put something else on them.
 import { prefs, setPrefs, usePrefs } from './prefs'
 
 /** Where a key counts: in the editor, only while placing a shape, only while drawing a road, or while walking. */
@@ -31,9 +31,9 @@ const fly = (id: string, what: string, key: string): KeyDef => ({ id, what, grou
 const walk = (id: string, what: string, ...keys: string[]): KeyDef => ({ id, what, group: 'Walking', scope: 'walk', keys, hold: true })
 
 export const KEYS: KeyDef[] = [
-  edit('Tools', 'tool-select', 'Select and move', 'v', '1'),
-  edit('Tools', 'tool-rotate', 'Rotate', '2'),
-  edit('Tools', 'tool-scale', 'Scale', '3'),
+  edit('Tools', 'tool-select', 'Select and move', 'v'),
+  edit('Tools', 'tool-rotate', 'Rotate'),
+  edit('Tools', 'tool-scale', 'Scale'),
   edit('Tools', 'tool-shape', 'Shape', 'h'),
   edit('Tools', 'tool-sculpt', 'Terrain', 't'),
   edit('Tools', 'tool-road', 'Road', 'r'),
@@ -44,6 +44,7 @@ export const KEYS: KeyDef[] = [
   edit('Tools', 'tool-light', 'Light', 'l'),
   edit('Tools', 'tool-erase', 'Eraser', 'x'),
   edit('Tools', 'tool-measure', 'Measure', 'm'),
+  { ...edit('Tools', 'quick', 'Quick bar: your nine favourite tools and pieces', '#'), digits: true },
   edit('Tools', 'snap', 'Snap on / off', 'g'),
   edit('Tools', 'back', 'Back to Move, then clear the selection', 'escape'),
   { id: 'turn', what: 'Turn the shape preview (Shape tool)', group: 'Tools', scope: 'shape', keys: ['r'] },

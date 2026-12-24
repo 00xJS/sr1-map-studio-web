@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent as ReactKey } from 're
 import { useEditor, type SideTab } from './store'
 import { SHORTCUTS } from './shortcuts'
 import { TOOL_ENTRIES, chooseTool } from './Tools'
+import { openTab } from './layout'
 import { toggleOverlay } from './overlays'
 import { getViewer } from './Viewport'
 import { openMore } from './More'
@@ -26,7 +27,7 @@ export interface PaletteActions { walk: () => void; playHere: () => void; instal
 /** Opens a tab and brings one of its sections into view (opening its More settings first when it has one). */
 export function revealSetting(tab: SideTab, title: string, more?: string) {
   if (more) openMore(more)
-  useEditor.getState().set({ tab })
+  openTab(tab)
   setTimeout(() => {
     // A setting can name itself (data-setting); otherwise the section, field or fold whose title starts with it.
     const named = [...document.querySelectorAll<HTMLElement>('.side [data-setting]')].find((x) => x.dataset.setting === title)
@@ -50,7 +51,7 @@ const SETTINGS: [string, SideTab, string?, string?][] = [
   ['Ready to play checklist', 'ship', 'Ready to play'], ['Name in the game', 'ship', 'In the game'], ['Description', 'ship', 'In the game'], ['File name', 'ship', 'File name', 'ship'],
 ]
 
-const TAB_NAME: Record<SideTab, string> = { build: 'Build', check: 'Check', game: 'Game', ship: 'Ship' }
+const TAB_NAME: Record<SideTab, string> = { selected: 'Selected', build: 'Build', check: 'Check', game: 'Game', ship: 'Ship' }
 
 const keyed = (act: string) => ({ act, keys: keyLabel(act) || undefined })
 
@@ -65,7 +66,7 @@ function commands(a: PaletteActions): Command[] {
     { id: 'share', label: 'Share a link', group: 'Actions', run: a.share },
     ...(AI_AVAILABLE ? [{ id: 'ai', label: 'Ask AI', group: 'Actions' as const, hint: 'describe a change', run: a.ai }] : []),
     ...(a.publish ? [{ id: 'publish', label: 'Publish to the Showcase', group: 'Actions' as const, run: a.publish }] : []),
-    { id: 'check', label: 'Check my map', group: 'Actions', run: () => { st().set({ tab: 'check' }); void runHealthCheck() } },
+    { id: 'check', label: 'Check my map', group: 'Actions', run: () => { openTab('check'); void runHealthCheck() } },
     { id: 'undo', label: 'Undo', group: 'Actions', ...keyed('undo'), run: () => st().undo() },
     { id: 'redo', label: 'Redo', group: 'Actions', ...keyed('redo'), run: () => st().redo() },
     { id: 'history', label: 'Undo history', group: 'Actions', run: () => toggleOverlay('history', true) },

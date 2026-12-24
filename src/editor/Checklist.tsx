@@ -5,6 +5,7 @@ import { scrollHow } from '../lib/prefs'
 import { useNavigate } from 'react-router-dom'
 import { editJob, useEditor } from './store'
 import { chooseTool } from './Tools'
+import { openTab } from './layout'
 import { addDefaultSky, removeMarkersOfType } from './actions'
 import { fixSpawnsAndWeapons } from './spawnActions'
 import { toast, toastError } from '../ui'
@@ -48,11 +49,11 @@ export function useApplyFix(onSamples: () => void) {
           : 'No floor a player can stand on was found: add a floor first.', r.floor ? 'ok' : 'info', 10000), toastError)
         break
       case 'layers':
-        st.set({ tab: 'build' })
+        openTab('build')
         setTimeout(() => document.getElementById('layers')?.scrollIntoView({ behavior: scrollHow(), block: 'center' }), 50)
         break
       case 'modes':
-        st.set({ tab: 'game' })
+        openTab('game')
         setTimeout(() => document.getElementById('game-modes')?.scrollIntoView({ behavior: scrollHow(), block: 'center' }), 50)
         break
     }

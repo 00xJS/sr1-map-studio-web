@@ -27,11 +27,11 @@ test('plan view, mirror mode, line up, measure and saved views', async ({ page }
   await makeMap(page)
   const canvas = page.locator('.viewport canvas').first()
 
-  // Plan view: the camera pad's button, then O back to 3D.
+  // Plan view: the bottom strip's button, then O back to 3D.
   expect(await cameraType(page)).toBe('PerspectiveCamera')
   await page.getByRole('button', { name: 'Plan view', exact: true }).click()
   expect(await cameraType(page)).toBe('OrthographicCamera')
-  await expect(page.locator('.viewport-hint')).toContainText('Plan view')
+  await expect(page.locator('.view-hint')).toContainText('Plan view')
   await expect(page.getByRole('button', { name: 'Circle left' })).toHaveCount(0)
   await shot(page, 'plan-view')
   // Looking straight down: the camera's view runs along -Y.

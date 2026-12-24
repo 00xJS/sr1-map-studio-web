@@ -1,13 +1,14 @@
-// The inspector: whatever is selected, on top of the side panel. The settings most maps need show straight
+// The inspector: whatever is selected, in the side panel's Selected tab. The settings most maps need show straight
 // away; the rest (exact numbers, pivot, collision faces, native props, every marker field) sit in "More
 // settings", which "Show all settings" opens.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { useEditor, selectedItems, thingKey, type Swatch } from './store'
+import { useEditor, selectedItems, thingKey, type Selection, type Swatch } from './store'
 import * as act from './actions'
 import { getViewer } from './Viewport'
 import { saveMyPrefab } from './myPrefabs'
 import { Palette } from './Tools'
 import { niceName, paintMaterial } from './paint'
+import { addQuick, quickFor } from './quick'
 import { ArrangePanel } from './ArrangePanel'
 import { More } from './More'
 import { Check, Field, FileButton, NumberInput, Status, Vec3Input, confirmDialog, toast, toastError, useBusy } from '../ui'
@@ -16,7 +17,7 @@ import { catalogs } from '../lib/catalogs'
 import { MAX_TRIGGER_FIRES } from '../lib/levels'
 import { loadModel, textureUrl } from '../lib/assets'
 import { MARKER_HINTS, SIMPLE_MARKERS, markerLabel } from '../lib/labels'
-import { PIMP_EXIT, isCustomNative, isGlass, isProp, markerYaw, setMarkerType, type Light, type Marker, type SceneItem, type Vec3 } from '../lib/project'
+import { PIMP_EXIT, isCustomNative, isGlass, isProp, markerYaw, setMarkerType, type Light, type Marker, type Project, type SceneItem, type Vec3 } from '../lib/project'
 import { RETAIL_MARKER_TYPES } from '../lib/retailModes'
 import { ALL_PREFABS } from '../lib/prefabRegistry'
 import { prefabParams } from '../lib/prefabs'
@@ -62,6 +63,14 @@ export function MetresVec3({ value, onChange, step, factor }: { value: Vec3; onC
   )
 }
 
+/** What's picked, in words; '' when nothing is. */
+export function pickedName(p: Project, sel: Selection, multi: number[]): string {
+  if (multi.length > 1) return `${multi.length} objects`
+  const marker = sel?.kind === 'marker' ? p.markers[sel.index] : undefined
+  if (marker) return markerLabel(marker.type) + (marker.type === 'Weapon pickup' ? `: ${weaponName(marker.weapon)}` : '')
+  return sel?.kind === 'item' ? p.scene_items[sel.index]?.name ?? '' : sel?.kind === 'light' && p.lights[sel.index] ? 'Light' : ''
+}
+
 /** What is selected, or nothing when nothing is. */
 export function SelectionInspector() {
   const project = useEditor((s) => s.project)!
@@ -71,7 +80,7 @@ export function SelectionInspector() {
   const marker = sel?.kind === 'marker' ? project.markers[sel.index] : undefined
   const light = sel?.kind === 'light' ? project.lights[sel.index] : undefined
   if (!item && !marker && !light && multi.length < 2) return null
-  const title = multi.length > 1 ? `${multi.length} objects` : item ? item.name : marker ? markerLabel(marker.type) + (marker.type === 'Weapon pickup' ? `: ${weaponName(marker.weapon)}` : '') : 'Light'
+  const title = pickedName(project, sel, multi)
   return (
     <section className="inspector" aria-label="Selected">
       <div className="inspector-head">
@@ -163,6 +172,7 @@ function ObjectInspector({ it, index }: { it: SceneItem; index: number }) {
   const set = (label: string, fn: (d: SceneItem) => void, merge?: string) =>
     update(label, (d) => { fn(d.scene_items[index] as SceneItem) }, merge ? { merge: merge + thingKey('item', index) } : undefined)
   const fixedGlass = isGlass(it) && !isCustomNative(it)
+  const quick = quickFor(it)
   const turn = (deg: number) => set('Turn', (d) => { d.rotation = [d.rotation[0], ((d.rotation[1] + deg) % 360 + 360) % 360, d.rotation[2]] })
   return (
     <>
@@ -176,7 +186,10 @@ function ObjectInspector({ it, index }: { it: SceneItem; index: number }) {
           <span className="spacer" />
           <button className="sm danger" onClick={() => act.removeItem(index)}>Delete</button>
         </div>
-        <SaveMine indices={[index]} suggest={it.name} />
+        <div className="row wrap">
+          <SaveMine indices={[index]} suggest={it.name} />
+          {quick && <button className="sm quiet start" onClick={() => addQuick(quick)} title="Another of these with one key: it goes on the quick bar at the bottom of the view">+ Add to quick bar</button>}
+        </div>
         <span className="faint small">Drag the coloured arrows in the view to move it. Shift+click other objects to pick several.</span>
         {it.game_object && <span className="small muted">From your game files: usable in your own maps, not shareable (share links and the Showcase leave it out; backups carry only where it came from).</span>}
       </div>

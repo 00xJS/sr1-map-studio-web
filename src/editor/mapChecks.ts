@@ -2,6 +2,7 @@
 // stairs too tall to run up, the invisible walls its models bring, and the health check. What they find, with
 // what the wizard found while building it, goes in one summary in the editor's log and a toast.
 import { editJob, isCurrent, mapRun, useEditor } from './store'
+import { openTab } from './layout'
 import { addStairRamps, solidTriangles } from './stairActions'
 import { runHealthCheck, useHealth } from './health'
 import { findSlivers } from '../lib/invisibleWalls'
@@ -18,7 +19,7 @@ export async function runMapChecks(found: string[] = []): Promise<string[]> {
   if (!isCurrent(run)) return []
   const walls = project ? await solidTriangles(project).then((t) => findSlivers(t.tris, t.flags)).catch(() => null) : null
   if (!isCurrent(run)) return []
-  useEditor.getState().set({ tab: 'check' })
+  openTab('check')
   // The score and findings only: the sight-lines colours stay off the floor until the player asks for them.
   await runHealthCheck('off')
   if (!isCurrent(run)) return []

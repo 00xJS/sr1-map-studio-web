@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useEditor, saveNow, saveOnLeave, saveOrThrow, savesDone, unsavedHere, readFlag, writeFlag, whenUnlocked, type SideTab } from './store'
@@ -18,6 +18,8 @@ import { toggleOverlay, useOverlays } from './overlays'
 import { useMenuKeys } from './menuKeys'
 import { useCloudItem } from './cloudItem'
 import { TOOL_ENTRIES, ToolStrip } from './Tools'
+import { ViewStrip } from './ViewStrip'
+import { anyPicked, clampWidth, showPicked, widthFor } from './layout'
 import { BuildTab } from './tabs/BuildTab'
 import { CheckTab, useIssues } from './tabs/CheckTab'
 import { GameTab } from './tabs/GameTab'
@@ -25,7 +27,7 @@ import { ShipTab } from './tabs/ShipTab'
 import { autoVersion } from '../lib/versions'
 import { handleKey } from './shortcuts'
 import { FLY, keyRow, mainKey, useKeys, withKey } from '../lib/keys'
-import { usePrefs } from '../lib/prefs'
+import { DEFAULTS, PANEL_WIDTH, prefs, setPrefs, usePrefs } from '../lib/prefs'
 import * as act from './actions'
 import { db } from '../lib/db'
 import { becomeMap, isUntitled, normalizeProject, type Project } from '../lib/project'
@@ -42,6 +44,7 @@ import { AiApplyingNote } from './AiApplyingNote'
 import { runMapChecks } from './mapChecks'
 import { InBin } from '../pages/InBin'
 import { useChat } from './aiSession'
+import './layout.css'
 
 const CloudSync = lazy(() => import('./CloudButton').then((m) => ({ default: m.CloudSync })))
 const AiChat = lazy(() => import('./AiChat').then((m) => ({ default: m.AiChat })))
@@ -50,6 +53,7 @@ const PublishDialog = lazy(() => import('./PublishDialog').then((m) => ({ defaul
 const ShareDialog = lazy(() => import('../play/ShareDialog').then((m) => ({ default: m.ShareDialog })))
 
 const TABS: [SideTab, string, string][] = [
+  ['selected', 'Selected', 'What you clicked in the view: its look, size and everything else'],
   ['build', 'Build', 'Add things, layers and everything in the map'],
   ['check', 'Check', 'Map health and everything worth fixing'],
   ['game', 'Game', 'Game modes, weather, sound, sky and the other settings for the game'],
@@ -162,7 +166,7 @@ function usePendingEdits(openChat: () => void) {
 function Editor() {
   const project = useEditor((s) => s.project)!
   const allSettings = useEditor((s) => s.allSettings)
-  const hasSelection = useEditor((s) => !!s.selection || s.multi.length > 1)
+  const hasSelection = useEditor(anyPicked)
   const narrow = useNarrow()
   const navigate = useNavigate()
   const [publishing, setPublishing] = useState(false)
@@ -182,7 +186,19 @@ function Editor() {
   useEffect(() => { if (hasItems && !narrow && !readFlag('sr1-tour-done')) setTouring(true) }, [hasItems, narrow])
   // Phones: picking something opens the panel sheet to show it; a piece just placed stays in view with its arrows.
   const tool = useEditor((s) => s.tool)
-  useEffect(() => { if (narrow && hasSelection && tool === 'select') setSheet('side') }, [narrow, hasSelection, tool])
+  const sheetNow = useRef(sheet)
+  sheetNow.current = sheet
+  useEffect(() => {
+    if (!narrow || !hasSelection || tool !== 'select') return
+    // (Picked from a list in the open panel: the list stays.)
+    if (sheetNow.current !== 'side') showPicked()
+    setSheet('side')
+  }, [narrow, hasSelection, tool])
+  const panelOpen = usePrefs((s) => s.panelOpen) || narrow
+  const [dragged, setDragged] = useState<number | null>(null)
+  usePanelWidth(panelOpen && !narrow, dragged)
+  // The tour points at the panel.
+  useEffect(() => { if (touring && !prefs().panelOpen) setPrefs({ panelOpen: true }) }, [touring])
   const endTour = () => { writeFlag('sr1-tour-done', true); setTouring(false) }
   const importDropped = async (files: File[]) => {
     try {
@@ -216,9 +232,10 @@ function Editor() {
         <TopBar actions={actions} compact={narrow} />
         <SaveNotice />
       </div>
-      <div className="editor-main">
+      <div className={'editor-main' + (panelOpen ? '' : ' panel-away')}>
         <Viewport onEmptyImport={importDropped} onSamples={samples} />
-        <aside className={'side' + (narrow ? ' sheet' + (sheet === 'side' ? ' open' : '') : '')} aria-label="Side panel">
+        {panelOpen && !narrow && <PanelGrip onDrag={setDragged} />}
+        <aside id="side" data-tour="panel" className={'side' + (narrow ? ' sheet' + (sheet === 'side' ? ' open' : '') : '')} aria-label="Side panel">
           {narrow && <SheetHead title="Panel" onClose={() => setSheet('none')} />}
           <Sidebar onSamples={samples} onInstall={actions.install} onShare={actions.share} onPublish={() => actions.publish?.()} />
         </aside>
@@ -230,6 +247,7 @@ function Editor() {
           <ToolStrip />
         </div>
       )}
+      {!narrow && <ViewStrip />}
       {allSettings && !narrow && <LogBar />}
       {accountsEnabled && <Suspense fallback={null}><CloudSync projectId={project.id} /></Suspense>}
       {picking && <Suspense fallback={null}><SamplePicker onClose={() => setPicking(false)} onBuilt={useSample} /></Suspense>}
@@ -290,30 +308,108 @@ export function BusyLock({ editor }: { editor: RefObject<HTMLDivElement> }) {
   )
 }
 
-/** The side panel: the selection on top, then the four tabs. */
-function Sidebar({ onSamples, onInstall, onShare, onPublish }: { onSamples: () => void; onInstall: () => void; onShare: () => void; onPublish: () => void }) {
+/** Under Selected while nothing is. */
+function NothingPicked() {
+  return (
+    <div className="section">
+      <b>Nothing is selected</b>
+      <span className="small muted">Click something in the view to change its look, its size and more. Everything in the map is also listed in the Build tab.</span>
+      <div><button className="sm" onClick={() => useEditor.getState().set({ tab: 'build' })}>Show the list</button></div>
+    </div>
+  )
+}
+
+/** The side panel: what's picked, and the four tabs. The tab open before Selected stays as it was behind it (where it
+ *  was scrolled to, what was typed in it), as every click in the view opens Selected. */
+export function Sidebar({ onSamples, onInstall, onShare, onPublish }: { onSamples: () => void; onInstall: () => void; onShare: () => void; onPublish: () => void }) {
   const tab = useEditor((s) => s.tab)
+  const picked = useEditor(anyPicked)
+  const thing = useEditor((s) => (s.multi.length > 1 ? s.multi.join() : s.selection ? s.selection.kind + s.selection.index : ''))
+  const last = useRef<SideTab>('build')
+  if (tab !== 'selected') last.current = tab
+  const behind = last.current
   const { issues } = useIssues(onSamples)
   const urgent = issues.filter((x) => x.rank <= 1).length
-  const set = (k: SideTab) => useEditor.getState().set({ tab: k })
+  const box = useRef<HTMLDivElement>(null)
+  const settings = useRef<HTMLDivElement>(null)
+  // Another tab starts at its top; the one behind Selected comes back where it was.
+  useLayoutEffect(() => { box.current?.scrollTo?.(0, 0) }, [behind])
+  useLayoutEffect(() => { settings.current?.scrollTo?.(0, 0) }, [thing])
   return (
     <>
-      <SelectionInspector />
       <div className="tabs" role="tablist" aria-label="Side panel tabs">
         {TABS.map(([k, label, title]) => (
-          <button key={k} role="tab" id={'tab-' + k} aria-selected={tab === k} aria-controls="side-panel" className={tab === k ? 'active' : ''} title={title} onClick={() => set(k)}>
+          <button key={k} role="tab" id={'tab-' + k} aria-selected={tab === k} aria-controls={k === 'selected' ? 'selected-panel' : 'side-panel'} className={(tab === k ? 'active' : '') + (k === 'selected' && picked ? ' picked' : '')} title={title} onClick={() => useEditor.getState().set({ tab: k })}>
             {label}{k === 'check' && urgent > 0 && <span className="tab-badge" aria-label={`${urgent} to fix`}>{urgent}</span>}
           </button>
         ))}
       </div>
-      <div className="panel" id="side-panel" role="tabpanel" aria-labelledby={'tab-' + tab} data-tour="panel">
-        {tab === 'build' && <BuildTab />}
-        {tab === 'check' && <CheckTab onSamples={onSamples} />}
-        {tab === 'game' && <GameTab />}
-        {tab === 'ship' && <ShipTab onInstall={onInstall} onShare={onShare} onPublish={onPublish} onSamples={onSamples} />}
+      {tab === 'selected' && (
+        <div className="panel" id="selected-panel" role="tabpanel" aria-labelledby="tab-selected" ref={settings}>
+          {picked ? <SelectionInspector /> : <NothingPicked />}
+        </div>
+      )}
+      <div className="panel" id="side-panel" role="tabpanel" aria-labelledby={'tab-' + behind} hidden={tab === 'selected'} ref={box}>
+        {behind === 'build' && <BuildTab />}
+        {behind === 'check' && <CheckTab onSamples={onSamples} />}
+        {behind === 'game' && <GameTab />}
+        {behind === 'ship' && <ShipTab onInstall={onInstall} onShare={onShare} onPublish={onPublish} onSamples={onSamples} />}
       </div>
     </>
   )
+}
+
+/** The bar between the view and the panel: drag it, or use the arrow keys, to size the panel; double-click for the usual size. */
+function PanelGrip({ onDrag }: { onDrag: (width: number | null) => void }) {
+  const width = usePrefs((s) => s.panelWidth)
+  const from = useRef<{ x: number; w: number; now: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const end = () => {
+    const d = from.current
+    from.current = null
+    setDragging(false)
+    if (d) setPrefs({ panelWidth: d.now })
+    onDrag(null)
+  }
+  return (
+    <div className={'side-grip' + (dragging ? ' dragging' : '')} role="separator" aria-orientation="vertical" tabIndex={0} aria-label="Side panel width" aria-controls="side"
+      aria-valuenow={width} aria-valuemin={PANEL_WIDTH.min} aria-valuemax={PANEL_WIDTH.max} title="Drag to make the panel wider or narrower. Double-click for the usual width."
+      // (A double click would select the text beside it; the focus is given by hand, as that's lost with it.)
+      onMouseDown={(e) => { e.preventDefault(); e.currentTarget.focus() }}
+      onPointerDown={(e) => {
+        if (e.button) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        // From what it takes now: a small window can hold it narrower than the width chosen.
+        const w = document.getElementById('side')?.offsetWidth ?? width
+        from.current = { x: e.clientX, w, now: clampWidth(w) }
+        setDragging(true)
+      }}
+      onPointerMove={(e) => {
+        const d = from.current
+        if (!d) return
+        d.now = clampWidth(d.w + d.x - e.clientX)
+        onDrag(d.now)
+      }}
+      onPointerUp={end} onLostPointerCapture={end}
+      onDoubleClick={() => setPrefs({ panelWidth: DEFAULTS.panelWidth })}
+      onKeyDown={(e) => {
+        const w = widthFor(e.key, width)
+        if (w === null || e.ctrlKey || e.altKey || e.metaKey) return
+        // (The arrows would move what's selected too.)
+        e.preventDefault()
+        setPrefs({ panelWidth: w })
+      }} />
+  )
+}
+
+/** Puts the panel's width on the page: the messages and the chat, which sit beside it, are outside the editor. */
+function usePanelWidth(shown: boolean, dragged: number | null) {
+  const kept = usePrefs((s) => s.panelWidth), width = dragged ?? kept
+  useLayoutEffect(() => {
+    // Larger text needs more room, and the view always keeps half the window.
+    document.documentElement.style.setProperty('--side-w', shown ? `min(max(${width}px, calc(${PANEL_WIDTH.min}px * var(--text-scale))), 50vw)` : '0px')
+    return () => { document.documentElement.style.removeProperty('--side-w') }
+  }, [shown, width])
 }
 
 type MenuItem = { label: ReactNode; on?: boolean; run: () => void; title?: string; disabled?: boolean } | null
@@ -385,6 +481,7 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
   const historyOpen = useOverlays((s) => s.history)
   const cloud = useCloudItem((s) => s.item)
   const look = useLook()
+  const panelOpen = usePrefs((s) => s.panelOpen), quickBar = usePrefs((s) => s.quickBar)
   const openMap = useRef<HTMLInputElement>(null)
   const st = useEditor.getState
   const history: MenuItem[] = [
@@ -402,6 +499,11 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
     { label: 'Free camera (like the desktop app)', on: freeCam, run: () => st().set({ freeCam: !freeCam }), title: `Hold the right mouse button to look around, ${keyRow(FLY)} to fly, ${keyRow(['fly-down', 'fly-up'], '/')} down and up, ${mainKey('fly-fast')} faster, mouse wheel sets the speed` },
     { label: withKey('Zoom to selection', 'focus'), run: () => getViewer()?.focusSelection() },
     { label: 'See the whole map', run: () => getViewer()?.frameAll() },
+    null,
+    ...(compact ? [] : [
+      { label: 'Side panel', on: panelOpen, run: () => setPrefs({ panelOpen: !panelOpen }) },
+      { label: 'Quick bar', on: quickBar, run: () => setPrefs({ quickBar: !quickBar }), title: 'Nine favourite tools and pieces at the bottom of the view, on keys 1 to 9' },
+    ]),
     { label: 'Show guide grid', on: getViewer()?.gridShown ?? true, run: () => { const v = getViewer(); v?.showGrid(!v.gridShown) }, title: 'The guide lines under the map: only a guide, not part of the map' },
   ]
   const lighting: MenuItem[] = [

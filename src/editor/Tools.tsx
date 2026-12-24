@@ -13,9 +13,10 @@ import { confirmDialog } from '../ui'
 import { GroundToolOptions } from './GroundToolOptions'
 import { clearMeasure, measureText, useMeasure } from './measure'
 import { mainKey, withKey } from '../lib/keys'
+import { toolKey } from './quick'
 
 const I = (d: ReactNode) => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
-const ICONS = {
+export const ICONS = {
   select: I(<path d="M5 3l12 9-5 1 3 6-2 1-3-6-4 4z" />),
   rotate: I(<><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v5h-5" /></>),
   scale: I(<><rect x="3" y="11" width="10" height="10" /><path d="M13 11l8-8M15 3h6v6" /></>),
@@ -67,7 +68,7 @@ export function ToolStrip() {
     <div className="toolstrip" role="toolbar" aria-label="Tools" data-tour="tools">
       {TOOL_ENTRIES.map((e) => (
         <button key={e.id} className={'tool' + (active(e) ? ' on' : '') + (e.id === 'shape' || e.id === 'erase' ? ' gap' : '')}
-          title={`${withKey(e.label, 'tool-' + e.id)} · ${e.help}`} aria-label={e.label} onClick={() => chooseTool(e.id)} data-tour={e.id === 'paint' ? 'paint' : undefined}>
+          title={`${e.label}${toolKey(e.id) && ` (${toolKey(e.id)})`} · ${e.help}`} aria-label={e.label} onClick={() => chooseTool(e.id)} data-tour={e.id === 'paint' ? 'paint' : undefined}>
           {ICONS[e.id as keyof typeof ICONS]}
           <span className="tool-label">{e.short}</span>
         </button>

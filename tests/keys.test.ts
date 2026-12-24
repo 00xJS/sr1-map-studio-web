@@ -56,7 +56,7 @@ describe('changing a key', () => {
     // With Shift, a key that's held means faster.
     expect(setKey('tool-paint', 'shift+w')).toBe('Shift+W is already “Fly forward”.')
     expect(setKey('tool-paint', 'alt+3')).toMatch(/Alt\+3 is already “Go to a saved view/)
-    expect(setKey('view', '#')).toBe('1 … 9 is already “Select and move”.')
+    expect(setKey('view', '#')).toBe('1 … 9 is already “Quick bar: your nine favourite tools and pieces”.')
     expect(prefs().keys).toEqual({})
     // Freed, it can be used; and walking has keys of its own.
     setKey('tool-paint', 'j')

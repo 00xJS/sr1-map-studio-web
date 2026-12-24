@@ -28,7 +28,7 @@ it('changes the look, new maps and editing at once, and the top bar says the the
   fireEvent.change(screen.getByRole('combobox', { name: /Arrow keys/ }), { target: { value: '0.5' } })
   fireEvent.change(screen.getByRole('slider', { name: /Camera speed/ }), { target: { value: '8' } })
   fireEvent.change(screen.getByRole('combobox', { name: /Snap/ }), { target: { value: 'on' } })
-  const all = { theme: 'light', textSize: 'largest', lessMotion: true, keys: {}, players: 6, clearWeather: false, buildWith: 'site', playerName: 'Player One', nudge: 0.5, cameraSpeed: 8, snap: 'on' }
+  const all = { ...DEFAULTS, theme: 'light', textSize: 'largest', lessMotion: true, keys: {}, players: 6, clearWeather: false, buildWith: 'site', playerName: 'Player One', nudge: 0.5, cameraSpeed: 8, snap: 'on' }
   expect(prefs()).toEqual(all)
 
   fireEvent.click(button('Put everything back'))
@@ -71,10 +71,10 @@ it('takes Shift alone for a held key, and any number for the nine saved views', 
   fireEvent.click(fast())
   fireEvent.keyDown(fast(), { key: ';', code: 'Semicolon' })
   expect(keyLabel('fly-fast')).toBe('Z')
-  // A French keyboard's top row counts as the number.
+  // A French keyboard's top row counts as the number, which the quick bar has.
   fireEvent.keyDown(fast(), { key: '(', code: 'Digit5' })
-  expect(keyLabel('fly-fast')).toBe('5')
-  fireEvent.click(fast())
+  expect(screen.getByText(/^5 is already “Quick bar/)).toBeTruthy()
+  expect(keyLabel('fly-fast')).toBe('Z')
   fireEvent.keyDown(fast(), { key: 'Shift', shiftKey: true })
   fireEvent.keyUp(fast(), { key: 'Shift' })
   expect(keyLabel('fly-fast')).toBe('Shift')

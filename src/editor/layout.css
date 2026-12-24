@@ -1,0 +1,80 @@
+/* The editor's layout (EditorPage, ViewStrip, QuickBar): the side panel and the bar that sizes it, the strip along the
+   bottom, and the quick bar. --panel-w is the player's width; --side-w is what the panel really takes, for what sits
+   beside it (the chat, the history, the messages). EditorPage sets both on the page. */
+:root { --side-w: 0px; }
+.editor { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.editor-main { grid-template-columns: minmax(0, 1fr) 9px var(--side-w); }
+.editor-main.panel-away { grid-template-columns: minmax(0, 1fr); }
+.editor-main.panel-away > .side { display: none; }
+.editor.phone .editor-main { grid-template-columns: 1fr; }
+.side-grip { padding: 0; border: 0; border-inline: 1px solid var(--line); border-radius: 0; background: var(--bg-raised); cursor: col-resize; touch-action: none; display: grid; place-items: center; }
+.side-grip::after { content: ''; width: 3px; height: 36px; border-radius: 2px; background: var(--line-strong); }
+.side-grip:is(:hover, :focus-visible, .dragging) { background: var(--accent-soft); }
+.side-grip:is(:hover, :focus-visible, .dragging)::after { background: var(--accent); }
+.side-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.side-grip + .side { border-left: 0; }
+
+/* Five tabs in the narrowest panel. */
+.tabs button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; }
+/* Something is picked, while another tab is open. */
+.tabs button.picked:not(.active) { box-shadow: inset 0 2px 0 var(--accent); color: var(--text); }
+.panel[hidden] { display: none; }
+.panel > .inspector { overflow: visible; margin: -4px -14px 0; }
+.panel > .inspector > .inspector-head { top: -4px; }
+.side .picked-line { margin-top: var(--sp-2); }
+
+/* Narrow windows have the panel under the view, so there's no edge to drag. */
+@media (max-width: 900px) {
+  .editor-main, .editor-main.panel-away { grid-template-columns: minmax(0, 1fr); }
+  .editor-main.panel-away { grid-template-rows: minmax(0, 1fr); }
+  .side-grip { display: none; }
+  /* The view is short here: every tool stays within reach. */
+  .viewport .toolstrip { max-height: calc(100% - 20px); overflow-y: auto; }
+}
+
+.view-strip { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-top: 1px solid var(--line); background: var(--bar-bg); min-width: 0; }
+.view-hint { flex: 1 1 0; min-width: 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.view-strip > button, .view-strip .camera-pad { flex: none; }
+.view-strip .camera-pad { position: static; padding: 0; gap: 4px; border: 0; background: none; }
+.view-strip .camera-pad button { width: auto; min-width: 30px; height: 30px; padding: 0 8px; gap: 6px; }
+.strip-label { font-size: var(--fs-xs); }
+.view-strip .views-menu { right: 0; }
+@media (max-width: 1100px) { .strip-label { display: none; } }
+
+/* Over the bottom of the view: what's drawn on the map (badges), then the quick bar; clear of the tools on the left. */
+.view-bottom { position: absolute; left: 76px; right: 10px; bottom: 10px; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.view-bottom > * { pointer-events: auto; }
+.view-bottom .view-badges { position: static; align-self: flex-end; }
+.editor.phone .view-bottom { left: 8px; bottom: 60px; }
+.quickbar { max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.quick-edit { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; max-width: 100%; padding: 6px 10px; background: rgba(var(--glass-panel-rgb), 0.96); border: 1px solid var(--accent); border-radius: 8px; }
+.quick-places { display: flex; gap: 3px; max-width: 100%; padding: 5px; background: rgba(var(--glass-panel-rgb), 0.92); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow); }
+.quick-place { position: relative; width: 60px; flex: 0 1 auto; min-width: 32px; border-radius: 6px; }
+.quick-place.over { outline: 2px dashed var(--accent); }
+.quick-use { position: relative; width: 100%; height: 48px; padding: 3px 2px 2px; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; background: transparent; border-color: transparent; color: var(--text-muted); }
+.quick-use:hover { background: var(--bg-hover); color: var(--text); border-color: var(--line); }
+.quick-use.on { background: var(--accent-soft); color: var(--on-soft); border-color: var(--accent); }
+.quick-use.empty { border: 1px dashed var(--line-strong); }
+.quick-key { position: absolute; left: 4px; top: 2px; font-size: max(10px, calc(10px * var(--text-scale))); line-height: 1; font-weight: 700; color: var(--text-faint); }
+.quick-label { max-width: 100%; font-size: max(10px, calc(10px * var(--text-scale))); font-weight: 600; line-height: 1.1; }
+.quick-use .prefab-thumb { width: 24px; border-radius: 4px; }
+.quick-clear { position: absolute; right: -3px; top: -5px; width: 20px; height: 20px; min-width: 0; padding: 0; justify-content: center; border-radius: 50%; font-size: 10px; line-height: 1; background: var(--bg-raised); border-color: var(--accent); }
+.quick-change { flex: none; width: 26px; padding: 0; justify-content: center; background: transparent; border-color: transparent; color: var(--text-muted); }
+@media (max-width: 900px), (max-height: 780px) {
+  .view-bottom { left: 62px; }
+  .quick-use { height: 36px; }
+  .quick-label { display: none; }
+  .quick-use.empty .quick-label { display: none; }
+}
+
+/* Beside the side panel and above the quick bar, not over them: what the chat, the history and the messages are about
+   stays usable. */
+@media (min-width: 901px) {
+  .ai-chat { right: calc(var(--side-w) + 16px); bottom: 116px; max-height: min(64vh, 640px); }
+  .history-panel { right: calc(var(--side-w) + 12px); }
+  body:has(.editor) .toasts { right: calc(var(--side-w) + 16px); bottom: 116px; }
+  body:has(.ai-chat) .toasts { right: auto; left: 76px; bottom: 116px; }
+}
+/* The first map's tips stand above the quick bar, in the middle of the view. */
+.editor:not(.phone) .first-coach { bottom: 118px; }
+@media (min-width: 901px) { .editor:not(.phone) .first-coach { left: calc((100vw - var(--side-w)) / 2); width: min(620px, calc(100vw - var(--side-w) - 32px)); } }

@@ -25,7 +25,7 @@ afterEach(() => st().close())
 describe('editor shortcuts', () => {
   it('lists every action on the sheet once, and runs each of the editor\'s own', () => {
     const sheet = shortcutGroups().flatMap(([, rows]) => rows)
-    expect(sheet.map((r) => r.keys)).toEqual(expect.arrayContaining(['V / 1', '2', 'T', 'R', 'R / Shift+R', 'Enter', 'Backspace', 'W A S D', 'Arrow keys', 'Alt+1 … 9 / Shift+1 … 9', 'Ctrl+Shift+Z / Ctrl+Y']))
+    expect(sheet.map((r) => r.keys)).toEqual(expect.arrayContaining(['V', '1 … 9', 'T', 'R', 'R / Shift+R', 'Enter', 'Backspace', 'W A S D', 'Arrow keys', 'Alt+1 … 9 / Shift+1 … 9', 'Ctrl+Shift+Z / Ctrl+Y']))
     // Up and down are in the words of the arrows' row.
     const listed = [...sheet.flatMap((r) => r.ids), 'nudge-up', 'nudge-down'].sort()
     expect(listed).toEqual(KEYS.map((d) => d.id).sort())

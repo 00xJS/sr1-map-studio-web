@@ -36,12 +36,20 @@ export interface Prefs {
   cameraSpeed: number
   /** Snap when a map opens; last: as it was left (editor/store.ts remembers that). */
   snap: 'last' | 'on' | 'off'
+  /** The editor's side panel: how wide, in pixels, and whether it shows (editor/layout.ts). */
+  panelWidth: number
+  panelOpen: boolean
+  /** The quick bar's nine places, '' for an empty one (editor/quick.ts), and whether it shows. */
+  quick: string[]
+  quickBar: boolean
 }
 
 export const DEFAULTS: Readonly<Prefs> = {
   theme: 'auto', textSize: 'normal', lessMotion: false, keys: {},
   players: 10, clearWeather: true, buildWith: 'auto', playerName: '',
   nudge: 0, cameraSpeed: 5, snap: 'last',
+  panelWidth: 360, panelOpen: true,
+  quick: ['tool:select', 'tool:rotate', 'tool:scale', 'prefab:bench', 'prefab:cratestack', 'prefab:lamp', 'tool:spawn', 'tool:weapon', ''], quickBar: true,
 }
 
 /** What each text size multiplies every size by (styles.css has the same numbers). */
@@ -50,6 +58,9 @@ export const TEXT_SCALE: Record<TextSize, number> = { small: 0.93, normal: 1, la
 export const PLAYER_COUNTS = [4, 6, 8, 10, 12]
 export const NUDGE_STEPS = [0, 0.1, 0.25, 0.5, 1, 2]
 export const NAME_MAX = 40
+/** How narrow and wide the side panel goes, in pixels. */
+export const PANEL_WIDTH = { min: 300, max: 560 }
+const QUICK = /^(tool|shape|prefab|mine|game):[^\s].{0,119}$/
 
 const oneOf = <T,>(v: unknown, all: readonly T[], or: T): T => (all.includes(v as T) ? (v as T) : or)
 const flag = (v: unknown, or: boolean) => (typeof v === 'boolean' ? v : or)
@@ -61,7 +72,8 @@ export function cleanPrefs(raw: unknown): Prefs {
   if (r.keys && typeof r.keys === 'object' && !Array.isArray(r.keys)) {
     for (const [id, v] of Object.entries(r.keys)) if (Array.isArray(v) && v.length && v.length <= 4 && v.every((k) => typeof k === 'string' && !!k && k.length <= 40)) keys[id] = v
   }
-  const speed = Math.round(Number(r.cameraSpeed))
+  const speed = Math.round(Number(r.cameraSpeed)), wide = Math.round(Number(r.panelWidth))
+  const quick = Array.isArray(r.quick) && r.quick.length === d.quick.length ? r.quick.map((x) => (typeof x === 'string' && QUICK.test(x) ? x : '')) : [...d.quick]
   return {
     theme: oneOf(r.theme, ['auto', 'light', 'dark'], d.theme),
     textSize: oneOf(r.textSize, ['small', 'normal', 'large', 'largest'], d.textSize),
@@ -74,6 +86,10 @@ export function cleanPrefs(raw: unknown): Prefs {
     nudge: oneOf(r.nudge, NUDGE_STEPS, d.nudge),
     cameraSpeed: speed >= 1 && speed <= 10 ? speed : d.cameraSpeed,
     snap: oneOf(r.snap, ['last', 'on', 'off'], d.snap),
+    panelWidth: wide >= PANEL_WIDTH.min && wide <= PANEL_WIDTH.max ? wide : d.panelWidth,
+    panelOpen: flag(r.panelOpen, d.panelOpen),
+    quick,
+    quickBar: flag(r.quickBar, d.quickBar),
   }
 }
 
