@@ -69,7 +69,7 @@ export const KEYS: KeyDef[] = [
 
   edit('Map', 'save', 'Save now', 'ctrl+s'),
   edit('Map', 'versions', 'Saved versions', 'ctrl+shift+s'),
-  edit('Map', 'palette', 'Find a tool, prefab, setting or action', 'ctrl+k'),
+  edit('Map', 'palette', 'Find anything (on every page)', 'ctrl+k'),
   edit('Map', 'keys', 'Show every key', '?'),
 
   fly('fly-ahead', 'Fly forward', 'w'),

@@ -121,7 +121,8 @@ where you put them, and wooden crates can smash into boards, both read from your
 - **Bring your own models.** Import OBJ, GLB, glTF or FBX from Blender or any 3D app.
 - **Every setting when you need it.** The side panel shows what most maps need; **More settings**
   opens the rest (glass and breakables, movable props, collision, exact positions in metres), and
-  **Show all settings** in the ⋯ menu opens all of them. **Ctrl+K** finds any tool, prefab or setting.
+  **Show all settings** in the ⋯ menu opens all of them. **Ctrl+K** finds any tool, prefab or setting
+  there, and your maps, the pages and your settings on every page.
 
 ---
 

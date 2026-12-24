@@ -1,0 +1,11 @@
+/* Find anything (Ctrl+K) outside the editor: the header's button and the part of a page it leads to. */
+.find-button { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.find-button kbd { font-size: max(10px, calc(10px * var(--text-scale))); padding: 2px 5px; }
+.palette-box [role='status']:empty { display: none; }
+/* Clear of the header, which stays at the top. */
+.find-here { scroll-margin-top: 120px; }
+.find-here:focus { outline: none; }
+/* Only the glass and the key where the word would push the header's last button onto a row of its own. */
+@media (max-width: 1399px) { .find-button span { display: none; } }
+@media (max-width: 900px) { header.topnav { column-gap: 5px; } }
+@media (max-width: 480px) { header.topnav { column-gap: 4px; } .topnav .find-button { padding-inline: 5px; gap: 4px; } .find-button kbd { padding-inline: 3px; } }

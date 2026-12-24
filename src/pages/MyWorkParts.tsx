@@ -91,7 +91,7 @@ export function Bin({ items, onPutBack, onForGood }: { items: BinItem[]; onPutBa
     if (ok) onForGood(which.map((e) => e.key))
   }
   return (
-    <details className="work-bin">
+    <details className="work-bin" data-find="bin">
       <summary>Recently deleted: {items.length}, kept for 30 days</summary>
       <ul>
         {items.map((e) => (

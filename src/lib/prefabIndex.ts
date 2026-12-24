@@ -3,6 +3,9 @@
 // there show up by themselves, in new categories too.
 import { ALL_PREFABS, PREFAB_CATEGORIES } from './prefabRegistry'
 import type { Part } from './sampleKit'
+import { normalize, stem } from './words'
+
+export { normalize, stem }
 
 export interface PrefabEntry {
   /** What the Shape tool places: "prefab:<key>" or "mine:<id>" (see the store's toolShape). */
@@ -15,9 +18,6 @@ export interface PrefabEntry {
 }
 
 export const MINE = 'My prefabs'
-
-/** Lower case, no accents, words separated by single spaces. */
-export const normalize = (s: string) => ' ' + s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' '
 
 let entries: PrefabEntry[] | null = null
 export function prefabEntries(): PrefabEntry[] {
@@ -32,9 +32,6 @@ export function prefabCategories(list: { category: string }[] = prefabEntries())
   const used = new Set(list.map((e) => e.category))
   return [...PREFAB_CATEGORIES.filter((c) => used.has(c)), ...[...used].filter((c) => !PREFAB_CATEGORIES.includes(c)).sort()]
 }
-
-/** "Trees" finds "tree"; short words stay as typed. */
-export const stem = (w: string) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)
 
 /** Entries holding every word of the query, best first: names before hints, word starts before middles. */
 export function searchPrefabs<T extends { label: string; text: string }>(list: T[], query: string): T[] {

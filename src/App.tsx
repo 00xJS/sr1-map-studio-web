@@ -1,5 +1,5 @@
 import { useIsAdmin } from './lib/admin'
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { NavLink, Link, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { Dialogs, ErrorBoundary, Toasts, Avatar, Kewizzle, ZeroXJS } from './ui'
 import { accountsEnabled, hubEnabled, useUser } from './lib/backend'
@@ -14,6 +14,7 @@ import { PORTABLE, SITE_URL } from './lib/portable'
 import { AiAppHost } from './mcp/AiAppHost'
 import { UpdateNote } from './pages/UpdateNote'
 import { AutoSetup } from './pages/AutoSetup'
+import { FindAnything, FindButton } from './find/FindAnything'
 
 const Editor = lazy(() => import('./editor/EditorPage'))
 const Hub = lazy(() => import('./pages/Hub'))
@@ -57,6 +58,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <NavLink to="/settings" title={'How Map Studio looks, your own keys and what new maps start with' + (PORTABLE ? ', updates, and building maps with an AI app' : '')}>Settings</NavLink>
           {admin && <NavLink to="/admin/labels" title="Your labelling desk (only you see this)">Labels</NavLink>}
         </nav>
+        <FindButton />
         <OpenOrImport />
         {accountsEnabled && (user
           ? <Link to="/account" className="row" title="Account"><Avatar name={user.name} url={user.avatar_url} /><span className="muted">{user.name}</span></Link>
@@ -80,6 +82,9 @@ const HubOff = () => (
   </div>
 )
 
+/** A page for one map or mission. Find anything goes from one straight to another, which starts over: nothing of the last one, its undo steps above all, may stay. */
+const PerId = ({ page: Page }: { page: ComponentType }) => <Page key={useParams().id} />
+
 /** Old /hub links. */
 const ToShowcase = () => { const { id } = useParams(); return <Navigate to={id ? `/showcase/${id}` : '/showcase'} replace /> }
 
@@ -91,7 +96,7 @@ export default function App() {
       {PORTABLE && <><AiAppHost /><UpdateNote /><AutoSetup /></>}
       <Suspense fallback={<Loading />}>
         <Routes>
-          <Route path="/editor/:id" element={<ErrorBoundary label="The editor hit an error"><Editor /></ErrorBoundary>} />
+          <Route path="/editor/:id" element={<ErrorBoundary label="The editor hit an error"><PerId page={Editor} /></ErrorBoundary>} />
           <Route path="/play" element={<ErrorBoundary label="Play mode hit an error"><Play /></ErrorBoundary>} />
           <Route path="/play/s/:token" element={<ErrorBoundary label="Play mode hit an error"><Play /></ErrorBoundary>} />
           <Route path="/play/:id" element={<ErrorBoundary label="Play mode hit an error"><Play /></ErrorBoundary>} />
@@ -99,7 +104,7 @@ export default function App() {
           <Route path="/maps" element={<Shell><Catalog /></Shell>} />
           <Route path="/city" element={<Shell><ErrorBoundary label="The city page hit an error"><Suspense fallback={null}><City /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/missions" element={<Shell><ErrorBoundary label="The missions page hit an error"><Suspense fallback={null}><Missions /></Suspense></ErrorBoundary></Shell>} />
-          <Route path="/missions/:id" element={<Shell><ErrorBoundary label="The mission creator hit an error"><Suspense fallback={null}><MissionEditor /></Suspense></ErrorBoundary></Shell>} />
+          <Route path="/missions/:id" element={<Shell><ErrorBoundary label="The mission creator hit an error"><Suspense fallback={null}><PerId page={MissionEditor} /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/game-pieces" element={<Shell><ErrorBoundary label="The game pieces page hit an error"><Suspense fallback={null}><GamePiecesCheck /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/admin/labels" element={<Shell><ErrorBoundary label="The labelling desk hit an error"><Suspense fallback={null}><AdminLabels /></Suspense></ErrorBoundary></Shell>} />
           <Route path="/connect" element={<Shell><Connect /></Shell>} />
@@ -119,6 +124,7 @@ export default function App() {
       </Suspense>
       <RouteEffects />
       <OpenMap />
+      <FindAnything />
       <Dialogs />
       <Toasts />
     </>

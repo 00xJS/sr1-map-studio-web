@@ -32,24 +32,24 @@ export const ICONS = {
   measure: I(<><path d="M3 17L17 3l4 4L7 21z" /><path d="M7 13l2 2M10 10l2 2M13 7l2 2" /></>),
 }
 
-type Entry = { id: string; label: string; short: string; tool: Tool; gizmo?: GizmoMode; /** Read when shown: it can name keys. */ readonly help: string }
+type Entry = { id: string; label: string; short: string; /** Other words it's found by (Find anything). */ words: string; tool: Tool; gizmo?: GizmoMode; /** Read when shown: it can name keys. */ readonly help: string }
 /** "press R (Shift+R) to turn it, "; nothing when turning has no key. */
 const turnKeys = () => { const [on, back] = [mainKey('turn'), mainKey('turn-back')]; return on ? `press ${on}${back ? ` (${back})` : ''} to turn it, ` : '' }
 
 export const TOOL_ENTRIES: Entry[] = [
-  { id: 'select', label: 'Select and move', short: 'Move', tool: 'select', gizmo: 'translate', help: 'Click to select; drag the arrows to move.' },
-  { id: 'rotate', label: 'Rotate', short: 'Turn', tool: 'select', gizmo: 'rotate', help: 'Drag the rings to turn the selection.' },
-  { id: 'scale', label: 'Scale', short: 'Size', tool: 'select', gizmo: 'scale', help: 'Drag to resize the selection.' },
-  { id: 'shape', label: 'Shape', short: 'Shape', tool: 'shape', get help() { return `A see-through preview follows your mouse: ${turnKeys()}click to place.` } },
-  { id: 'sculpt', label: 'Terrain', short: 'Terrain', tool: 'sculpt', help: 'Drag on a terrain to sculpt it.' },
-  { id: 'road', label: 'Road', short: 'Road', tool: 'road', get help() { return `Click points for a road, ${mainKey('road-finish')} to finish.` } },
-  { id: 'paint', label: 'Paint bucket', short: 'Paint', tool: 'paint', help: 'Click a surface to paint it with the chosen texture.' },
-  { id: 'pick', label: 'Eyedropper', short: 'Pick', tool: 'pick', help: 'Click a surface to pick up its texture.' },
-  { id: 'spawn', label: 'Spawns & markers', short: 'Spawn', tool: 'spawn', help: 'Click the map to place a spawn or marker.' },
-  { id: 'weapon', label: 'Weapon', short: 'Weapon', tool: 'weapon', help: 'Click the map to place a weapon pickup.' },
-  { id: 'light', label: 'Light', short: 'Light', tool: 'light', help: 'Click the map to place a light.' },
-  { id: 'erase', label: 'Eraser', short: 'Erase', tool: 'erase', help: 'Click anything to delete it.' },
-  { id: 'measure', label: 'Measure', short: 'Measure', tool: 'measure', help: 'Click two points to see how far apart they are, in metres.' },
+  { id: 'select', label: 'Select and move', short: 'Move', words: 'pick choose drag', tool: 'select', gizmo: 'translate', help: 'Click to select; drag the arrows to move.' },
+  { id: 'rotate', label: 'Rotate', short: 'Turn', words: 'turn spin angle', tool: 'select', gizmo: 'rotate', help: 'Drag the rings to turn the selection.' },
+  { id: 'scale', label: 'Scale', short: 'Size', words: 'resize size bigger smaller', tool: 'select', gizmo: 'scale', help: 'Drag to resize the selection.' },
+  { id: 'shape', label: 'Shape', short: 'Shape', words: 'box wall cube block floor ramp stairs prefab', tool: 'shape', get help() { return `A see-through preview follows your mouse: ${turnKeys()}click to place.` } },
+  { id: 'sculpt', label: 'Terrain', short: 'Terrain', words: 'hill ground height landscape', tool: 'sculpt', help: 'Drag on a terrain to sculpt it.' },
+  { id: 'road', label: 'Road', short: 'Road', words: 'street path', tool: 'road', get help() { return `Click points for a road, ${mainKey('road-finish')} to finish.` } },
+  { id: 'paint', label: 'Paint bucket', short: 'Paint', words: 'texture colour color material', tool: 'paint', help: 'Click a surface to paint it with the chosen texture.' },
+  { id: 'pick', label: 'Eyedropper', short: 'Pick', words: 'copy texture colour color', tool: 'pick', help: 'Click a surface to pick up its texture.' },
+  { id: 'spawn', label: 'Spawns & markers', short: 'Spawn', words: 'start point player respawn flag garage car vehicle pickup', tool: 'spawn', help: 'Click the map to place a spawn or marker.' },
+  { id: 'weapon', label: 'Weapon', short: 'Weapon', words: 'gun ammo pickup', tool: 'weapon', help: 'Click the map to place a weapon pickup.' },
+  { id: 'light', label: 'Light', short: 'Light', words: 'lamp bulb glow', tool: 'light', help: 'Click the map to place a light.' },
+  { id: 'erase', label: 'Eraser', short: 'Erase', words: 'delete remove rubber', tool: 'erase', help: 'Click anything to delete it.' },
+  { id: 'measure', label: 'Measure', short: 'Measure', words: 'distance ruler length metres', tool: 'measure', help: 'Click two points to see how far apart they are, in metres.' },
 ]
 
 export function chooseTool(id: string) {

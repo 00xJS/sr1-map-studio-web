@@ -13,7 +13,8 @@ import { HistoryPanel } from './HistoryPanel'
 import { FirstMapCoach } from './FirstMapCoach'
 import { ShortcutsOverlay } from './ShortcutsOverlay'
 import { VersionsDialog } from './VersionsDialog'
-import { CommandPalette, type PaletteActions } from './CommandPalette'
+import { EditorEntries, type PaletteActions } from './CommandPalette'
+import { leaveEditor } from './leave'
 import { toggleOverlay, useOverlays } from './overlays'
 import { useMenuKeys } from './menuKeys'
 import { useCloudItem } from './cloudItem'
@@ -35,7 +36,7 @@ import { nameApart } from '../lib/myWork'
 import { py } from '../lib/py'
 import { accountsEnabled, hubEnabled } from '../lib/backend'
 import { AI_AVAILABLE } from '../lib/portable'
-import { confirmDialog, modalOpen, toast, toastError } from '../ui'
+import { modalOpen, toast, toastError } from '../ui'
 import { useNarrow } from '../lib/touch'
 import { openMapFiles } from '../lib/mapFolder/store'
 import { onQueued, queueEdits, takeEdits, type PendingEdits } from '../lib/pendingEdits'
@@ -260,7 +261,7 @@ function Editor() {
       {overlays.history && <HistoryPanel />}
       {overlays.versions && <VersionsDialog />}
       {overlays.keys && <ShortcutsOverlay />}
-      {overlays.palette && <CommandPalette actions={actions} />}
+      <EditorEntries actions={actions} />
       <FirstMapCoach />
       <BusyLock editor={root} />
     </div>
@@ -546,10 +547,7 @@ function TopBar({ actions, compact }: { actions: PaletteActions; compact: boolea
     e.preventDefault()
     leaveFor('/')
   }
-  const leaveFor = (to: string) => {
-    if (useEditor.getState().saveProblem !== 'failed') { navigate(to); return }
-    void confirmDialog('Leave without saving?', "Your last changes to this map couldn't be saved. Download a backup first (the note under the top bar), or they may be lost.", { confirm: 'Leave anyway', danger: true }).then((yes) => { if (yes) navigate(to) })
-  }
+  const leaveFor = (to: string) => leaveEditor(() => navigate(to))
   return (
     <div className="editor-bar">
       <div className="bar-group">

@@ -129,7 +129,7 @@ export function MyWork({ work, show, actions, intro, refresh }: { work: Work; sh
           </select>
         )}
         <button onClick={() => setOpen('folders')}>Folders…</button>
-        <button onClick={() => setOpen('backup')}>Back up everything…</button>
+        <button data-find="backup" onClick={() => setOpen('backup')}>Back up everything…</button>
       </div>
 
       {!all.length ? <p className="muted">{show === 'maps' ? 'No maps yet.' : show === 'missions' ? 'No missions yet.' : 'No maps or missions yet.'}</p>

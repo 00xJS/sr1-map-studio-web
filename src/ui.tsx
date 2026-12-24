@@ -103,14 +103,17 @@ export function Modal(props: { title: ReactNode; onClose?: () => void; children:
   const box = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const onClose = useRef(props.onClose)
+  // Where the keyboard was, noted before a field with autoFocus takes it as the dialog appears; and where it went.
+  const [before] = useState(() => document.activeElement as HTMLElement | null)
+  const started = useRef<HTMLElement | null>(null)
   onClose.current = props.onClose
   useEffect(() => {
     const me = Symbol('modal')
     modalStack.push(me)
-    const before = document.activeElement as HTMLElement | null
     // First focus: whatever asked for it (autoFocus), else the first control, else the dialog itself.
     const el = box.current
-    if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>('[autofocus]') ?? el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus()
+    if (el && !el.contains(document.activeElement)) (started.current ?? el.querySelector<HTMLElement>('[autofocus]') ?? el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus()
+    started.current = document.activeElement as HTMLElement | null
     const onKey = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== me) return
       if (e.key === 'Escape') { e.stopPropagation(); onClose.current?.(); return }
@@ -127,7 +130,7 @@ export function Modal(props: { title: ReactNode; onClose?: () => void; children:
       modalStack.splice(modalStack.indexOf(me), 1)
       if (before?.isConnected) before.focus()
     }
-  }, [])
+  }, [before])
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !props.keepOpen) props.onClose?.() }}>
       <div ref={box} tabIndex={-1} className={'modal' + (props.wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-labelledby={titleId}>

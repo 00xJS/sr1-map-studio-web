@@ -15,8 +15,9 @@ import { runQuick } from './quick'
 import { showPicked } from './layout'
 import { NUDGE_KEYS, nudge, nudgeDirection } from './act/nudge'
 import { toast, toastError } from '../ui'
-import { FLY, NUDGE, RUN, comboOf, keyDef, keyLabel, keyRow, mainKey, pressedAction, type KeyGroup } from '../lib/keys'
+import { FLY, NUDGE, RUN, keyDef, keyLabel, keyRow, mainKey, pressedAction, type KeyGroup } from '../lib/keys'
 import { prefs } from '../lib/prefs'
+import { fieldsOwn, typingIn } from '../lib/typing'
 
 type St = ReturnType<typeof useEditor.getState>
 /** `id`: the action pressed (keys.ts). */
@@ -174,27 +175,14 @@ const RUNS = new Map(SHORTCUTS.filter((s) => s.run).flatMap((s) => (s.ids.includ
 /** The actions the editor's key handler runs. */
 export const RUN_HERE = [...RUNS.keys()]
 
-/** Inputs with no text in them: a tick box just clicked mustn't swallow Ctrl+Z. */
-const NO_TEXT = new Set(['checkbox', 'radio', 'color', 'button', 'file', 'range'])
-
-/** Ctrl keys that edit the text being typed. */
-const TEXT_KEYS = /^ctrl\+(shift\+)?([acvxzy]|arrow\w+|home|end|backspace|delete|enter)$/
-
 /** The editor's key handler: runs the action the press is for (keys.ts pressedAction). */
 export function handleKey(e: KeyboardEvent, st: St) {
-  const t = e.target as HTMLElement
-  const input = t.tagName === 'INPUT', kind = (t as HTMLInputElement).type
-  const typing = t.tagName === 'TEXTAREA' || t.isContentEditable === true || (input && !NO_TEXT.has(kind))
-  // A list picks by letter and arrow, a slider and radio buttons move by arrow: only Ctrl keys are the editor's there.
-  const field = t.tagName === 'SELECT' || (input && (kind === 'range' || kind === 'radio'))
-  const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey
-  if ((typing || field) && !ctrl) return false
-  if (typing && TEXT_KEYS.test(comboOf(e))) return false
+  if (fieldsOwn(e)) return false
   // While placing shapes, the keys that turn the preview come first.
   const id = pressedAction(e, st.tool === 'shape' ? ['shape', 'edit'] : ['edit']), s = id && RUNS.get(id)
   if (!s) return false
   const c: Ctx = { e, st, id }
-  if ((typing && !s.whileTyping) || (s.when && !s.when(c))) return false
+  if ((!s.whileTyping && typingIn(e)) || (s.when && !s.when(c))) return false
   if (!s.shared) e.preventDefault()
   // A job like Fix all is editing the map: the editor's own keys (Ctrl+Z included) wait; the browser's still work.
   if (!st.locked) s.run!(c)

@@ -29,6 +29,7 @@ import { itemPaths, type ShareDoc } from './share'
 import { ShareRejected, fetchShare, getBoard, getGhost, readShare, recordPlay, reportShare, submitTime, type BoardRow } from './shareApi'
 import { TouchControls, touchFirst } from './TouchControls'
 import { RUN, hints, keyRow, mainKey } from '../lib/keys'
+import { useFind } from '../find/store'
 import './play.css'
 
 const ReportDialog = lazy(() => import('../pages/HubMap').then((m) => ({ default: m.ReportDialog })))
@@ -331,6 +332,8 @@ function PlayView({ project, mapKey, shared, back, token, start: startLink }: So
   const toggleGhost = (on: boolean) => { setGhostOn(on); store?.setItem(GHOST_ON_KEY, on ? 'on' : 'off') }
   const s = session.current
   const playing = phase === 'playing' && s
+  // Find anything stays shut during a run: its key may be one of the game's, and it would take the mouse.
+  useEffect(() => { useFind.setState({ playing: phase === 'playing' }); return () => useFind.setState({ playing: false }) }, [phase])
   const hasTimed = runs.some((r) => timed(r.mode))
 
   return (

@@ -16,15 +16,15 @@ const DesktopSettings = PORTABLE ? lazy(() => import('./DesktopSettings')) : nul
 const THEMES: ThemeMode[] = ['auto', 'dark', 'light']
 const SIZES: [TextSize, string][] = [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['largest', 'Largest']]
 
-/** A setting's name (and a word about it) beside its control. */
+/** A setting's name (and a word about it) beside its control. Find anything leads to it by that name (find/siteEntries.ts). */
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return <label className="set-row"><span className="set-name">{label}{hint && <span className="set-hint">{hint}</span>}</span>{children}</label>
+  return <label className="set-row" data-find={label}><span className="set-name">{label}{hint && <span className="set-hint">{hint}</span>}</span>{children}</label>
 }
 
 /** The same for a row of buttons, where a click on the name should press none of them. */
 function Picks<T extends string>({ label, hint, all, value, onPick }: { label: string; hint?: ReactNode; all: [T, string][]; value: T; onPick: (v: T) => void }) {
   return (
-    <div className="set-row" role="group" aria-label={label}>
+    <div className="set-row" role="group" aria-label={label} data-find={label}>
       <span className="set-name">{label}{hint && <span className="set-hint">{hint}</span>}</span>
       <span className="row wrap set-picks">{all.map(([v, name]) => <Choice key={v} on={v === value} onClick={() => onPick(v)}>{name}</Choice>)}</span>
     </div>
