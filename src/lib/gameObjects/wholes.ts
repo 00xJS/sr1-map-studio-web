@@ -12,7 +12,7 @@ import type { CityGroup, CityModule, CityStructure, ModulePart, PlacementRule, S
 import { OPEN_SIDE } from './eyeCover'
 import type { GameObjectEntry } from './indexer'
 import { identify, type GameIdentity } from './identity'
-import type { Library } from './placement'
+import { NEEDS_SHARE, type Library } from './placement'
 
 type Rule = (e: GameObjectEntry) => PlacementRule
 /** What each model is: identify(), with the player's corrections on top. */
@@ -32,6 +32,15 @@ export function partnerSpots(e: GameObjectEntry, need: string, lib: Library): Sp
   const own = (e.assembly ?? []).filter((a) => a.id === need).map((a): Spot => ({ at: a.at, yaw: a.yaw }))
   if (own.length) return own
   return (lib.get(need)?.assembly ?? []).filter((a) => a.id === e.id).map((a) => ({ at: local([-a.at[0], -a.at[1], -a.at[2]], a.yaw), yaw: -a.yaw }))
+}
+
+/**
+ * The places of `need` that `e` is never without: all of its own the game nearly always fills (both wheels a wrecked
+ * van has left), but only one of a whole it is part of.
+ */
+export function neededSpots(e: GameObjectEntry, need: string, lib: Library): Spot[] {
+  const own = (e.assembly ?? []).filter((a) => a.id === need && a.share >= NEEDS_SHARE)
+  return own.length ? own.map((a) => ({ at: a.at, yaw: a.yaw })) : partnerSpots(e, need, lib).slice(0, 1)
 }
 
 /** Things that only make sense on water: a set cut round a pond comes without its water. */
@@ -91,7 +100,8 @@ function completeOnce(parts: ModulePart[], lib: Library, rule: Rule, who: Who): 
     if (q.layer === 'ground') return false
     return onto(p, e, q, f, TOUCH + e.size[0] / 2)
   })
-  const spotsOf = (p: ModulePart, e: GameObjectEntry, need: string) => partnerSpots(e, need, lib).map((s) => { const [x, y, z] = world(s.at, p.yaw * RAD); return { at: [p.at[0] + x, p.at[1] + y, p.at[2] + z] as [number, number, number], yaw: p.yaw + s.yaw / RAD } })
+  const inPlace = (p: ModulePart, spots: Spot[]) => spots.map((s) => { const [x, y, z] = world(s.at, p.yaw * RAD); return { at: [p.at[0] + x, p.at[1] + y, p.at[2] + z] as [number, number, number], yaw: p.yaw + s.yaw / RAD } })
+  const spotsOf = (p: ModulePart, e: GameObjectEntry, need: string) => inPlace(p, partnerSpots(e, need, lib))
   /** Whether a partner (or another model of its name) is at one of these spots. */
   const there = (p: ModulePart, need: string, spots: Spot[]) => {
     const name = who(lib.get(need)!).name
@@ -112,10 +122,14 @@ function completeOnce(parts: ModulePart[], lib: Library, rule: Rule, who: Who): 
       if (!n) continue
       if (who(n).role === 'building') { if (!onShell(p, e)) gone.add(p); continue }
       const spots = spotsOf(p, e, need)
-      if (there(p, need, spots)) continue
-      if (!spots.length || added >= parts.length) { gone.add(p); break }
-      out.push({ id: need, at: spots[0].at.map(r2) as [number, number, number], yaw: Math.round(spots[0].yaw * 10) / 10, layer: p.layer === 'shell' ? 'kit' : p.layer })
-      added++
+      const some = there(p, need, spots)
+      if (!some && (!spots.length || added >= parts.length)) { gone.add(p); break }
+      // Of a whole it is part of, one place will do; of its own parts, every one it is never without.
+      const missing = inPlace(p, neededSpots(e, need, lib)).filter((s) => !there(p, need, [s]))
+      for (const s of some && !e.assembly?.some((a) => a.id === need) ? [] : missing) {
+        out.push({ id: need, at: s.at.map(r2) as [number, number, number], yaw: Math.round(s.yaw * 10) / 10, layer: p.layer === 'shell' ? 'kit' : p.layer })
+        added++
+      }
     }
   }
   // What was left out takes what can't be without it along.

@@ -24,7 +24,7 @@ import { catalogEntry, withCorrections, type CatalogEntry } from './catalog'
 import { sameKind } from './placeholders'
 import { ALL_PREFABS } from '../prefabRegistry'
 import { cityModules, groups, structures, type EdgeKind, type PlacementRule, type Side } from './cityModules'
-import { ON_WATER, partnerSpots } from './wholes'
+import { ON_WATER, neededSpots, partnerSpots } from './wholes'
 import { sinkOf } from './stand'
 import { checkedOf } from './checked'
 
@@ -741,10 +741,9 @@ export class GamePieces {
   private withPartners(e: GameObjectEntry, label: string, at: Vec3, rot: number, copies = 1): Part[] {
     const out = [exactStandIn(e, label, at, rot, undefined, this.ext.get(e.id))]
     for (const id of this.rule?.(e).needs ?? []) {
-      const q = this.byId.get(id), spots = partnerSpots(e, id, this.byId)
+      const q = this.byId.get(id), spots = neededSpots(e, id, this.byId)
       if (!q) continue
-      // (All of its own: four wheels, two trestles. Of a whole it is part of, it has one place.)
-      for (const a of e.assembly?.some((p) => p.id === id) ? spots : spots.slice(0, 1)) {
+      for (const a of spots) {
         const [dx, dz] = turn(-a.at[0] * M, a.at[2] * M, rot)
         out.push(exactStandIn(q, label, [at[0] + dx, at[1] + a.at[1] * M, at[2] + dz], rot + (a.yaw * 180) / Math.PI, undefined, this.ext.get(id)))
         this.spend(q.tris * copies, q.tex)

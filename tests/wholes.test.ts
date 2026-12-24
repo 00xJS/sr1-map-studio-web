@@ -41,6 +41,15 @@ describe('pieces with their partners', () => {
     expect(again.parts).toBe(c.parts)
   })
 
+  it('puts back every wheel the game always gives a wreck, the ones already there left alone', () => {
+    const wheel = (z: number, share = 1) => ({ id: 'wheel', at: [-0.9, -0.3, z] as [number, number, number], yaw: 0, share })
+    const V = lib(entry('van', [2, 6, 2], { assembly: [wheel(2), wheel(-2), { ...wheel(2, 0.5), at: [0.9, -0.3, 2] }] }), entry('wheel', [0.3, 0.8, 0.8]))
+    const r = rules({ van: { needs: ['wheel'] } }), at = (ps: ModulePart[]) => ps.filter((p) => p.id === 'wheel').map((p) => p.at[2])
+    expect(at(completeParts([part('van', [0, 0.3, 0])], V, r).parts)).toEqual([2, -2])
+    const c = completeParts([part('van', [0, 0.3, 0]), part('wheel', [-0.9, 0, -2])], V, r)
+    expect([c.added, c.dropped, at(c.parts)]).toEqual([1, 0, [-2, 2]])
+  })
+
   it('leaves out a building\'s own piece where its building isn\'t', () => {
     const c = completeParts([part('hull', [0, 0, 0], 'shell'), part('sill', [5, 3, 0], 'kit'), part('sill', [12, 3, 0], 'kit')], L, rule)
     expect(c.parts.map((p) => p.at[0])).toEqual([0, 5])
