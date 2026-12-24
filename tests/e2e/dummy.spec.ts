@@ -32,10 +32,11 @@ test('places a dummy and changes its pose', async ({ page }) => {
   await expect(page.getByText(/1 of 12 in this map/)).toBeVisible()
 
   // Its panel: the stand-in (no game folder here), and another pose built in place.
+  await row.dblclick()
+  await page.getByRole('button', { name: 'Change it' }).click()
   const panel = page.getByRole('region', { name: 'Selected' })
   await expect(panel.getByText('Decoy dummy')).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Build from my game' })).toBeVisible()
-  await row.dblclick()
   await page.waitForTimeout(800)
   // Back a little, to see all of it.
   const view = (await page.locator('canvas').first().boundingBox())!
