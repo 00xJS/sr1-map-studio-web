@@ -22,7 +22,7 @@ async function defaultShapeTextures(): Promise<{ files: Record<string, FileRef>;
   return { files: { [top.vpath]: top.ref, [side.vpath]: side.ref }, top: top.vpath, side: side.vpath }
 }
 
-async function storeShape(shape: Shape) {
+export async function storeShape(shape: Shape) {
   const text = shapeObj(shape)
   const stored = await storeFile(tagRecipe(new Blob([text], { type: 'model/obj' }), { kind: 'shape', shape }), `${shape.kind}.obj`)
   cacheModel(stored.vpath, parseObj(text))

@@ -189,7 +189,9 @@ function ObjectList() {
   )
   return (
     <div className="section">
-      <span className="section-title">In your map ({total})</span>
+      <div className="row between"><span className="section-title">In your map ({total})</span>
+        {project.scene_items.length > 1 && <button className="sm quiet" onClick={() => { chooseTool('select'); useEditor.getState().set({ placeMode: 'box' }) }} title="Draw a box in the view to pick everything wholly inside it (or hold Shift and drag)">Pick with a box</button>}
+      </div>
       {(total > 10 || query) && (
         <div className="row">
           <input type="search" className="grow" value={query} placeholder="Find by name, weapon or layer…" aria-label="Find in your map" onChange={(e) => setQuery(e.target.value)}

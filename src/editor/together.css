@@ -1,0 +1,4 @@
+/* Several objects at once: their shared settings (Together.tsx) and the box drawn round them (viewer/boxPick.ts). */
+.together-size { align-items: flex-end; gap: 8px; }
+.together-size > .field { flex: 1; min-width: 0; }
+.pick-box { position: absolute; z-index: 3; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 2px; pointer-events: none; }

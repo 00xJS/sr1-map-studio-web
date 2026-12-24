@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { attachLook } from './look'
 import { Viewer } from './Viewer'
-import { breakMerge, setThumbnailProvider, thingKey, useEditor } from './store'
+import { breakMerge, groupOf, selectedItems, setThumbnailProvider, thingKey, useEditor } from './store'
 import { addLight, addMarker, addPrefab, addShape, placeAsset, removeTarget } from './actions'
 import { paintAt, pickAt } from './paint'
 import { ToolOptions, ToolStrip, chooseTool } from './Tools'
@@ -255,6 +255,15 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
         st.select(sel)
         if (sel) showPicked()
       },
+      onBox(items, additive) {
+        const st = useEditor.getState()
+        st.set({ placeMode: null })
+        if (!items.length) { toast('Nothing is wholly inside that box.', 'info', 2200); return }
+        // A group is picked whole, as with a click.
+        const picked = items.flatMap((i) => groupOf(st.project, i))
+        st.selectItems(additive ? [...selectedItems(), ...picked] : picked)
+        showPicked()
+      },
       onFlySpeed(speed) { toast(`Free camera speed: ${fmtM(toMetres(speed, useEditor.getState().project?.settings.world_scale))} a second`, 'info', 1200) },
       onTransformMany(updates, done) {
         useEditor.getState().update('Move objects', (d) => {
@@ -377,7 +386,7 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
       <PrefabBrowser />
       {placeMode && (
         <div className="viewport-banner">
-          {placeMode === 'marker' ? 'Click the map to place a marker' : placeMode === 'light' ? 'Click the map to place a light' : placeMode === 'decal' ? 'Click a wall to stick your tag on it (as many as you like)' : 'Click a triangle to pick its collision face'}
+          {placeMode === 'marker' ? 'Click the map to place a marker' : placeMode === 'light' ? 'Click the map to place a light' : placeMode === 'box' ? 'Draw a box round the objects to pick' : placeMode === 'decal' ? 'Click a wall to stick your tag on it (as many as you like)' : 'Click a triangle to pick its collision face'}
           <button className="sm" onClick={() => useEditor.getState().set({ placeMode: null })}>{withKey('Done', 'back')}</button>
         </div>
       )}

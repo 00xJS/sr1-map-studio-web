@@ -43,8 +43,8 @@ drop-offs and lights already placed. Start one and change anything.
   becomes a cut-out with the background removed.
 - **Tag the walls.** Write graffiti in spray, bubble, stencil or marker style, or stick on any
   picture, then click a wall to put it there.
-- **Pick several things at once** (Shift+click), move and turn them together, group them, copy
-  and paste them, even into another map.
+- **Pick several things at once** (Shift+click, or a box drawn with Shift held). Move, turn, resize
+  and paint them together, group them, copy and paste them, even into another map.
 - **Save your own pieces.** Built a street corner you like? Save it as *My prefab* and drop it into
   any map.
 - **Physics props.** Pick any object or model and make it a light crate, something heavy, a tire

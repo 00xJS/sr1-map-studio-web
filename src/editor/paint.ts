@@ -62,7 +62,7 @@ export function swatchThumb(s: Swatch): Promise<string | null> {
 }
 
 const files = new Map<string, Promise<File>>()
-function swatchFile(s: Exclude<Swatch['source'], { kind: 'file' }>, key: string): Promise<File> {
+function madeFile(s: Exclude<Swatch['source'], { kind: 'file' }>, key: string): Promise<File> {
   let f = files.get(key)
   if (!f) {
     f = s.kind === 'library'
@@ -104,7 +104,7 @@ export const paintMaterial = command(async (e: Edits, index: number, mat: string
     })
     return
   }
-  const file = await swatchFile(swatch.source, swatch.key)
+  const file = await madeFile(swatch.source, swatch.key)
   // Not on a map opened while it loaded (an AI reply mid-way when the map changed, too).
   stillCurrent(run)
   await e.quietly(() => act.assignTexture(index, mat, file, swatch.surface, run))
@@ -118,4 +118,10 @@ export async function pickAt(index: number, face: number): Promise<Swatch | null
   const vpath = isCustomNative(it) ? it.glass_custom_texture : it.textures?.[mat]
   if (!vpath) return null
   return { key: 'file:' + vpath, label: niceName(vpath), surface: it.surface_ids?.[mat] ?? 0, source: { kind: 'file', vpath } }
+}
+
+/** The picture of a generated or library swatch. */
+export const swatchFile = (s: Swatch): Promise<File> => {
+  if (s.source.kind === 'file') throw new Error('Already a file in the map.')
+  return madeFile(s.source, s.key)
 }

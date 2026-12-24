@@ -131,6 +131,7 @@ export const SHORTCUTS: Shortcut[] = [
     },
   }), 'what', { enumerable: true, get: () => `Move the selection${prefs().nudge ? ` ${prefs().nudge} m` : ' one snap step'} (${mainKey('nudge-up')} / ${mainKey('nudge-down')}: up and down)` }),
   mouse('Shift+click', 'Add to selection', 'Editing', 'canvas'),
+  mouse('Shift+drag', 'Draw a box: pick everything wholly inside it', 'Editing', 'canvas'),
   row('back', {
     run: ({ st }) => {
       if (st.tool !== 'select' || st.placeMode) chooseTool('select')

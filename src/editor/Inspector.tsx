@@ -11,11 +11,13 @@ import { niceName, paintMaterial } from './paint'
 import { addQuick, quickFor } from './quick'
 import { ArrangePanel } from './ArrangePanel'
 import { More } from './More'
+import { TexThumb } from './TexThumb'
+import { SimilarButtons, TogetherPanel } from './Together'
 import { Check, Field, FileButton, NumberInput, Status, Vec3Input, confirmDialog, toast, toastError, useBusy } from '../ui'
 import { statusParen, triedInGame } from '../lib/featureStatus'
 import { catalogs } from '../lib/catalogs'
 import { MAX_TRIGGER_FIRES } from '../lib/levels'
-import { loadModel, textureUrl } from '../lib/assets'
+import { loadModel } from '../lib/assets'
 import { MARKER_HINTS, SIMPLE_MARKERS, markerLabel } from '../lib/labels'
 import { PIMP_EXIT, isCustomNative, isGlass, isProp, markerYaw, setMarkerType, type Light, type Marker, type Project, type SceneItem, type Vec3 } from '../lib/project'
 import { RETAIL_MARKER_TYPES } from '../lib/retailModes'
@@ -100,13 +102,6 @@ export function SelectionInspector() {
 
 // ---------------- an object ----------------
 
-function TexThumb({ path }: { path: string }) {
-  const project = useEditor((s) => s.project)
-  const [url, setUrl] = useState<string | null>(null)
-  useEffect(() => { setUrl(null); if (path) textureUrl(project, path).then(setUrl).catch(() => setUrl(null)) }, [path])
-  return url ? <img className="tex-thumb" src={url} alt="" /> : <span className="tex-thumb" />
-}
-
 /** "Save as my prefab": names the picked objects and keeps them to place again in any map. */
 function SaveMine({ indices, suggest }: { indices: number[]; suggest: string }) {
   const [name, setName] = useState<string | null>(null)
@@ -154,8 +149,10 @@ function MultiInspector({ indices }: { indices: number[] }) {
         </div>
         <LayerField indices={indices} />
         <SaveMine indices={indices} suggest={grouped ? 'My group' : 'My piece'} />
-        <span className="faint small">{grouped ? 'A group: clicking any part picks the whole group. ' : ''}Drag the arrows to move them together. Shift+click an object to add or remove it.</span>
+        <SimilarButtons indices={indices} />
+        <span className="faint small">{grouped ? 'A group: clicking any part picks the whole group. ' : ''}Drag the arrows to move them together. Shift+click an object to add or remove it, or hold Shift and draw a box.</span>
       </div>
+      <TogetherPanel indices={indices} />
       <ArrangePanel pieces={new Set(items.map((it, k) => it.group ?? '#' + k)).size} />
       <div className="section">
         <span className="section-title">Picked</span>
@@ -190,7 +187,8 @@ function ObjectInspector({ it, index }: { it: SceneItem; index: number }) {
           <SaveMine indices={[index]} suggest={it.name} />
           {quick && <button className="sm quiet start" onClick={() => addQuick(quick)} title="Another of these with one key: it goes on the quick bar at the bottom of the view">+ Add to quick bar</button>}
         </div>
-        <span className="faint small">Drag the coloured arrows in the view to move it. Shift+click other objects to pick several.</span>
+        <span className="faint small">Drag the coloured arrows in the view to move it. Shift+click other objects to pick several, or hold Shift and draw a box round them.</span>
+        <SimilarButtons indices={[index]} />
         {it.game_object && <span className="small muted">From your game files: usable in your own maps, not shareable (share links and the Showcase leave it out; backups carry only where it came from).</span>}
       </div>
 

@@ -1,10 +1,11 @@
 // What the editor adds to Find anything (Ctrl+K, src/find) while a map is open: its tools and keys (shortcuts.ts),
 // every prefab, the settings in the side panel's tabs and the top bar's actions.
 import { useEffect, useRef } from 'react'
-import { useEditor, type SideTab } from './store'
+import { selectedItems, useEditor, type SideTab } from './store'
 import { SHORTCUTS } from './shortcuts'
 import { TOOL_ENTRIES, chooseTool } from './Tools'
-import { openTab } from './layout'
+import { openTab, showPicked } from './layout'
+import { similarItems } from './actions'
 import { toolKey } from './quick'
 import { toggleOverlay } from './overlays'
 import { getViewer } from './Viewport'
@@ -103,6 +104,8 @@ function commands(a: PaletteActions): Entry[] {
     flip('plan', 'Plan view (from straight above)', 'plan'), flip('mirror', 'Mirror mode (edits copied across the middle)', 'mirror'),
     { id: 'view-save', label: 'Save this camera view', group: 'Actions', words: 'camera bookmark', run: () => { const n = saveCurrentView(); if (n) toast(`Saved as ${n}.`, 'ok', 1800) } },
     { id: 'view-list', label: 'Saved camera views', group: 'Actions', words: 'camera bookmark go to', ...keyed('view'), run: () => useSavedViews.setState({ open: true }) },
+    { id: 'box', label: 'Pick with a box', group: 'Actions', words: 'select several many drag marquee area', hint: 'or Shift+drag in the view', run: () => { chooseTool('select'); st().set({ placeMode: 'box' }) } },
+    { id: 'similar', label: 'Select all like what\'s picked', group: 'Actions', words: 'same similar every copies', hint: 'an object picked', run: () => { const p = st().project, now = selectedItems(); if (p && now.length) { st().selectItems(similarItems(p, now, 'kind')); showPicked() } else toast('Pick an object first.', 'info', 1800) } },
     { id: 'align-x', label: 'Line up along X (middles)', group: 'Actions', hint: several, run: () => alignSelected(0, 'mid') },
     { id: 'align-z', label: 'Line up along Z (middles)', group: 'Actions', hint: several, run: () => alignSelected(2, 'mid') },
     { id: 'align-y', label: 'Level the bottoms', group: 'Actions', hint: several, run: () => alignSelected(1, 'min') },

@@ -26,6 +26,8 @@ import { itemLook, lookContext } from './gameMaterial'
 import { NOON, type GameLight } from '../lib/gameLight'
 import { cappedFog, installFogCap } from './fogCap'
 import { syncVehicle } from './vehicleModels'
+import { attachBoxPick, insideRect } from './viewer/boxPick'
+import { isRamps } from '../lib/rampModel'
 import { hiddenSet, layerHidden } from '../lib/layers'
 import { Rain } from './rain'
 import { itemFromGame } from '../lib/gameObjects/policy'
@@ -85,6 +87,8 @@ export interface ViewerEvents {
   onErase(target: NonNullable<ViewOptions['selection']>): void
   /** The gizmo moved several objects at once. */
   onTransformMany?(updates: { index: number; position: Vec3; rotation: Vec3; scale: number }[], done: boolean): void
+  /** A box was drawn: the objects wholly inside it. */
+  onBox?(items: number[], additive: boolean): void
   /** Free camera: the flying speed changed (mouse wheel). */
   onFlySpeed?(unitsPerSecond: number): void
 }
@@ -206,6 +210,17 @@ export class Viewer {
     this.gizmo.addEventListener('objectChange', () => this.emitTransform(false))
     this.loaded.onLoad = () => this.requestRender()
     this.bindInput()
+    this.offBox = attachBoxPick({
+      host, canvas: this.renderer.domElement,
+      starts: (e) => {
+        if (this.opts.readOnly || this.walker || this.dragging || !this.events.onBox) return false
+        const place = this.host.dataset.place
+        // Shift on one of the gizmo's arrows is still the gizmo's.
+        return place === 'box' || (!place && e.shiftKey && e.pointerType !== 'touch' && !(this.gizmo.object && this.gizmo.axis))
+      },
+      drawn: (a, b, add) => this.events.onBox?.(this.inBox(a, b), add),
+      clicked: (x, y, add) => { if (this.host.dataset.place !== 'box') this.click(x, y, add) },
+    })
     this.renderer.domElement.addEventListener('pointermove', (e) => { this.moveGhost(e.clientX, e.clientY); this.moveOverLights(e) })
     this.renderer.domElement.addEventListener('pointerleave', () => this.setHoverLight(-1))
     this.renderer.domElement.addEventListener('pointerleave', () => { if (this.ghost?.visible) { this.ghost.visible = false; this.requestRender() } })
@@ -215,7 +230,10 @@ export class Viewer {
     this.loop()
   }
 
+  private offBox = () => {}
+
   dispose() {
+    this.offBox()
     this.batch.dispose()
     this.stopWalk()
     cancelAnimationFrame(this.raf)
@@ -632,6 +650,19 @@ export class Viewer {
 
   /** Height of the first scene surface straight below (x, z), or null. */
   surfaceBelow(x: number, y: number, z: number): number | null { return this.picker.surfaceBelow(x, y, z) }
+
+  /** The objects wholly inside a box on the screen. */
+  private inBox(a: { x: number; y: number }, b: { x: number; y: number }): number[] {
+    const p = this.picker.ndc(a.x, a.y), q = this.picker.ndc(b.x, b.y)
+    const rect = { left: Math.min(p.x, q.x), right: Math.max(p.x, q.x), top: Math.max(p.y, q.y), bottom: Math.min(p.y, q.y) }
+    this.camera.updateMatrixWorld()
+    return (this.project?.scene_items ?? []).flatMap((it, i) => {
+      const n = this.items.get(it.uid)
+      if (!n?.mesh || !n.group.visible || isRamps(it)) return []
+      n.group.updateMatrixWorld(true)
+      return insideRect(n.mesh, this.camera, rect) ? [i] : []
+    })
+  }
 
   private click(x: number, y: number, additive = false) {
     if (this.opts.readOnly || this.walker) return

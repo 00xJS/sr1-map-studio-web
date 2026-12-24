@@ -14,7 +14,7 @@ import { prefs } from '../lib/prefs'
 
 export type Selection = { kind: 'item' | 'marker' | 'light'; index: number } | null
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
-export type PlaceMode = null | 'marker' | 'light' | 'face' | 'decal'
+export type PlaceMode = null | 'marker' | 'light' | 'face' | 'decal' | 'box'
 /** Paint-style tools: 'select' shows the gizmo; the others act on every click in the viewport. */
 export type Tool = 'select' | 'shape' | 'paint' | 'pick' | 'spawn' | 'weapon' | 'light' | 'erase' | 'sculpt' | 'road' | 'measure'
 
