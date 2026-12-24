@@ -8,6 +8,10 @@
 import * as THREE from 'three'
 import type { Vec3 } from '../lib/project'
 import { GRAVITY, JUMP_SPEED, PITCH_DOWN_DEG, PITCH_UP_DEG, RUN_SPEED, SPRINT_SPEED, STEP, SprintMeter, CROUCH_SPEED as GAME_CROUCH_SPEED, JUMP_HEIGHT as GAME_JUMP_HEIGHT } from '../lib/player'
+import { HeldKeys } from '../lib/keys'
+
+/** What a key does for as long as it's down (the rest happen once a press). */
+const HOLDS = new Set(['walk-ahead', 'walk-back', 'walk-left', 'walk-right', 'walk-jump', 'walk-sprint', 'walk-crouch'])
 
 // The fog's cap (the game's never hides things completely) is fogCap.ts's, which the viewer installs.
 
@@ -108,7 +112,7 @@ export class Walker {
   private yaw = 0
   private pitch = 0
   private grounded = false
-  private keys = new Set<string>()
+  private keys = new HeldKeys('walk')
   private stand = mannequin()
   private body: WalkBody = this.stand
   private crouched = false
@@ -146,14 +150,16 @@ export class Walker {
     on<KeyboardEvent>(window, 'keydown', (e) => {
       // Held: the menu over the map has the keyboard.
       if (this.held) return
-      const k = e.key.toLowerCase()
       if (e.key === 'Escape' && document.pointerLockElement !== host.canvas) { e.preventDefault(); this.onExit(); return }
       if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName)) return
-      if (['w', 'a', 's', 'd', ' ', 'shift', 'c', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); e.preventDefault(); e.stopPropagation() }
-      if (k === 'v') { this.third = !this.third; this.emit() }
-      if (k === 'r') this.respawn(this.start.at, this.start.yaw)
+      const id = this.keys.down(e)
+      if (id && HOLDS.has(id)) { e.preventDefault(); e.stopPropagation() }
+      // (With Ctrl it's the browser's: Ctrl+R reloads.)
+      else if (id && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault()
+      if (id === 'walk-third') this.flipView()
+      if (id === 'walk-restart') this.restart()
     }, { capture: true })
-    on<KeyboardEvent>(window, 'keyup', (e) => { this.keys.delete(e.key.toLowerCase()) }, { capture: true })
+    on<KeyboardEvent>(window, 'keyup', (e) => { this.keys.up(e) }, { capture: true })
     on(window, 'blur', () => this.keys.clear())
   }
 
@@ -163,11 +169,16 @@ export class Walker {
     this.pitch = clampPitch(this.pitch - dy * speed)
   }
 
-  /** Holds or releases a key from an on-screen button (' ' jump, 'c' crouch, 'shift' sprint). */
-  press(key: string, down: boolean) {
-    if (down) this.keys.add(key); else this.keys.delete(key)
-    if (key === 'shift') this.emit()
+  /** Holds or releases an action from an on-screen button. */
+  press(id: 'walk-jump' | 'walk-crouch' | 'walk-sprint', down: boolean) {
+    this.keys.press(id, down)
+    if (id === 'walk-sprint') this.emit()
   }
+
+  /** First or third person. */
+  flipView() { this.third = !this.third; this.emit() }
+  /** Back to where the walk started. */
+  restart() { this.respawn(this.start.at, this.start.yaw) }
 
   /** Stops the walker where it is, in the air too, and leaves the keyboard to the page (a menu is open); false lets it go on. */
   hold(on: boolean) {
@@ -211,7 +222,7 @@ export class Walker {
 
   private emit() {
     this.onState?.({
-      locked: document.pointerLockElement === this.host.canvas, third: this.third, running: this.keys.has('shift'), height: this.pos.y,
+      locked: document.pointerLockElement === this.host.canvas, third: this.third, running: this.keys.has('walk-sprint'), height: this.pos.y,
       crouched: this.crouched, tired: this.tired, eye: this.crouched ? CROUCH_EYE : STAND_EYE, head: this.crouched ? CROUCH_HEIGHT : STAND_HEIGHT,
     })
   }
@@ -276,19 +287,19 @@ export class Walker {
     const k = this.keys
     // Crouch while C is held; stand again only when there is room overhead.
     const wasCrouched = this.crouched
-    if (k.has('c')) this.crouched = true
+    if (k.has('walk-crouch')) this.crouched = true
     else if (this.crouched && this.roomToStand()) this.crouched = false
     if (this.crouched !== wasCrouched) this.emit()
     const height = this.crouched ? CROUCH_HEIGHT : STAND_HEIGHT
-    if (k.has('w') || k.has('arrowup')) want.add(fwd)
-    if (k.has('s') || k.has('arrowdown')) want.sub(fwd)
-    if (k.has('d') || k.has('arrowright')) want.add(right)
-    if (k.has('a') || k.has('arrowleft')) want.sub(right)
+    if (k.has('walk-ahead')) want.add(fwd)
+    if (k.has('walk-back')) want.sub(fwd)
+    if (k.has('walk-right')) want.add(right)
+    if (k.has('walk-left')) want.sub(right)
     const keyed = want.lengthSq() > 0
     const stick = keyed ? 0 : Math.min(1, Math.hypot(this.stick.x, this.stick.y))
     if (stick > 0.05) want.addScaledVector(fwd, this.stick.y).addScaledVector(right, this.stick.x)
     // Shift sprints while the meter lasts (on the ground or in the air, as long as you are moving).
-    const sprinting = this.sprint.update(dt, k.has('shift') && !this.crouched && want.lengthSq() > 0)
+    const sprinting = this.sprint.update(dt, k.has('walk-sprint') && !this.crouched && want.lengthSq() > 0)
     if (this.sprint.empty !== this.tired) { this.tired = this.sprint.empty; this.emit() }
     let pace = this.crouched ? CROUCH_SPEED : sprinting ? SPRINT_SPEED : RUN_SPEED
     // The stick moves slower when half pushed and runs when pushed all the way.
@@ -297,7 +308,7 @@ export class Walker {
     this.pushOut()
 
     // Up and down: land on whatever is below, step up small ledges, bump heads on ceilings.
-    if (this.grounded && !this.crouched && k.has(' ')) { this.vy = JUMP_SPEED; this.grounded = false; this.sprint.jump() }
+    if (this.grounded && !this.crouched && k.has('walk-jump')) { this.vy = JUMP_SPEED; this.grounded = false; this.sprint.jump() }
     this.vy -= GRAVITY * dt
     const down = new THREE.Vector3(0, -1, 0)
     if (this.vy > 0) {

@@ -1,8 +1,9 @@
 // Every keyboard, mouse and touch control in the editor, in one list. The editor's key handler runs the
-// bindings that have `run`, in order (the first that matches wins), and the "?" sheet shows all of them, so
-// the sheet can't fall behind the keys. Keys handled elsewhere (the camera on the canvas, the walk-through,
-// the physics preview, the road tool) are listed here with `where` so they show on the sheet; tests/shortcuts
-// checks those handlers still use the keys listed.
+// rows that have `run`, and the "?" sheet shows all of them, so
+// the sheet can't fall behind the keys. Which keys each action has, and the player's changes to them, is
+// lib/keys.ts. Keys handled elsewhere (the camera on the canvas, the walk-through, the physics preview, the
+// road tool) are listed here with `where` so they show on the sheet; tests/shortcuts checks every action in
+// keys.ts is on it.
 import { useEditor, saveNow, selectedItems } from './store'
 import { toggleOverlay } from './overlays'
 import { TOOL_ENTRIES, chooseTool } from './Tools'
@@ -12,21 +13,27 @@ import { getViewer } from './Viewport'
 import { hiddenSet, layerHidden } from '../lib/layers'
 import { NUDGE_KEYS, nudge, nudgeDirection } from './act/nudge'
 import { toast, toastError } from '../ui'
+import { FLY, NUDGE, RUN, comboOf, keyDef, keyLabel, keyRow, mainKey, pressedAction, type KeyGroup } from '../lib/keys'
+import { prefs } from '../lib/prefs'
 
 type St = ReturnType<typeof useEditor.getState>
-/** `typing`: in a text field, whose keys are its own. `field`: on another control that uses keys itself (a list, a slider). */
-export interface Ctx { e: KeyboardEvent; st: St; mod: boolean; key: string; typing: boolean; field?: boolean }
+/** `id`: the action pressed (keys.ts). */
+export interface Ctx { e: KeyboardEvent; st: St; id: string }
 
 export interface Shortcut {
-  /** As shown on the sheet: "Ctrl+Z", "W A S D", "Ctrl+C / Ctrl+V". */
-  keys: string
-  what: string
-  group: 'Camera' | 'Tools' | 'Editing' | 'Map' | 'Walking' | 'Road tool' | 'Touch (tablet)'
-  /** Handled by the editor's key handler: when it matches, it runs (the first match wins). */
-  test?: (c: Ctx) => boolean
+  /** The actions this row stands for, whose keys it shows; none for the mouse and touch. */
+  ids: string[]
+  /** As shown on the sheet: "Ctrl+Z", "W A S D", "Ctrl+C / Ctrl+V"; the player's own when they changed them. */
+  readonly keys: string
+  readonly what: string
+  group: KeyGroup | 'Touch (tablet)'
+  /** Handled by the editor's key handler: pressed when this holds, it runs. */
+  when?: (c: Ctx) => boolean
   run?: (c: Ctx) => void
-  /** Runs even while typing in a field (Ctrl+S, Ctrl+Z outside text). */
+  /** Runs even while typing in a field: only with Ctrl, and never on a key that edits text. */
   whileTyping?: boolean
+  /** Leaves the browser's own use of the key alone unless `run` says otherwise. */
+  shared?: boolean
   /** Handled somewhere else; listed for the sheet. */
   where?: 'canvas' | 'walk' | 'physics' | 'road' | 'touch'
 }
@@ -42,154 +49,149 @@ function duplicate(st: St) {
 
 const tryIt = (fn: () => void) => { try { fn() } catch (err) { toastError(err) } }
 
-const toolRows: Shortcut[] = TOOL_ENTRIES.map((t) => ({
-  keys: t.key, what: t.label, group: 'Tools' as const,
-  // Letters pick tools by key; the gizmo modes also answer to 1 (Move), 2 and 3.
-  test: ({ mod, key }) => !mod && key === t.key.toLowerCase(),
-  run: () => chooseTool(t.id),
-}))
+/** A row for one action or several, named and grouped as in keys.ts unless told otherwise. */
+const row = (ids: string | string[], o: Partial<Omit<Shortcut, 'ids' | 'keys'>> & { gap?: string } = {}): Shortcut => {
+  const all = [ids].flat(), { gap = ' / ', ...rest } = o, d = keyDef(all[0])
+  return { ids: all, what: d.what, group: d.group, get keys() { return all.length > 1 ? keyRow(all, gap) : keyLabel(all[0]) }, ...rest } as Shortcut
+}
+/** The mouse and fingers: fixed. */
+const mouse = (keys: string, what: string, group: Shortcut['group'], where: Shortcut['where']): Shortcut => ({ ids: [], keys, what, group, where })
+
+/** Which way each of the six nudges goes, as the keys nudgeDirection knows. */
+const NUDGES: Record<string, string> = Object.fromEntries(NUDGE_KEYS.map((k, i) => [[...NUDGE, 'nudge-up', 'nudge-down'][i], k]))
 
 export const SHORTCUTS: Shortcut[] = [
   // Camera (the canvas listens for these itself)
-  { keys: 'Left-drag', what: 'Spin around', group: 'Camera', where: 'canvas' },
-  { keys: 'Right-drag', what: 'Slide', group: 'Camera', where: 'canvas' },
-  { keys: 'Scroll', what: 'Zoom', group: 'Camera', where: 'canvas' },
-  { keys: 'F', what: 'Zoom to selection (click the map first)', group: 'Camera', where: 'canvas' },
-  { keys: 'W A S D', what: 'Fly', group: 'Camera', where: 'canvas' },
-  { keys: 'Q / E', what: 'Down / up', group: 'Camera', where: 'canvas' },
-  { keys: 'Shift', what: 'Fly faster', group: 'Camera', where: 'canvas' },
-  { keys: 'O', what: 'Plan view on / off (the map from straight above)', group: 'Camera', test: ({ mod, key, e }) => !mod && !e.altKey && key === 'o', run: ({ st }) => st.set({ plan: !st.plan }) },
-  {
-    keys: 'Alt+1 … 9 or Shift+1 … 9', what: 'Go to a saved view (📍 on the camera buttons)', group: 'Camera',
-    // Shift+number too, for browsers that keep Alt+number for their tabs (Linux); only where Shift makes a symbol,
-    // so keyboards that need Shift for the digits keep 1, 2 and 3 for the tools.
-    test: ({ mod, e }) => !mod && /^Digit[1-9]$/.test(e.code) && (e.altKey || (e.shiftKey && !/^[0-9]$/.test(e.key) && !getViewer()?.view.flying)),
+  mouse('Left-drag', 'Spin around', 'Camera', 'canvas'),
+  mouse('Right-drag', 'Slide', 'Camera', 'canvas'),
+  mouse('Scroll', 'Zoom', 'Camera', 'canvas'),
+  // (Only from the map itself: elsewhere the browser's own use of the letter, like picking in a list, goes on.)
+  row('focus', { when: ({ e }) => (e.target as HTMLElement).tagName === 'CANVAS', run: () => getViewer()?.focusSelection() }),
+  row(FLY, { what: 'Fly', gap: ' ', where: 'canvas' }),
+  row(['fly-down', 'fly-up'], { what: 'Down / up', where: 'canvas' }),
+  row('fly-fast', { where: 'canvas' }),
+  row('plan', { run: ({ st }) => st.set({ plan: !st.plan }) }),
+  row('view', {
+    // Shift+number too, for browsers that keep Alt+number for their tabs (Linux). While flying, Shift means faster.
+    when: ({ e }) => !e.shiftKey || e.altKey || !getViewer()?.view.flying,
     run: ({ e }) => {
-      e.preventDefault()
-      const n = Number(e.code.slice(5))
+      const n = Number(e.code.slice(5)) || Number(e.key)
       if (!goToView(n - 1)) toast(useSavedViews.getState().views.length ? `No saved view ${n}.` : 'No saved views yet: 📍 on the camera buttons saves one.', 'info', 2000)
     },
-  },
+  }),
 
-  // Editing: modifier keys first, so Ctrl+Shift+S wins over Ctrl+S.
-  { keys: 'Ctrl+Z', what: 'Undo', group: 'Editing', whileTyping: true, test: ({ mod, key, e, typing }) => mod && key === 'z' && !e.shiftKey && !typing, run: ({ st }) => st.undo() },
-  { keys: 'Ctrl+Shift+Z / Ctrl+Y', what: 'Redo', group: 'Editing', whileTyping: true, test: ({ mod, key, e, typing }) => mod && !typing && (key === 'y' || (key === 'z' && e.shiftKey)), run: ({ st }) => st.redo() },
-  { keys: 'Ctrl+Shift+S', what: 'Saved versions', group: 'Map', whileTyping: true, test: ({ mod, key, e }) => mod && e.shiftKey && key === 's', run: () => toggleOverlay('versions', true) },
-  { keys: 'Ctrl+K', what: 'Find a tool, prefab, setting or action', group: 'Map', whileTyping: true, test: ({ mod, key }) => mod && key === 'k', run: () => toggleOverlay('palette') },
-  { keys: 'Ctrl+S', what: 'Save now', group: 'Map', whileTyping: true, test: ({ mod, key }) => mod && key === 's', run: () => { void saveNow(true).then((ok) => { if (ok) toast('Saved in this browser', 'ok', 1800); else toastError(new Error('Not saved: see the note at the top.')) }) } },
-  { keys: 'Ctrl+D', what: 'Duplicate', group: 'Editing', whileTyping: true, test: ({ mod, key, typing }) => mod && key === 'd' && !typing, run: ({ st, e }) => { if (!e.repeat) tryIt(() => duplicate(st)) } },
-  { keys: '?', what: 'This sheet', group: 'Map', test: ({ e }) => e.key === '?' || (e.shiftKey && e.code === 'Slash'), run: () => toggleOverlay('keys') },
-  {
-    keys: 'Ctrl+C / Ctrl+V', what: 'Copy / paste (works across maps)', group: 'Editing',
-    test: ({ mod, key }) => mod && (key === 'c' || key === 'v'),
-    run: ({ key, e }) => {
-      if (key === 'c') {
+  row('undo', { run: ({ st }) => st.undo() }),
+  row('redo', { run: ({ st }) => st.redo() }),
+  row('versions', { whileTyping: true, run: () => toggleOverlay('versions', true) }),
+  row('palette', { whileTyping: true, run: () => toggleOverlay('palette') }),
+  row('save', { whileTyping: true, run: () => { void saveNow(true).then((ok) => { if (ok) toast('Saved in this browser', 'ok', 1800); else toastError(new Error('Not saved: see the note at the top.')) }) } }),
+  row('duplicate', { run: ({ st, e }) => { if (!e.repeat) tryIt(() => duplicate(st)) } }),
+  row('keys', { what: 'This sheet', run: () => toggleOverlay('keys') }),
+  row(['copy', 'paste'], {
+    what: 'Copy / paste (works across maps)',
+    // Copying leaves a text selection to the browser.
+    shared: true,
+    run: ({ id, e }) => {
+      if (id === 'copy') {
         if (!selectedItems().length || window.getSelection()?.toString()) return
         e.preventDefault()
-        tryIt(() => { const n = act.copyItems(selectedItems()); toast(`Copied ${n} object${n === 1 ? '' : 's'}. Ctrl+V pastes, in this map or another.`, 'ok', 2200) })
+        tryIt(() => { const n = act.copyItems(selectedItems()); toast(`Copied ${n} object${n === 1 ? '' : 's'}. ${mainKey('paste')} pastes, in this map or another.`, 'ok', 2200) })
       } else {
         e.preventDefault()
-        tryIt(() => { if (!act.pasteItems()) toast('Nothing copied yet: pick objects and press Ctrl+C.', 'info', 2200) })
+        tryIt(() => { if (!act.pasteItems()) toast(`Nothing copied yet: pick objects and press ${mainKey('copy')}.`, 'info', 2200) })
       }
     },
-  },
-  { keys: 'Ctrl+G / Ctrl+Shift+G', what: 'Group / ungroup', group: 'Editing', test: ({ mod, key }) => mod && key === 'g', run: ({ e }) => tryIt(() => (e.shiftKey ? act.ungroupItems(selectedItems()) : act.groupItems(selectedItems()))) },
-  { keys: 'Ctrl+A', what: 'Select everything', group: 'Editing', test: ({ mod, key }) => mod && key === 'a', run: ({ st }) => {
+  }),
+  row(['group', 'ungroup'], { what: 'Group / ungroup', run: ({ id }) => tryIt(() => (id === 'ungroup' ? act.ungroupItems(selectedItems()) : act.groupItems(selectedItems()))) }),
+  row('all', { run: ({ st }) => {
     // Not what a hidden layer holds: Delete would then take things nobody can see.
     const hidden = st.project ? hiddenSet(st.project) : new Set<string>()
     st.selectItems(st.project?.scene_items.flatMap((it, i) => (layerHidden(hidden, it) ? [] : [i])) ?? [])
-  } },
-  {
-    keys: 'Delete', what: 'Delete selection', group: 'Editing',
-    test: ({ e, st }) => (e.key === 'Delete' || e.key === 'Backspace') && (st.multi.length > 1 || !!st.selection),
+  } }),
+  row('delete', {
+    when: ({ st }) => st.multi.length > 1 || !!st.selection,
     // Held down, it deletes once.
     run: ({ st, e }) => { if (e.repeat) return; if (st.multi.length > 1) act.removeItems(st.multi); else act.removeSelected() },
-  },
-  {
-    keys: 'Arrow keys', what: 'Move the selection one snap step (Page Up / Page Down: up and down)', group: 'Editing',
-    test: ({ e, key, st }) => NUDGE_KEYS.includes(key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !!st.selection,
-    run: ({ e, key }) => {
-      e.preventDefault()
+  }),
+  Object.defineProperty(row([...NUDGE], {
+    gap: ' ',
+    when: ({ st }) => !!st.selection,
+    run: ({ e, id }) => {
       const v = getViewer()
       // In the plan view up the screen is always -Z.
       const look = v && !useEditor.getState().plan ? v.lookDirection() : [0, -1, 0] as [number, number, number]
-      nudge(nudgeDirection(key, look), e.repeat)
+      nudge(nudgeDirection(NUDGES[id], look), e.repeat)
     },
-  },
-  { keys: 'Shift+click', what: 'Add to selection', group: 'Editing', where: 'canvas' },
-  {
-    keys: 'Esc', what: 'Back to Move, then clear the selection', group: 'Tools',
-    test: ({ e }) => e.key === 'Escape',
+  }), 'what', { enumerable: true, get: () => `Move the selection${prefs().nudge ? ` ${prefs().nudge} m` : ' one snap step'} (${mainKey('nudge-up')} / ${mainKey('nudge-down')}: up and down)` }),
+  mouse('Shift+click', 'Add to selection', 'Editing', 'canvas'),
+  row('back', {
     run: ({ st }) => {
       if (st.tool !== 'select' || st.placeMode) chooseTool('select')
       else if (st.selection || st.multi.length) st.select(null)
     },
-  },
-  { keys: '1', what: 'Select and move', group: 'Tools', test: ({ mod, key }) => !mod && key === '1', run: () => chooseTool('select') },
+  }),
   // While placing shapes and prefabs, R turns the preview instead of picking the Road tool.
-  {
-    keys: 'R / Shift+R', what: 'Turn the shape preview (Shape tool)', group: 'Tools',
-    test: ({ mod, key, st }) => !mod && st.tool === 'shape' && key === 'r',
-    run: ({ st, e }) => st.set({ placeRot: (((st.placeRot + (e.shiftKey ? -15 : 15)) % 360) + 360) % 360 }),
-  },
-  // Before the tool letters: Shift+M is mirror mode, M alone the Measure tool.
-  {
-    keys: 'Shift+M', what: 'Mirror mode on / off (edits copied across the middle)', group: 'Editing',
-    test: ({ mod, key, e }) => !mod && e.shiftKey && key === 'm',
-    run: ({ st }) => { st.set({ mirror: !st.mirror }); toast(st.mirror ? 'Mirror mode off' : 'Mirror mode on: edits are copied across the middle', 'info', 1800) },
-  },
-  ...toolRows,
-  { keys: 'G', what: 'Snap on / off', group: 'Tools', test: ({ mod, key }) => !mod && key === 'g', run: ({ st }) => st.set({ snap: !st.snap }) },
+  row(['turn', 'turn-back'], {
+    run: ({ st, id }) => st.set({ placeRot: (((st.placeRot + (id === 'turn-back' ? -15 : 15)) % 360) + 360) % 360 }),
+  }),
+  row('mirror', { run: ({ st }) => { st.set({ mirror: !st.mirror }); toast(st.mirror ? 'Mirror mode off' : 'Mirror mode on: edits are copied across the middle', 'info', 1800) } }),
+  ...TOOL_ENTRIES.map((t) => row('tool-' + t.id, { run: () => chooseTool(t.id) })),
+  row('snap', { run: ({ st }) => st.set({ snap: !st.snap }) }),
 
   // The road tool (groundTools.ts)
-  { keys: 'Enter', what: 'Finish the road', group: 'Road tool', where: 'road' },
-  { keys: 'Backspace', what: 'Take back the last point', group: 'Road tool', where: 'road' },
+  row('road-finish', { where: 'road' }),
+  row('road-undo', { where: 'road' }),
 
   // Walking (walk.ts, physicsPreview.ts)
-  { keys: 'W A S D', what: 'Run', group: 'Walking', where: 'walk' },
-  { keys: 'Shift', what: 'Sprint (3 s, then it refills)', group: 'Walking', where: 'walk' },
-  { keys: 'Space', what: 'Jump', group: 'Walking', where: 'walk' },
-  { keys: 'C', what: 'Crouch', group: 'Walking', where: 'walk' },
-  { keys: 'V', what: 'Third person', group: 'Walking', where: 'walk' },
-  { keys: 'R', what: 'Back to the start', group: 'Walking', where: 'walk' },
-  { keys: 'Click', what: 'Shoot a physics prop', group: 'Walking', where: 'physics' },
-  { keys: 'G', what: 'Blast props (or right-click)', group: 'Walking', where: 'physics' },
-  { keys: 'F', what: 'Kick', group: 'Walking', where: 'physics' },
-  { keys: 'T', what: 'Put the props back', group: 'Walking', where: 'physics' },
-  { keys: 'Esc', what: 'Free the mouse, then stop walking', group: 'Walking', where: 'walk' },
+  row(RUN, { what: 'Run', gap: ' ', where: 'walk' }),
+  row('walk-sprint', { where: 'walk' }),
+  row('walk-jump', { where: 'walk' }),
+  row('walk-crouch', { where: 'walk' }),
+  row('walk-third', { where: 'walk' }),
+  row('walk-restart', { where: 'walk' }),
+  mouse('Click', 'Shoot a physics prop', 'Walking', 'physics'),
+  row('walk-blast', { where: 'physics' }),
+  row('walk-kick', { where: 'physics' }),
+  row('walk-props', { where: 'physics' }),
+  mouse('Esc', 'Free the mouse, then stop walking', 'Walking', 'walk'),
 
   // Touch
-  { keys: 'Tap', what: 'Select, or use the current tool', group: 'Touch (tablet)', where: 'touch' },
-  { keys: 'One-finger drag', what: 'Spin around', group: 'Touch (tablet)', where: 'touch' },
-  { keys: 'Pinch', what: 'Zoom', group: 'Touch (tablet)', where: 'touch' },
-  { keys: 'Two-finger drag', what: 'Slide', group: 'Touch (tablet)', where: 'touch' },
-  { keys: 'Camera buttons', what: 'Circle, zoom, see the whole map', group: 'Touch (tablet)', where: 'touch' },
+  mouse('Tap', 'Select, or use the current tool', 'Touch (tablet)', 'touch'),
+  mouse('One-finger drag', 'Spin around', 'Touch (tablet)', 'touch'),
+  mouse('Pinch', 'Zoom', 'Touch (tablet)', 'touch'),
+  mouse('Two-finger drag', 'Slide', 'Touch (tablet)', 'touch'),
+  mouse('Camera buttons', 'Circle, zoom, see the whole map', 'Touch (tablet)', 'touch'),
 ]
+/** The editor's own actions, by id: what each key press runs. (Up and down go with the arrows' row.) */
+const RUNS = new Map(SHORTCUTS.filter((s) => s.run).flatMap((s) => (s.ids.includes('nudge-ahead') ? [...s.ids, 'nudge-up', 'nudge-down'] : s.ids).map((id): [string, Shortcut] => [id, s])))
+/** The actions the editor's key handler runs. */
+export const RUN_HERE = [...RUNS.keys()]
 
 /** Inputs with no text in them: a tick box just clicked mustn't swallow Ctrl+Z. */
 const NO_TEXT = new Set(['checkbox', 'radio', 'color', 'button', 'file', 'range'])
 
-/** The editor's key handler: the first binding that matches runs. */
+/** Ctrl keys that edit the text being typed. */
+const TEXT_KEYS = /^ctrl\+(shift\+)?([acvxzy]|arrow\w+|home|end|backspace|delete|enter)$/
+
+/** The editor's key handler: runs the action the press is for (keys.ts pressedAction). */
 export function handleKey(e: KeyboardEvent, st: St) {
   const t = e.target as HTMLElement
   const input = t.tagName === 'INPUT', kind = (t as HTMLInputElement).type
   const typing = t.tagName === 'TEXTAREA' || t.isContentEditable === true || (input && !NO_TEXT.has(kind))
   // A list picks by letter and arrow, a slider and radio buttons move by arrow: only Ctrl keys are the editor's there.
   const field = t.tagName === 'SELECT' || (input && (kind === 'range' || kind === 'radio'))
-  const c: Ctx = { e, st, mod: e.ctrlKey || e.metaKey, key: e.key.toLowerCase(), typing, field }
-  for (const s of SHORTCUTS) {
-    if (!s.test || !s.run) continue
-    if (typing && !s.whileTyping) continue
-    if (field && !c.mod) continue
-    if (!s.test(c)) continue
-    // Copy and paste decide for themselves (copy leaves text selection alone).
-    if (s.keys !== 'Ctrl+C / Ctrl+V' && (c.mod || ['?', 'r', 'delete', 'backspace'].includes(c.key))) e.preventDefault()
-    // A job like Fix all is editing the map: the editor's own keys (Ctrl+Z included) wait; the browser's still work.
-    if (st.locked) return true
-    s.run(c)
-    return true
-  }
-  return false
+  const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey
+  if ((typing || field) && !ctrl) return false
+  if (typing && TEXT_KEYS.test(comboOf(e))) return false
+  // While placing shapes, the keys that turn the preview come first.
+  const id = pressedAction(e, st.tool === 'shape' ? ['shape', 'edit'] : ['edit']), s = id && RUNS.get(id)
+  if (!s) return false
+  const c: Ctx = { e, st, id }
+  if ((typing && !s.whileTyping) || (s.when && !s.when(c))) return false
+  if (!s.shared) e.preventDefault()
+  // A job like Fix all is editing the map: the editor's own keys (Ctrl+Z included) wait; the browser's still work.
+  if (!st.locked) s.run!(c)
+  return true
 }
 
 /** The sheet's groups, in the order they first appear. */

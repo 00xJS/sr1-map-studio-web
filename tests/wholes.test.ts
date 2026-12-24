@@ -6,9 +6,10 @@ import { byUse } from '../src/lib/gameObjects/frame'
 import { wizardSample } from '../src/lib/mapWizard'
 import type { CityGroup, CityModule, CityStructure, ModulePart, PlacementRule, Side } from '../src/lib/gameObjects/cityModules'
 import type { GameObjectEntry } from '../src/lib/gameObjects/indexer'
+import { identify, type GameIdentity } from '../src/lib/gameObjects/identity'
 import type { TextureLibrary, TextureUse } from '../src/lib/gameObjects/textureUse'
 import { GameCity, settle, type Placed } from '../src/lib/gameObjects/wizardModules'
-import { chunkSettings, completeParts, held, openOf, partnerSpots, standsAlone, structureGroups, structureModules, units } from '../src/lib/gameObjects/wholes'
+import { chunkSettings, completeParts, held, onOwnGround, openOf, partnerSpots, sheetOf, standsAlone, streetAt, streetsByName, structureGroups, structureModules, units } from '../src/lib/gameObjects/wholes'
 import { PB, box, type Part } from '../src/lib/sampleKit'
 
 const entry = (id: string, size: [number, number, number], extra: Partial<GameObjectEntry> = {}): GameObjectEntry =>
@@ -38,6 +39,15 @@ describe('pieces with their partners', () => {
     const again = completeParts(c.parts, L, rule)
     expect(again.added + again.dropped).toBe(0)
     expect(again.parts).toBe(c.parts)
+  })
+
+  it('puts back every wheel the game always gives a wreck, the ones already there left alone', () => {
+    const wheel = (z: number, share = 1) => ({ id: 'wheel', at: [-0.9, -0.3, z] as [number, number, number], yaw: 0, share })
+    const V = lib(entry('van', [2, 6, 2], { assembly: [wheel(2), wheel(-2), { ...wheel(2, 0.5), at: [0.9, -0.3, 2] }] }), entry('wheel', [0.3, 0.8, 0.8]))
+    const r = rules({ van: { needs: ['wheel'] } }), at = (ps: ModulePart[]) => ps.filter((p) => p.id === 'wheel').map((p) => p.at[2])
+    expect(at(completeParts([part('van', [0, 0.3, 0])], V, r).parts)).toEqual([2, -2])
+    const c = completeParts([part('van', [0, 0.3, 0]), part('wheel', [-0.9, 0, -2])], V, r)
+    expect([c.added, c.dropped, at(c.parts)]).toEqual([1, 0, [-2, 2]])
   })
 
   it('leaves out a building\'s own piece where its building isn\'t', () => {
@@ -83,6 +93,110 @@ describe('pieces with their partners', () => {
     expect(down[1].at[1]).toBe(1)
     expect(apart(down)).toBe(0.8)
     expect(apart(settle(stand, parts.map((p) => p.layer), () => 'ground'))).not.toBe(0.8)
+  })
+})
+
+describe('the ground a set brings', () => {
+  // A house whose walls go down 1.01 m under its street, and the street's own paving, called a piece of its kit.
+  const L = lib(entry('mainhull', [16, 10, 18], { cat: 'Buildings', sink: 1.01 }), entry('oldhull', [16, 10, 18], { cat: 'Buildings' }), entry('hulltrim', [24, 24, 0], { cat: 'Building pieces' }),
+    entry('streetgrnd', [12, 12, 0], { cat: 'Ground and roads' }), entry('streetgrnd2', [12, 12, 0.5], { cat: 'Ground and roads' }), entry('carpet', [6, 6, 0.1], { cat: 'Building pieces' }),
+    entry('slab', [6, 6, 1], { cat: 'Building pieces' }), entry('markings', [5, 5, 0.1], { cat: 'Building pieces' }), entry('bin', [0.7, 0.7, 1]))
+  const M = 2, rule = rules({})
+  const stand = (parts: ModulePart[], size: [number, number]) => {
+    const m: CityModule = { id: 'm', name: 'm', kind: 'block', district: '', settings: ['downtown'], source: { pack: 'p', chunk: 'c', rect: [0, 0, 1, 1] }, size, floor: [0, 0], edges: [], entrances: [], parts, levels: [], tris: 0 }
+    const c = new GameCity([...L.values()], { setting: 'downtown', seed: 1, modules: [m], groups: [], rule })
+    const kept = (c as unknown as { modules: { m: CityModule }[] }).modules[0].m
+    return new Map(c.standIns(kept.parts, 0, 0, 0, 'm').map((p) => [p.game!.id, (p.at[1] - 1) / M]))
+  }
+
+  it('is a wide flat sheet that comes out from under the building, not a floor inside it or the top of a slab', () => {
+    const hull = part('mainhull', [0, 0, 0], 'shell'), kind = (p: ModulePart, ...more: ModulePart[]) => sheetOf(p, [hull, p, ...more], L)
+    expect(kind(part('hulltrim', [2, 1, 3], 'kit'))).toBe('piece')
+    expect(kind(part('streetgrnd', [6, 1, 3], 'ground'))).toBe('ground')
+    expect(kind(part('carpet', [2, 1, 0], 'kit'))).toBe(null)
+    expect(kind(part('bin', [12, 1, 0]))).toBe(null)
+    expect(kind(part('markings', [14, 0.95, 0], 'kit'), part('slab', [14, 0, 0], 'kit'))).toBe(null)
+  })
+
+  it('lies on the map\'s floor, with the building sunk to its street', () => {
+    const at = stand([part('mainhull', [0, 0, 0], 'shell'), part('streetgrnd', [4, 1.01, 0], 'ground')], [22, 14])
+    expect(at.get('streetgrnd')).toBeCloseTo(0.03)
+    expect(at.get('mainhull')).toBeCloseTo(-1.01)
+    // What stood on it still does.
+    expect(stand([part('mainhull', [0, 0, 0], 'shell'), part('streetgrnd', [4, 1.01, 0], 'ground'), part('bin', [9, 1.01, 0])], [22, 14]).get('bin')).toBeCloseTo(0, 1)
+    // A sidewalk half a metre thick shows no more of itself than players walk up.
+    expect(stand([part('oldhull', [0, 0, 0], 'shell'), part('streetgrnd2', [4, 1, 0], 'ground')], [22, 14]).get('streetgrnd2')).toBeCloseTo(-0.27)
+  })
+
+  it('stays out where it reaches past the plot, and still tells where the street was', () => {
+    const parts = [part('oldhull', [0, 0, 0], 'shell'), part('hulltrim', [2.23, 1.01, 3.37], 'kit')], own = onOwnGround(parts, [17.8, 10], L)
+    expect(own.parts.map((p) => p.id)).toEqual(['oldhull'])
+    expect(own.street).toBeCloseTo(0.98)
+    expect([...stand(parts, [17.8, 10])]).toEqual([['oldhull', expect.closeTo(-0.98)]])
+  })
+
+  it('sinks a building with no ground of its own as deep as the city has it', () => {
+    expect(stand([part('mainhull', [0, 0, 0], 'shell')], [18, 12]).get('mainhull')).toBeCloseTo(-1.01)
+    expect(stand([part('oldhull', [0, 0, 0], 'shell')], [18, 12]).get('oldhull')).toBeCloseTo(0)
+  })
+
+  // A hydrant the city stands on the ground, and a post it sinks into it, as the library read them.
+  const sits = (sink?: number): GameObjectEntry['sits'] => ({ n: 9, ground: 9, wall: 0, roof: 0, hang: 0, inside: 0, back: [0, 0, 0, 0], ceiling: 0, lift: 0, open: [3, 3, 3, 3], ...(sink ? { sink } : {}) })
+  L.set('hydrant', entry('hydrant', [0.4, 0.4, 0.9], { sits: sits() })); L.set('post', entry('post', [0.2, 0.2, 3], { sits: sits(1) }))
+  L.set('oldhull2', entry('oldhull2', [16, 10, 18], { cat: 'Buildings', name: 'oldhull' })); L.set('church', entry('church', [16, 10, 18], { cat: 'Buildings' }))
+  const hydrants = (y: number, n = 3) => [...Array(n)].map((_, i) => part('hydrant', [9 + i / 2, y, i * 2 - 2]))
+
+  it('goes by the known street, not by posts whose feet are down in the ground', () => {
+    const at = stand([part('mainhull', [0, 0, 0], 'shell'), part('post', [9, 0.02, 0]), part('post', [9, 0.02, 2]), part('post', [9, 0.02, 4])], [24, 14])
+    expect(at.get('mainhull')).toBeCloseTo(-1.01)
+    // Where what stands round it is about there too, its own spot in the city counts.
+    expect(stand([part('mainhull', [0, 0, 0], 'shell'), ...hydrants(0.8)], [24, 14]).get('mainhull')).toBeCloseTo(-0.8)
+  })
+
+  it('takes its outside stairs down with it, posts and all, and lets a lily pad stay on its pond', () => {
+    // The stairs' posts go 0.85 m down into the ground: by their lowest point they would stand that much too high.
+    L.set('hullstairs', entry('hullstairs', [4, 3, 3], { cat: 'Building pieces', name: 'stairs' })); L.set('lilly', entry('lilly', [0.6, 0.6, 0.1], { cat: 'Nature', name: 'lily pad' }))
+    const r = rules({ hullstairs: { attach: 'building', onlyOn: ['mainhull'] } })
+    const m: CityModule = { id: 'm', name: 'm', kind: 'block', district: '', settings: ['downtown'], source: { pack: 'p', chunk: 'c', rect: [0, 0, 1, 1] }, size: [26, 14], floor: [0, 0], edges: [], entrances: [], levels: [], tris: 0,
+      parts: [part('mainhull', [0, 0, 0], 'shell'), part('hullstairs', [10.5, 0, 0], 'kit'), part('lilly', [9, 0.4, 5])] }
+    const who = (e: GameObjectEntry): GameIdentity => (e.id === 'lilly' ? { role: 'prop', kind: 'nature', category: 'Nature', name: 'Lily pad', settings: [] } : identify(e))
+    const c = new GameCity([...L.values()], { setting: 'downtown', seed: 1, modules: [m], groups: [], rule: r, identify: who })
+    const kept = (c as unknown as { modules: { m: CityModule }[] }).modules[0].m
+    const at = new Map(c.standIns(kept.parts, 0, 0, 0, 'm').map((p) => [p.game!.id, (p.at[1] - 1) / M]))
+    expect([...at.keys()]).toEqual(['mainhull', 'hullstairs'])
+    expect(at.get('hullstairs')).toBeCloseTo(at.get('mainhull')!)
+    expect(at.get('mainhull')).toBeCloseTo(-1.01)
+  })
+
+  it('learns the street from what the city stands on the ground round it, where that agrees', () => {
+    const parts = [part('oldhull', [0, 0, 0], 'shell'), ...hydrants(3.2)]
+    expect(streetAt(parts, L)).toBeCloseTo(3.2)
+    expect(stand(parts, [24, 14]).get('oldhull')).toBeCloseTo(-3.2)
+    // A post counts by where the ground met it. One thing alone, or things all over the place, say nothing.
+    expect(streetAt([part('oldhull', [0, 0, 0], 'shell'), part('post', [9, 0, 0]), part('hydrant', [9, 1, 2])], L)).toBeCloseTo(1)
+    expect(streetAt([part('oldhull', [0, 0, 0], 'shell'), ...hydrants(3.2, 1)], L)).toBeUndefined()
+    expect(streetAt([part('oldhull', [0, 0, 0], 'shell'), ...hydrants(0, 2), ...hydrants(2, 2)], L)).toBeUndefined()
+  })
+
+  it('learns it from the city\'s other copies of the building, where they agree', () => {
+    const say = (id: string, y: number) => ({ parts: [part(id, [0, 0, 0], 'shell'), ...hydrants(y)] })
+    expect(streetsByName([say('oldhull', 3.1), say('oldhull2', 3.2)], L).get('oldhull')).toBeCloseTo(3.2)
+    expect(streetsByName([say('oldhull', 1), say('oldhull2', 3.2)], L).has('oldhull')).toBe(false)
+    const alone = [part('oldhull', [0, 0, 0], 'shell')]
+    expect(onOwnGround(alone, [18, 12], L, undefined, new Map([['oldhull', 3.2]])).street).toBe(3.2)
+    expect(onOwnGround(alone, [18, 12], L).street).toBeUndefined()
+  })
+
+  it('leaves out a building that stood far below its street when there is no telling how far', () => {
+    const m = (id: string, ...parts: ModulePart[]): CityModule => ({ id, name: id, kind: 'block', district: '', settings: ['downtown'], source: { pack: 'p', chunk: 'c', rect: [0, 0, 1, 1] }, size: [24, 14], floor: [0, 0], edges: [], entrances: [], parts, levels: [], tris: 0 })
+    const c = new GameCity([...L.values()], { setting: 'downtown', seed: 1, groups: [], rule, modules: [m('low', part('church', [0, 0, 0], 'shell'), ...hydrants(3.4, 1)), m('fine', part('oldhull', [0, 0, 0], 'shell'), ...hydrants(3.4))] })
+    expect(c.stats.leftOut).toEqual([{ name: 'low', why: 'It stood far below its street in the city, and there is no telling how far' }])
+  })
+
+  it('leaves out a terrace of the building\'s kit that lay above its street', () => {
+    const at = stand([part('mainhull', [0, 0, 0], 'shell'), part('hulltrim', [0, 2.6, 0], 'kit')], [26, 26])
+    expect(at.has('hulltrim')).toBe(false)
+    expect(at.get('mainhull')).toBeCloseTo(-1.01)
   })
 })
 

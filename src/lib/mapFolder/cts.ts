@@ -67,11 +67,15 @@ export const num = (v: string | undefined, fallback = 0) => {
 
 /**
  * Game frame (metres) to editor space: the editor mirrors X and counts in world-scale units; `origin` is the
- * game point that becomes the editor's (0, 0, 0). Facing: the exporter writes radians(-yaw) for mirrored maps.
+ * game point that becomes the editor's (0, 0, 0). Facing: the editor's yaw 0 looks along -Z, the game's
+ * heading 0 along +Z (py/marker_facing.py writes it back).
  */
 export interface Frame { origin: Vec3; ws: number }
 export const toEditor = (f: Frame, g: Vec3): Vec3 => [-(g[0] - f.origin[0]) / f.ws, (g[1] - f.origin[1]) / f.ws, (g[2] - f.origin[2]) / f.ws]
-export const yawToEditor = (radians: number) => +(-(radians * 180) / Math.PI).toFixed(2) || 0
+export const yawToEditor = (radians: number) => {
+  const d = +((((radians * 180) / Math.PI) % 360 + 360) % 360 - 180).toFixed(2)
+  return d === -180 ? 180 : d || 0
+}
 
 const WEAPON_IDS = new Map(catalogs.weapons.map(([, id]) => [id.toLowerCase(), id]))
 const VEHICLE_IDS = new Map(catalogs.vehicles.map(([, id]) => [id.toLowerCase(), id]))

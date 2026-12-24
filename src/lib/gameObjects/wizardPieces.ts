@@ -24,7 +24,8 @@ import { catalogEntry, withCorrections, type CatalogEntry } from './catalog'
 import { sameKind } from './placeholders'
 import { ALL_PREFABS } from '../prefabRegistry'
 import { cityModules, groups, structures, type EdgeKind, type PlacementRule, type Side } from './cityModules'
-import { partnerSpots } from './wholes'
+import { ON_WATER, neededSpots, partnerSpots } from './wholes'
+import { sinkOf } from './stand'
 import { checkedOf } from './checked'
 
 /** What a stand-in stands for. */
@@ -47,6 +48,13 @@ export interface GamePart {
    * and the parts its rule places with it: all by the first one's sink). Unset: its own (place.ts sinkUnits).
    */
   sink?: number
+  /**
+   * How the models themselves settle it (grounding.ts), once they are in: a loose thing on what is under it, a wall
+   * thing only on a wall, the rest of a set where the set has it, if that shows. Unset: it stays where it is put.
+   */
+  stands?: 'floor' | 'wall' | 'set'
+  /** The things that move with it (a lamp and its foot): a number of their own, and where the first of them stands. */
+  unit?: { n: number; x: number; z: number }
   /**
    * Buildings: others that fit the same stand-in, best first. The map builder tries them in turn when this one turns
    * out see-through at eye height or bigger than its footprint said, before falling back to the site's plain block.
@@ -215,6 +223,8 @@ export function prepare(entries: GameObjectEntry[], setting: WizardSetting, base
     if (known && !checkedOf(e.id) && !l?.ok && !l?.role && !l?.kind && !l?.form && !l?.structure) continue
     const id = ident(e)
     if (id.role !== 'building' && id.role !== 'prop' && id.role !== 'fence') continue
+    // Only at home on water, which these maps' open ground hasn't got.
+    if (ON_WATER.test(id.name)) continue
     // Whole pieces only: a real 3D model standing on its own, complete with its parts, or one that stands on its base
     // (placed with it). Never a part, a building's kit piece, a connector, a second copy, a flat sheet or a stand-in;
     // a base alone only as the foot of what stands on it. The player's check overrides.
@@ -589,7 +599,7 @@ export class GamePieces {
       this.stats.props += copies
       const at: Vec3 = [r2(x), 1, r2(z)], rot = ((across + 90) % 360 + 360) % 360
       // With what it is never without (a dumpster's lid); nothing else is in its way here (the caller checked).
-      return this.placeLoose(c, 'Game cover', at, rot, [], [], copies, false) ?? [this.standIn(c, 'Game cover', at, rot, c.long, c.short)]
+      return this.placeLoose(c, 'Game cover', at, rot, [], [], copies, false) ?? this.asUnit([this.standIn(c, 'Game cover', at, rot, c.long, c.short)])
     }
     return null
   }
@@ -681,6 +691,18 @@ export class GamePieces {
    * its front already.
    */
   private placeLoose(c: Cand, label: string, at: Vec3, rot: number, parts: Part[], own: Part[], copies = 1, faced = true): Part[] | null {
+    const made = this.standLoose(c, label, at, rot, parts, own, copies, faced)
+    return made && this.asUnit(made)
+  }
+
+  /** Things placed together, marked to settle together on what is under them (grounding.ts). */
+  asUnit(parts: Part[]): Part[] {
+    const unit = { n: ++this.units, x: parts[0].at[0], z: parts[0].at[2] }
+    return parts.map((p) => ({ ...p, game: { ...p.game!, stands: 'floor' as const, unit } }))
+  }
+  private units = 0
+
+  private standLoose(c: Cand, label: string, at: Vec3, rot: number, parts: Part[], own: Part[], copies = 1, faced = true): Part[] | null {
     // On its foot: the base where the game puts it, and on it one of the variations the game stands there (the same
     // one on both halves of the map, by where it stands), each exactly where the game has it on that base.
     const foot = c.cat.structure.value === 'top' ? footOf(c.e, this.byId) : null
@@ -713,19 +735,25 @@ export class GamePieces {
 
   /**
    * A model at `at` turned `rot`, and the models its rule never places it without where the game has them round it.
-   * `copies`: how many times the map will hold them (2 when mirrored for the other team after this).
+   * `copies`: how many times the map will hold them (2 when mirrored for the other team after this). They stand as the
+   * game has them, even where that looks odd: a wrecked van up on the two wheels it has left, both on one side.
    */
   private withPartners(e: GameObjectEntry, label: string, at: Vec3, rot: number, copies = 1): Part[] {
     const out = [exactStandIn(e, label, at, rot, undefined, this.ext.get(e.id))]
+    let low = at[1]
     for (const id of this.rule?.(e).needs ?? []) {
-      const a = partnerSpots(e, id, this.byId)[0], q = this.byId.get(id)
-      if (!a || !q) continue
-      const [dx, dz] = turn(-a.at[0] * M, a.at[2] * M, rot)
-      out.push(exactStandIn(q, label, [at[0] + dx, at[1] + a.at[1] * M, at[2] + dz], rot + (a.yaw * 180) / Math.PI, undefined, this.ext.get(id)))
-      this.spend(q.tris * copies, q.tex)
+      const q = this.byId.get(id), spots = neededSpots(e, id, this.byId)
+      if (!q) continue
+      for (const a of spots) {
+        const [dx, dz] = turn(-a.at[0] * M, a.at[2] * M, rot)
+        out.push(exactStandIn(q, label, [at[0] + dx, at[1] + a.at[1] * M, at[2] + dz], rot + (a.yaw * 180) / Math.PI, undefined, this.ext.get(id)))
+        this.spend(q.tris * copies, q.tex)
+        // (What ends under it holds nothing up: the stone a gate has down in the ground.)
+        if (a.at[1] + q.size[2] >= -0.05) low = Math.min(low, at[1] + a.at[1] * M)
+      }
     }
     // The lowest of them stands on the floor (a fence stands up on its base, not the base down in the ground).
-    const up = at[1] - Math.min(...out.map((p) => p.at[1]))
+    const up = at[1] - low
     return together(e, up > 0.005 ? out.map((p) => ({ ...p, at: [p.at[0], r2(p.at[1] + up), p.at[2]] as Vec3 })) : out)
   }
 
@@ -737,8 +765,8 @@ export class GamePieces {
 
   /** One length of a fence run, with its posts and feet when it is never without them. */
   private fenceRun(c: Cand, at: Vec3, rot: number, copies: number): Part[] {
-    if (!this.rule?.(c.e).needs?.length) return [this.standIn(c, 'Game fence', at, rot, c.long, c.short)]
-    return this.withPartners(c.e, 'Game fence', at, (rot + this.longTurn(c.e)) % 360, copies)
+    if (!this.rule?.(c.e).needs?.length) return this.asUnit([this.standIn(c, 'Game fence', at, rot, c.long, c.short)])
+    return this.asUnit(this.withPartners(c.e, 'Game fence', at, (rot + this.longTurn(c.e)) % 360, copies))
   }
 
   /** Whether a fence can go in a run: one that comes with others needs its own size across known, to be turned right. */
@@ -850,8 +878,8 @@ export class GamePieces {
 }
 
 /** Stand-ins placed as one: all sunk into the floor as far as `lead` is in the city (place.ts sinkUnits). */
-function together(lead: Pick<GameObjectEntry, 'sink' | 'sits'>, parts: Part[]): Part[] {
-  const sink = lead.sink ?? lead.sits?.sink ?? 0
+function together(lead: GameObjectEntry, parts: Part[]): Part[] {
+  const sink = sinkOf(lead)
   return parts.map((p) => ({ ...p, game: { ...p.game!, sink } }))
 }
 

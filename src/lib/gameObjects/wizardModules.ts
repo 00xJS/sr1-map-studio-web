@@ -21,7 +21,8 @@ import { PAINT_LAYER, identify, type GameIdentity } from './identity'
 import { placementRules } from './placement'
 import { correctionsTo, matchCity, withCityLabels, withLabels, withPlacementLabels, type CityLabels } from './labels'
 import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, exactStandIn, type CityHooks, type PiecesOptions } from './wizardPieces'
-import { chunkSettings, completeParts, held, openOf, structureGroups, structureModules, units } from './wholes'
+import { sinkOf } from './stand'
+import { chunkSettings, completeParts, groundRound, held, onOwnGround, openOf, sheetOf, sheetSinks, streetsByName, structureGroups, structureModules, units } from './wholes'
 
 const M = UNITS_PER_M
 const EPS = 0.05
@@ -40,8 +41,8 @@ const MODULE_SHARE = 0.75
 /** Most distinct modules in one map (reusing a few is cheaper to export than many used once). */
 const MODULE_PALETTE = 6
 const GROUP_PALETTE = 6
-/** Tallest single wall thing that goes in standing on the ground, where its rule gives no height to hang it at. */
-const WALL_PROP_MAX_H = 2.5
+/** Single things for the outside of a wall: what they are, how low (metres) the game hangs them at least, and the tallest. */
+const WALL_THING = { outside: /sign|poster|billboard|lamp|light|vent|alarm|camera|electrical|utility|meter|air condition|ac unit|speaker|plaque|graffiti|flag|banner|awning/i, low: 1, tall: 4 }
 /** Street width (metres) between areas, per setting. */
 const STREET: Record<WizardSetting, number> = {
   downtown: 11, rundown: 10, suburbs: 10, industrial: 10, docks: 10, construction: 9, military: 9, paintball: 7, cyber: 8,
@@ -167,12 +168,12 @@ export function joinOk(a: Placed, b: Placed): boolean {
   return openingsMeet(ea.spans, eb.spans, shared) && openingsMeet(eb.spans, ea.spans, shared)
 }
 
-/** Levels players can get up to, and those fenced off, as heights above the module's ground (metres). */
-const levels = (m: CityModule) => m.levels.map((l) => ({ h: l.height - m.floor[0], open: l.reach !== 'none' }))
+/** Levels players can get up to, and those fenced off, as heights (metres) above the map's floor, which stands `down` above the building's feet. */
+const levels = (m: CityModule, down: number) => m.levels.map((l) => ({ h: l.height - down, open: l.reach !== 'none' }))
 
 /** A fenced-off level on one within reach (a jump up or across) of a level players get to on the other. */
-function fencedReach(a: CityModule, b: CityModule): boolean {
-  const la = levels(a), lb = levels(b)
+function fencedReach(a: CityModule, b: CityModule, downA: number, downB: number): boolean {
+  const la = levels(a, downA), lb = levels(b, downB)
   const hit = (x: typeof la, y: typeof lb) => x.some((f) => !f.open && f.h > JUMP && y.some((o) => o.open && o.h >= f.h - JUMP))
   return hit(la, lb) || hit(lb, la)
 }
@@ -392,6 +393,12 @@ export class GameCity implements CityHooks {
   private readonly openTo = new Map<string, Side[]>()
   /** What completeParts did, by the parts it made. */
   private readonly mended = new Map<ModulePart[], { added: number; dropped: number }>()
+  /** How high (metres) the street stood above a module's feet, where its ground or the library says (onOwnGround), by its parts. */
+  private readonly streets = new Map<ModulePart[], number | undefined>()
+  /** The parts of joined structures: a deck comes down with the posts it stands on, not to the floor by itself. */
+  private readonly asOne = new Set<ModulePart[]>()
+  /** Half the map's width and depth (units), to its outer wall. */
+  private wall: [number, number] | null = null
 
   constructor(entries: GameObjectEntry[], o: CityOptions) {
     for (const e of entries) this.lib.set(e.id, e)
@@ -419,10 +426,12 @@ export class GameCity implements CityHooks {
     const mine = cl ? matchCity(cut, cl.modules).keys : null
     // Loose pieces the city joins into something whole: buildings for the plots, free-standing things for open ground.
     const own = o.structures || o.modules ? standing(o.structures ?? [], this.lib, cut) : librarysOwn(entries, this.lib, cut)
+    const copies = streetsByName(cut, this.lib)
     /** With every part's partners, and nothing that needs one it can't have (as the player left it when they checked it). */
-    const whole = <T extends { parts: ModulePart[] }>(g: T): T => {
-      const c = completeParts(g.parts, this.lib, this.rule, this.who)
-      if (!c.added && !c.dropped) return g
+    const whole = <T extends { parts: ModulePart[]; size: [number, number] }>(g: T): T => {
+      const own = onOwnGround(g.parts, g.size, this.lib, this.who, copies), c = completeParts(own.parts, this.lib, this.rule, this.who)
+      this.streets.set(c.parts, own.street)
+      if (!c.added && !c.dropped) return own.parts === g.parts ? g : { ...g, parts: c.parts }
       const out = { ...g, parts: c.parts }
       this.mended.set(out.parts, c)
       return out
@@ -431,6 +440,7 @@ export class GameCity implements CityHooks {
       const checked = !!cl?.modules[mine?.get(m0.id) ?? '']?.ok
       if (!suits(m0.settings) && !(o.setting === 'docks' && m0.settings.includes('industrial'))) continue
       const m = checked || !m0.parts.every((p) => this.lib.has(p.id)) ? m0 : whole(m0)
+      if (checked) this.streets.set(m.parts, onOwnGround(m.parts, m.size, this.lib, this.who, copies).street)
       // (The docks have few whole buildings of their own: the industrial yards' sheds and warehouses fill in, half as often.)
       const c = cost(m.parts), weight = suits(m.settings) || (o.setting === 'docks' && m.settings.includes('industrial') ? 1 : 0)
       // Every part must be in this player's library, or the module isn't whole.
@@ -439,6 +449,7 @@ export class GameCity implements CityHooks {
       const open = openOf(m.parts, this.lib)
       if (open.length && !checked) this.openTo.set(m.id, open)
       const why = checked ? null : hollow(m, this.lib) ?? (open.length > 1 ? 'Only whole with other buildings against it on more than one side' : null)
+        ?? (this.standsHigh(m) ? 'It stood far below its street in the city, and there is no telling how far' : null)
       if (why) { this.stats.hollow++; this.stats.leftOut.push({ name: m.name, why }); continue }
       this.modules.push({ m, tris: Math.max(m.tris, c.tris), tex: c.tex, weight })
     }
@@ -452,6 +463,7 @@ export class GameCity implements CityHooks {
       if (!g || g.parts.some((p) => { const e = this.lib.get(p.id); return !!e && this.rule(e).attach === 'roof' })) continue
       const c = cost(g.parts), weight = suits(g.settings)
       if (!c || !weight || !g.parts.length || g.anchor === 'roof') continue
+      if (own.groups.includes(g00)) this.asOne.add(g.parts)
       this.groupList.push({ g, tris: c.tris, tex: c.tex, weight: weight * (1 + Math.log10(1 + g.seen) / 2) })
     }
   }
@@ -492,6 +504,7 @@ export class GameCity implements CityHooks {
     const areas = cityFrame(h, o)
     if (!areas?.length) return false
     this.areas = areas
+    this.wall = [h.W / 2, h.D / 2]
     const fill = busyness(busyOf(o)).fill
     // Busier maps build on more of their areas; the rest are open lots.
     const build = Math.min(1, fill + (o.layout === 'heights' ? 0.05 : 0.35))
@@ -591,13 +604,14 @@ export class GameCity implements CityHooks {
    */
   allowed(p: Placed, a: Area): boolean {
     if (p.x0 < a.x0 - EPS || p.x1 > a.x1 + EPS || p.z0 < a.z0 - EPS || p.z1 > a.z1 + EPS) return false
+    if (!this.insideWall(p.m, p.x, p.z, p.rot)) return false
     for (const q of this.placed) {
       const { gap, dir } = apart(p, q)
       if (gap < -EPS) return false
       if (gap <= EPS) { if (!joinOk(p, q)) return false }
       // Facing each other across a slot too narrow to walk down.
       else if (dir && gap < ALLEY - EPS) return false
-      if (dir && gap < FENCE_GAP && fencedReach(p.m, q.m)) return false
+      if (dir && gap < FENCE_GAP && fencedReach(p.m, q.m, this.downOf(p.m), this.downOf(q.m))) return false
     }
     if (this.openTo.has(p.m.id) && !this.openTo.get(p.m.id)!.every((s) => this.closed(p, sideDir(s, p.rot)))) return false
     // Each keeps a way out onto open ground: openings that only lead into each other close both in.
@@ -610,6 +624,46 @@ export class GameCity implements CityHooks {
       if (room + 3 < ALLEY && edgeToward(p, d).spans.length) return false
     }
     return true
+  }
+
+  /** How far everything of a set reaches from its middle, standing turned `rot` (units), worked out once per turn. */
+  private reachOf(s: CityModule | CityGroup, rot: number): Rect {
+    const key = s.id + '@' + rot
+    let r = this.reaches.get(key)
+    if (!r) {
+      const b = this.standIns(s.parts, 0, 0, rot, s.name, true).map((p) => { const [w, d] = across(p); return rectOf(p.at[0], p.at[2], w, d) })
+      this.reaches.set(key, r = { x0: Math.min(0, ...b.map((q) => q.x0)), x1: Math.max(0, ...b.map((q) => q.x1)), z0: Math.min(0, ...b.map((q) => q.z0)), z1: Math.max(0, ...b.map((q) => q.z1)) })
+    }
+    return r
+  }
+  private readonly reaches = new Map<string, Rect>()
+
+  /** Whether nothing of a set standing here (its fences, its awnings, its paving) reaches into the map's outer wall. */
+  private insideWall(s: CityModule | CityGroup, x: number, z: number, rot: number): boolean {
+    if (!this.wall) return true
+    const r = this.reachOf(s, rot), [X, Z] = this.wall
+    return x + r.x0 >= -X && x + r.x1 <= X && z + r.z0 >= -Z && z + r.z1 <= Z
+  }
+
+  /** How far (metres) a module's building goes down into the floor (settle), worked out once. */
+  private downOf(m: CityModule): number {
+    let d = this.downs.get(m)
+    if (d === undefined) {
+      const id = m.parts.find((p) => p.layer === 'shell')?.id, shell = this.standIns(m.parts, 0, 0, 0, m.name).find((p) => p.game!.id === id)
+      this.downs.set(m, d = shell ? Math.max(0, FLOOR - shell.at[1]) / M : 0)
+    }
+    return d
+  }
+  private readonly downs = new WeakMap<CityModule, number>()
+
+  /**
+   * Whether what stands round a building says its street was far above where it would stand here: nothing says how far
+   * for sure, or the library says one height and most of the things round it another.
+   */
+  private standsHigh(m: CityModule): boolean {
+    const g = groundRound(m.parts, this.lib)
+    if (!g || (this.streets.get(m.parts) !== undefined && (g.n < 3 || 2 * g.n < g.of))) return false
+    return g.at > STANDS_HIGH && g.at - this.downOf(m) > STANDS_HIGH
   }
 
   /** A placed module's stand-ins, worked out once. */
@@ -707,7 +761,7 @@ export class GameCity implements CityHooks {
     const face = (u: number) => {
       let best = Infinity
       for (const q of parts) {
-        if (q.at[1] > FLOOR + 0.3 * M || q.at[1] + q.size[1] < FLOOR + top * M || (this.lib.get(q.game!.id)?.eye ?? 1) < SOLID_WALLS || Math.min(q.size[0], q.size[2]) < 0.1 * M) continue
+        if (q.at[1] > FLOOR + 0.3 * M || q.at[1] + q.size[1] < FLOOR + top * M || this.wallEye(q.game!.id) < SOLID_WALLS || Math.min(q.size[0], q.size[2]) < 0.1 * M) continue
         const turned = (q.rot ?? 0) % 180 === 90, half = (k === 2) === turned ? q.size[0] / 2 : q.size[2] / 2, own = this.lib.get(q.game!.id)?.walls?.[SIDES.indexOf(sideFacing(q.rot ?? 0, d))] ?? 0, in_ = (edge - (q.at[k] + out * half)) * out + own * M
         if (own < 0) continue
         if (in_ < -0.1 * M || in_ > WALL_SET_BACK * M || in_ >= best) continue
@@ -720,6 +774,8 @@ export class GameCity implements CityHooks {
     return Math.max(...f) - Math.min(...f) <= 0.1 * M ? Math.max(...f) : null
   }
   private readonly settled = new Map<Placed, Part[]>()
+  /** How solid a model is as a wall: as measured; what is too small to have been measured is none (a building is). */
+  private wallEye(id: string): number { const e = this.lib.get(id); return e?.eye ?? (e && this.who(e).role === 'building' ? 1 : 0) }
 
   /** A thing w across and dep deep (units) with its back to `spot`'s wall, at `t` along it. */
   private againstWall(spot: { p: Placed; d: Dir }, t: number, w: number, dep: number): Rect {
@@ -747,7 +803,9 @@ export class GameCity implements CityHooks {
       const ahead = this.againstWall(spot, t, w, dep + ALLEY)
       let back: number | null
       if (!this.free(h, r, M, spot.p) || !this.free(h, ahead, 0, spot.p) || (back = this.walled(spot, t, w, wallTop(c.g, this.lib))) === null) continue
-      this.useGroup(c, { ...r, g: c.g, rot, ...against(r, spot.d, back), wall: spot.d })
+      const mid = against(r, spot.d, back)
+      if (!this.insideWall(c.g, mid.x, mid.z, rot)) continue
+      this.useGroup(c, { ...r, g: c.g, rot, ...mid, wall: spot.d })
       h.take({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0 })
       k++
     }
@@ -761,7 +819,7 @@ export class GameCity implements CityHooks {
       const [fw, fd] = footprintOf(c.g.size, rot)
       const x = this.r.range(-W / 2 + 6 + fw / 2, W / 2 - 6 - fw / 2), z = this.r.range(-D / 2 + strip + 4 + fd / 2, -6 - fd / 2)
       const r = rectOf(x, z, fw, fd)
-      if (!this.free(h, r, ALLEY)) continue
+      if (!this.free(h, r, ALLEY) || !this.insideWall(c.g, x, z, rot)) continue
       this.useGroup(c, { ...r, g: c.g, rot, x, z })
       h.take({ x, z, w: fw, d: fd })
       k++
@@ -770,12 +828,13 @@ export class GameCity implements CityHooks {
 
   /** Single wall things (their rule says 'wall'), with their back to a module's wall, facing out. */
   private wallProps(h: Half, fill: number) {
-    // At the height the game mostly hangs them; standing on the ground (and no taller than a person or so) when it doesn't say.
+    // At the height the game mostly hangs them.
     const mount = (e: GameObjectEntry) => this.rule(e).mountHeight ?? 0
     const things = [...this.lib.values()].filter((e) => {
       const rl = this.rule(e)
-      // (Never a loose piece of a building: a window, a handrail.)
-      return rl.attach === 'wall' && this.who(e).role === 'prop' && !rl.onlyOn?.length && !rl.needs?.length && (rl.mountHeight !== undefined || e.size[2] <= WALL_PROP_MAX_H) && e.seen >= 2 && e.tris <= 4000
+      // (Never a loose piece of a building: a window, a handrail; nor what hangs on the walls of rooms: a power socket, a
+      // clock, a gun. Without a height the game hangs it at, there is no telling where it goes.)
+      return rl.attach === 'wall' && this.who(e).role === 'prop' && !rl.onlyOn?.length && !rl.needs?.length && mount(e) >= WALL_THING.low && WALL_THING.outside.test(this.who(e).name) && e.size[2] <= WALL_THING.tall && e.seen >= 2 && e.tris <= 4000
     }).sort((a, b) => b.seen - a.seen || a.id.localeCompare(b.id)).slice(0, 40)
     if (!things.length) return
     const walls = this.wallSpots()
@@ -787,7 +846,7 @@ export class GameCity implements CityHooks {
       if (!this.fits(e.tris * 2, new Set(e.tex.map((t) => t.toLowerCase())))) continue
       const spot = walls[Math.floor(this.r.next() * walls.length)]
       // Only on a wall tall enough to hold it (its module's roof).
-      const top = Math.max(3, ...levels(spot.p.m).map((l) => l.h))
+      const top = Math.max(3, ...levels(spot.p.m, this.downOf(spot.p.m)).map((l) => l.h))
       if (mount(e) + e.size[2] > top) continue
       // The side that faces out from the wall faces away from it.
       const facing = rl.facing ?? '+z'
@@ -856,7 +915,7 @@ export class GameCity implements CityHooks {
   private check(h: Half) {
     const reach = reachability(h, this.placed, this.placedGroups)
     for (const [i, p] of this.placed.entries()) {
-      const up = levels(p.m).filter((l) => l.open && l.h > JUMP)
+      const up = levels(p.m, this.downOf(p.m)).filter((l) => l.open && l.h > JUMP)
       if (!reach.modules[i] && up.length) this.problems.push(`${p.m.name}: its upper floors can be reached from inside it, but players can't get into it from the rest of the map.`)
     }
     if (!reach.middle) this.problems.push('Modules wall the spawns off from the middle of the map: players can\'t get from one to the other.')
@@ -866,18 +925,43 @@ export class GameCity implements CityHooks {
 
   // ---- stand-ins ----
 
+  /** Units numbered so far (below 0: GamePieces numbers its own above). */
+  private unitsMade = 0
+
+  /** How a part of a set settles once its model is in (GamePart.stands); undefined for its building. */
+  private stands(q: ModulePart, paired: boolean): 'floor' | 'wall' | 'set' | undefined {
+    const e = this.lib.get(q.id)!, role = this.who(e).role, a = this.rule(e).attach
+    if (q.layer === 'shell' || role === 'building') return undefined
+    // (A planter goes by "ground" too: a small thing with sides is a thing.)
+    if (role === 'ground') return e.size[2] >= GROUND_THING.low && e.size[2] <= GROUND_THING.high && e.size[0] < GROUND_THING.wide ? 'floor' : 'set'
+    // (An arena's upper ring, a run of train track: nothing anybody put down there.)
+    if (e.size[0] > LOOSE_LONG && this.who(e).kind !== 'vehicle') return 'set'
+    // (Hangs, as far as the city could tell, but down by the ground: a gravestone whose lawn is in another chunk.)
+    if (role === 'prop' && a === 'hang' && q.at[1] < BY_THE_GROUND) return 'floor'
+    if (a === 'wall' || a === 'hang') return role === 'prop' ? 'wall' : 'set'
+    if (a !== 'ground') return 'set'
+    return role === 'piece' && !paired && !BY_ITSELF.test(this.who(e).name) ? 'set' : 'floor'
+  }
+
   /** Stand-ins for a module's or group's parts, its frame's origin at (x, z) turned `rot` (units, degrees), set down on the floor (settle), less what nothing holds up. `atWall`: its back is to a module's wall, which holds its wall things. */
   standIns(parts: ModulePart[], x: number, z: number, rot: number, from: string, atWall = false): Part[] {
+    const shelled = parts.some((q) => q.layer === 'shell')
     const placed = parts.map((q) => {
       const [dx, dz] = gamePoint(q.at[0], q.at[2], rot)
       // The box only stands in for the model in the passes that follow; the model itself goes exactly here.
       // Its box the part's own size across, where the study gives it.
       return exactStandIn(this.lib.get(q.id)!, 'Stilwater ' + q.layer, [x + dx, FLOOR + q.at[1] * M, z + dz], rot + q.yaw, from, q.ext)
     })
+    const unit = this.asOne.has(parts) ? parts.map(() => 0) : units(parts, this.lib, this.rule, this.who)
+    if (!this.asOne.has(parts)) {
+      const first = unit.map((u) => this.unitsMade + u)
+      parts.forEach((q, i) => { const stands = this.stands(q, unit.filter((u) => u === unit[i]).length > 1); if (stands) placed[i].game = { ...placed[i].game!, stands, unit: { n: -1 - first[i], x: placed[unit[i]].at[0], z: placed[unit[i]].at[2] } } })
+      this.unitsMade += parts.length
+    }
     return held(settle(placed, parts.map((q) => q.layer), (p) => {
       const e = this.lib.get(p.game!.id), a = e && this.rule(e).attach
-      return a === 'wall' || a === 'hang' ? a : a === 'ground' || a === 'roof' || onGround(e) ? 'ground' : 'hang'
-    }, units(parts, this.lib, this.rule, this.who)), FLOOR, atWall ? (p) => { const e = this.lib.get(p.game!.id); return !!e && this.rule(e).attach === 'wall' } : undefined)
+      return a === 'wall' || a === 'hang' || (a === 'building' && shelled) ? a : a === 'ground' || a === 'roof' || onGround(e) ? 'ground' : 'hang'
+    }, unit, { street: ((v) => (v === undefined ? v : v * M))(this.streets.get(parts)), sheets: parts.map((q) => { const kind = sheetOf(q, parts, this.lib, this.who); return kind && { kind, deep: sheetSinks(this.lib.get(q.id)!) * M } }), sinks: parts.map((q) => { const e = this.lib.get(q.id)!, by = sinkOf(e); return { by: by * M, unsure: by !== (e.sits?.sink ?? 0) } }) }), FLOOR, atWall ? (p) => { const e = this.lib.get(p.game!.id); return !!e && this.rule(e).attach === 'wall' } : undefined)
   }
 }
 
@@ -885,6 +969,29 @@ export class GameCity implements CityHooks {
 const FLOOR = 1
 /** Ground round the building above its feet that the building goes down into the floor for, at most (metres). */
 const MAX_SETTLE = 1.2
+/** The same where the street's height is known (onOwnGround). */
+const MAX_STREET = 4.2
+/** Metres: ground no bigger than this, with sides this high, is a thing standing on it (a planter). */
+const GROUND_THING = { low: 0.3, high: 3, wide: 8 }
+/** Metres: nothing hangs this low. */
+const BY_THE_GROUND = 0.8
+/** Metres: a longer thing is a part of the place. */
+const LOOSE_LONG = 12
+/** Pieces that stand like things, not as a part of their building. */
+const BY_ITSELF = / (base|lid|foot|pillar|post)$/i
+/** Metres over the street a building may be left standing before it stays out. */
+const STANDS_HIGH = 0.8
+/** How far (metres) from that a sheet may lie and still be part of it. */
+const SAME_GROUND = 0.35
+
+/** What a set knows of its own ground: how high the street stood above its feet (units; undefined: nothing says), which parts are sheets of it (wholes.ts sheetOf), and how deep each part's foot goes in the ground (units, stand.ts; `unsure`: the city has it deeper, so it says nothing about the street). */
+export interface OwnGround { street?: number; sheets: ({ kind: 'ground' | 'piece'; deep: number } | null)[]; sinks?: { by: number; unsure: boolean }[] }
+
+/** A stand-in's size across X and Z as it stands, turned any way. */
+function across(p: Part): [number, number] {
+  const t = ((p.rot ?? 0) * Math.PI) / 180, c = Math.abs(Math.cos(t)), s = Math.abs(Math.sin(t))
+  return [c * p.size[0] + s * p.size[2], s * p.size[0] + c * p.size[2]]
+}
 
 /** Stands on the floor (or a roof) rather than on a wall or hanging, where the city has it (sits.ts). */
 const onGround = (e: GameObjectEntry | undefined) => !e?.sits?.n || e.sits.ground + e.sits.roof >= e.sits.wall + e.sits.hang
@@ -899,11 +1006,16 @@ const onGround = (e: GameObjectEntry | undefined) => !e?.sits?.n || e.sits.groun
  * building with none of its models behind them (on a wall the study didn't cut out) are left out. (A group placed
  * against a wall has that wall behind it.) `unit`: parts with the same number come down as one, as their lowest does
  * (a fence and its posts).
+ *
+ * `own`: the ground the set brings. Every sheet of it lies on the map's floor, wherever its middle is, and the building
+ * goes down to where it stood in the street; paving that belonged to another height is left out.
  */
-export function settle(parts: Part[], layers: PartLayer[], how: (p: Part) => 'ground' | 'wall' | 'hang', unit?: number[]): Part[] {
+export function settle(parts: Part[], layers: PartLayer[], how: (p: Part) => 'ground' | 'wall' | 'hang' | 'building', unit?: number[], own?: OwnGround): Part[] {
+  const sheet = (i: number) => own?.sheets[i] ?? null
   const shells = parts.filter((_, i) => layers[i] === 'shell')
   const inShell = (p: Part, margin: number) => shells.some((s) => over(s, p.at[0], p.at[2], margin))
-  const kinds = parts.map(how), ground = kinds.map((k) => k === 'ground')
+  const deep = (i: number) => sheet(i)?.deep ?? own?.sinks?.[i]?.by ?? 0
+  const kinds = parts.map(how), ground = kinds.map((k, i) => k === 'ground' || !!sheet(i))
   // What a model stood on where it was cut: the highest model under its middle whose top is about at its feet.
   const support = (i: number) => {
     const p = parts[i], y = p.at[1]
@@ -917,16 +1029,24 @@ export function settle(parts: Part[], layers: PartLayer[], how: (p: Part) => 'gr
     return best
   }
   const outside = parts.map((p, i) => layers[i] !== 'shell' && !inShell(p, 0.3 * M))
-  const held = parts.map((_, i) => (outside[i] && ground[i] ? support(i) : -1))
+  parts.forEach((_, i) => { if (sheet(i)) outside[i] = true })
+  const held = parts.map((_, i) => (outside[i] && ground[i] && !sheet(i) ? support(i) : -1))
   // How high the ground round the building stood above its feet: the middle of what stood on it near the building.
   const feet = shells.length ? Math.min(...shells.map((s) => s.at[1])) : FLOOR
-  const round = parts.map((p, i) => (outside[i] && ground[i] && held[i] < 0 && inShell(p, 3 * M) ? p.at[1] - feet : NaN)).filter((v) => !isNaN(v)).sort((a, b) => a - b)
-  const sinkBy = shells.length && round.length ? Math.min(MAX_SETTLE * M, Math.max(0, round[Math.floor(round.length / 2)])) : 0
+  const round = parts.map((p, i) => (outside[i] && ground[i] && !sheet(i) && !own?.sinks?.[i]?.unsure && (held[i] < 0 || sheet(held[i])) && inShell(p, 3 * M) ? p.at[1] + deep(i) - feet : NaN)).filter((v) => !isNaN(v)).sort((a, b) => a - b)
+  const near = round.length ? round[Math.floor(round.length / 2)] : 0, street = own?.street
+  // (Where the street is known it is the street: what stands near may be a post with its foot a metre down.)
+  const yard = street === undefined || (round.length && Math.abs(near - street) <= SAME_GROUND * M) ? near : street
+  const sinkBy = shells.length ? Math.min((street === undefined ? MAX_SETTLE : MAX_STREET) * M, Math.max(0, yard)) : 0
+  // Paving of the building's kit that lay at another height than the street (a terrace, a car park up the hill).
+  const elsewhere = (i: number) => shells.length > 0 && sheet(i)?.kind === 'piece' && Math.abs(parts[i].at[1] + sheet(i)!.deep - feet - sinkBy) > SAME_GROUND * M
   const lift = parts.map(() => NaN), joint: [number, number][] = []
-  parts.forEach((_, i) => { if (!outside[i]) lift[i] = FLOOR - feet - sinkBy })
+  // The building with all in and on it, and what is made for it: its porch and its outside stairs, whose posts go down
+  // into the ground past their lowest step.
+  parts.forEach((_, i) => { if (!outside[i] || (kinds[i] === 'building' && !sheet(i) && shells.length)) lift[i] = FLOOR - feet - sinkBy })
   // Bottom up, so what a model stood on has moved before it.
   const order = parts.map((_, i) => i).filter((i) => outside[i] && ground[i]).sort((a, b) => parts[a].at[1] - parts[b].at[1])
-  for (const i of order) lift[i] = held[i] >= 0 && !isNaN(lift[held[i]]) ? lift[held[i]] : FLOOR - parts[i].at[1]
+  for (const i of order) lift[i] = held[i] >= 0 && !isNaN(lift[held[i]]) && !elsewhere(held[i]) ? lift[held[i]] : FLOOR - parts[i].at[1] - deep(i)
   // What hangs (a sign on a fence, a lamp on a post): with the nearest model it is on.
   parts.forEach((p, i) => {
     if (!isNaN(lift[i])) return
@@ -948,7 +1068,7 @@ export function settle(parts: Part[], layers: PartLayer[], how: (p: Part) => 'gr
   // On a wall that is there: a model standing next to it (within 0.4 m) as high as its middle.
   const backed = (p: Part) => parts.some((q, j) => ground[j] && q !== p && q.at[1] <= p.at[1] + 0.1 * M && q.at[1] + q.size[1] >= p.at[1] + p.size[1] / 2
     && over(q, p.at[0], p.at[2], 0.4 * M + Math.max(p.size[0], p.size[2]) / 2))
-  return parts.flatMap((p, i) => (shells.length && kinds[i] === 'wall' && outside[i] && !backed(p) ? []
+  return parts.flatMap((p, i) => (elsewhere(i) || shells.length && kinds[i] === 'wall' && outside[i] && !backed(p) ? []
     : Math.abs(lift[i]) < 0.005 ? [p] : [{ ...p, at: [p.at[0], r2(p.at[1] + lift[i]), p.at[2]] as Vec3 }]))
 }
 

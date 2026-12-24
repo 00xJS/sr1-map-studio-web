@@ -20,6 +20,7 @@ import { RETAIL_MARKER_TYPES } from '../../lib/retailModes'
 import { PIMP_EXIT, isCustomNative, isGlass, isProp, type SceneItem, type Vec3 } from '../../lib/project'
 import { symmetryOf } from '../../lib/mirrorEdit'
 import { unmirroredCost } from '../../lib/analysis/analyze'
+import { mainKey } from '../../lib/keys'
 
 const PhotoDialog = lazy(() => import('../PhotoDialog').then((m) => ({ default: m.PhotoDialog })))
 export const MODEL_ACCEPT = '.obj,.mtl,.glb,.gltf,.fbx,.bin,.png,.jpg,.jpeg,.tga,.bmp,.dds,.tif,.tiff'
@@ -97,7 +98,7 @@ function MirrorMode() {
       <span className="section-title">Mirror mode</span>
       <div className="row wrap">
         <button className={'sm' + (on ? ' on' : '')} aria-pressed={on} onClick={() => useEditor.getState().set({ mirror: !on })}
-          title="Shift+M">{on ? '⇄ Mirror mode is on' : '⇄ Mirror mode'}</button>
+          title={mainKey('mirror')}>{on ? '⇄ Mirror mode is on' : '⇄ Mirror mode'}</button>
       </div>
       <span className="faint small">What you change on one half happens on the other too: moves, turns, size, paint and settings, new objects, markers and lights, and deletes. Turned 180° about the middle of the spawns as they are when you turn it on (the map's centre while there are fewer than two), red and blue spawns swapped. One Undo takes back both. Something moved onto the middle and its twin become one. Not copied: the AI's edits, the Check tab's fixes, and spawns, weapons and stair ramps placed automatically.</span>
       {sym && cost && <span className="small" data-testid="mirror-numbers">

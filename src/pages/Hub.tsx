@@ -17,7 +17,7 @@ export function AccountsOff() {
   if (PORTABLE) return (
     <div className="page page-narrow">
       <h1>Only online</h1>
-      <p className="muted">Accounts and cloud saves are on the <a href={SITE_URL + '/account'} target="_blank" rel="noreferrer">online version</a>. Here, your maps are saved on this PC. To move one across, use <b>Backup</b> on <Link to="/">My maps</Link> and <b>Open or import…</b> on the other side.</p>
+      <p className="muted">Accounts and cloud saves are on the <a href={SITE_URL + '/account'} target="_blank" rel="noreferrer">online version</a>. Here, your maps are saved on this PC. To move one across, use <b>Backup</b> on <Link to="/">My work</Link> and <b>Open or import…</b> on the other side.</p>
     </div>
   )
   return (

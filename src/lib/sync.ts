@@ -83,8 +83,8 @@ export async function pushProject(id: string, onProgress?: Progress, opts: { for
   onProgress?.({ phase: 'Saving project', done: 0, total: 1 })
   const thumb = cloudThumb(rec)
   const res = await b.putCloudProject(rec.project, thumb.thumbnail, { expectedUpdatedAt, clearThumb: thumb.clear })
-  // Onto the record as it is now, in one go: a save made meanwhile stays.
-  await db.putProjectIf(id, undefined, (now) => ({ ...(now ?? rec), cloud: { synced_at: syncedAt, remote_updated_at: res.updated_at } }))
+  // Onto the record as it is now, in one go: a save made meanwhile stays, and a map deleted meanwhile stays deleted.
+  await db.setCloud(id, { synced_at: syncedAt, remote_updated_at: res.updated_at })
   onProgress?.({ phase: 'Saved to cloud', done: 1, total: 1 })
   return res
 }

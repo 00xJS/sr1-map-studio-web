@@ -37,6 +37,8 @@ export interface TextureFit {
   sizeOf: (t: Tex) => number
   /** The map's texture file as it will come out, MB (with `used`). */
   mb: number
+  /** Different pictures its parts bring. */
+  pictures: number
   /** Pictures painted smaller than usual. */
   smaller: number
 }
@@ -76,5 +78,5 @@ export function fitTextures(parts: readonly Part[], used = 0, limit = FIT_PEG_MB
     best.size /= 2
     shrunk.add(best)
   }
-  return { sizeOf: (t) => pics.get(pictureKey(t))?.size ?? (isGenerated(t) ? fullSize(t.gen) : 1024), mb: +(bytes / 1e6).toFixed(1), smaller: shrunk.size }
+  return { sizeOf: (t) => pics.get(pictureKey(t))?.size ?? (isGenerated(t) ? fullSize(t.gen) : 1024), mb: +(bytes / 1e6).toFixed(1), pictures: pics.size, smaller: shrunk.size }
 }

@@ -117,9 +117,9 @@ try {
   })
   const score = /(\d+)\/100/.exec(await page.locator('#side-panel').innerText())[1]
   console.log('  health', score); report.health = +score
-  // Its textures as the check counts them (the number and its label come in either order).
+  // Its textures as the check counts them ("24/25" and its label come in either order; other numbers follow).
   const panel = await page.locator('#side-panel').innerText()
-  const tex = /textures \(mb\)\s*([\d.]+)/i.exec(panel) ?? /([\d.]+)(?:\s*\/\s*\d+)?\s*textures \(mb\)/i.exec(panel)
+  const tex = /([\d.]+)\s*\/\s*\d+\s*textures \(mb\)/i.exec(panel) ?? /textures \(mb\)\s*([\d.]+)\s*\//i.exec(panel)
   report.textures = { counted: tex ? +tex[1] : null }
   await shot(page, '4-check')
 

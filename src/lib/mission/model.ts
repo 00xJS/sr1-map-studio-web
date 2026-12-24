@@ -9,6 +9,7 @@
 // touched. Everything here is in game coordinates: metres, heading in radians, 0 = +Z.
 import { catalogs } from '../catalogs'
 import { readMarker, type OwnMarker } from './marker'
+import { prefs } from '../prefs'
 
 /**
  * Leftover file pairs a mission can use: cutscenes that were cut from the game, whose script and placed things are
@@ -244,7 +245,7 @@ export const freeSlot = (used: Iterable<string>): Slot => { const u = new Set(us
 
 export function newMission(name = 'New mission', used: Iterable<string> = []): Mission {
   return {
-    format: 'sr1-mission-v1', id: uid(), name, author: '', updated_at: new Date().toISOString(), slot: freeSlot(used), look: 'tss',
+    format: 'sr1-mission-v1', id: uid(), name, author: prefs().playerName.trim(), updated_at: new Date().toISOString(), slot: freeSlot(used), look: 'tss',
     start: null, steps: [], extras: [], cash: 500, respect: 0, weapons: [], opens: 'intro', noPolice: true, replay: true,
     failTime: 'You ran out of time.', failVehicle: 'The vehicle was destroyed.', failFriend: 'Someone you needed alive has died.', failBehind: 'You left them behind.',
   }

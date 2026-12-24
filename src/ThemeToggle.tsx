@@ -1,61 +1,16 @@
-import { useEffect, useState } from 'react'
+import { setPrefs, usePrefs, type ThemeMode } from './lib/prefs'
 
-/** The colour theme: follow the system, or the visitor's own choice (kept under `theme`, read early by index.html). */
-export type ThemeMode = 'auto' | 'light' | 'dark'
-
-const KEY = 'theme'
 const ORDER: ThemeMode[] = ['auto', 'light', 'dark']
+/** As the button and the Settings page name them. */
+export const THEME_NAMES: Record<ThemeMode, string> = { auto: 'Auto', light: 'Light', dark: 'Dark' }
 
-export function readTheme(): ThemeMode {
-  try {
-    const t = localStorage.getItem(KEY)
-    return t === 'light' || t === 'dark' ? t : 'auto'
-  } catch { return 'auto' }
-}
-
-/** The browser's own chrome follows the page background. */
-export function syncThemeColor(): void {
-  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
-  if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg)
-}
-
-export function applyTheme(mode: ThemeMode): void {
-  const root = document.documentElement
-  if (mode === 'auto') root.removeAttribute('data-theme')
-  else root.setAttribute('data-theme', mode)
-  try {
-    if (mode === 'auto') localStorage.removeItem(KEY)
-    else localStorage.setItem(KEY, mode)
-  } catch { /* private mode: the choice lasts for this page only */ }
-  syncThemeColor()
-}
-
-/** Once, at start-up: match the browser chrome now and whenever the system setting changes. */
-export function watchSystemTheme(): void {
-  syncThemeColor()
-  if (typeof matchMedia !== 'function') return
-  matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', syncThemeColor)
-}
-
+/** The top bar's quick way through the colour themes; the Settings page has the same choice with everything else. */
 export function ThemeToggle() {
-  const [mode, setMode] = useState<ThemeMode>(readTheme)
-  // Another tab changed it.
-  useEffect(() => {
-    const on = (e: StorageEvent) => {
-      if (e.key !== KEY && e.key !== null) return
-      const next = readTheme()
-      applyTheme(next)
-      setMode(next)
-    }
-    window.addEventListener('storage', on)
-    return () => window.removeEventListener('storage', on)
-  }, [])
-  const cycle = () => {
-    const next = ORDER[(ORDER.indexOf(mode) + 1) % ORDER.length]
-    applyTheme(next)
-    setMode(next)
-  }
+  const mode = usePrefs((s) => s.theme)
+  const next = ORDER[(ORDER.indexOf(mode) + 1) % ORDER.length]
   return (
-    <button type="button" className="sm theme-toggle" aria-label={`Colour theme: ${mode}. Click to change`} title="Colour theme" onClick={cycle}>{mode}</button>
+    <button type="button" className="sm theme-toggle" title={`${mode === 'auto' ? 'The colours follow your system. ' : ''}Click for ${THEME_NAMES[next].toLowerCase()}.`} onClick={() => setPrefs({ theme: next })}>
+      Theme: {THEME_NAMES[mode].toLowerCase()}
+    </button>
   )
 }

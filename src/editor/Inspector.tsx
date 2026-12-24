@@ -16,7 +16,7 @@ import { catalogs } from '../lib/catalogs'
 import { MAX_TRIGGER_FIRES } from '../lib/levels'
 import { loadModel, textureUrl } from '../lib/assets'
 import { MARKER_HINTS, SIMPLE_MARKERS, markerLabel } from '../lib/labels'
-import { PIMP_EXIT, isCustomNative, isGlass, isProp, setMarkerType, type Light, type Marker, type SceneItem, type Vec3 } from '../lib/project'
+import { PIMP_EXIT, isCustomNative, isGlass, isProp, markerYaw, setMarkerType, type Light, type Marker, type SceneItem, type Vec3 } from '../lib/project'
 import { RETAIL_MARKER_TYPES } from '../lib/retailModes'
 import { ALL_PREFABS } from '../lib/prefabRegistry'
 import { prefabParams } from '../lib/prefabs'
@@ -32,6 +32,8 @@ import { VehiclePicker } from './VehiclePicker'
 import { SwapPanel } from './SwapPanel'
 import { LayerField } from './panels/LayersPanel'
 import { DummyFields } from './DummyPanel'
+import { mainKey, withKey } from '../lib/keys'
+import { prefs } from '../lib/prefs'
 
 const TextureStudio = lazy(() => import('./TextureStudio').then((m) => ({ default: m.TextureStudio })))
 
@@ -74,8 +76,8 @@ export function SelectionInspector() {
     <section className="inspector" aria-label="Selected">
       <div className="inspector-head">
         <b className="grow ellipsis">{title}</b>
-        <button className="sm quiet" onClick={() => getViewer()?.focusSelection()} title="Zoom to it (F)">Zoom to it</button>
-        <button className="sm quiet icon" onClick={() => useEditor.getState().select(null)} title="Deselect (Esc)" aria-label="Deselect">✕</button>
+        <button className="sm quiet" onClick={() => getViewer()?.focusSelection()} title={withKey('Zoom to it', 'focus')}>Zoom to it</button>
+        <button className="sm quiet icon" onClick={() => useEditor.getState().select(null)} title={withKey('Deselect', 'back')} aria-label="Deselect">✕</button>
       </div>
       <div className="inspector-body stack">
         {item && <ObjectInspector key={item.uid} it={item} index={sel!.index} />}
@@ -131,13 +133,13 @@ function MultiInspector({ indices }: { indices: number[] }) {
         <div className="row wrap">
           <button className="sm" onClick={() => act.turnItems(selectedItems(), -90)} title="Turn them all 90° left, about their middle">Turn left</button>
           <button className="sm" onClick={() => act.turnItems(selectedItems(), 90)} title="Turn them all 90° right, about their middle">Turn right</button>
-          <button className="sm" onClick={() => run(async () => act.duplicateItems(selectedItems()))} title="Ctrl+D">Duplicate</button>
-          <button className="sm" onClick={() => run(async () => { act.copyItems(selectedItems()) })} title="Ctrl+C, then Ctrl+V to paste, even into another map">Copy</button>
+          <button className="sm" onClick={() => run(async () => act.duplicateItems(selectedItems()))} title={mainKey('duplicate')}>Duplicate</button>
+          <button className="sm" onClick={() => run(async () => { act.copyItems(selectedItems()) })} title={`${mainKey('copy')}, then ${mainKey('paste')} to paste, even into another map`}>Copy</button>
         </div>
         <div className="row wrap">
           {grouped
-            ? <button className="sm" onClick={() => act.ungroupItems(selectedItems())} title="Ctrl+Shift+G">Ungroup</button>
-            : <button className="sm primary" onClick={() => run(async () => act.groupItems(selectedItems()))} title="Ctrl+G: clicking any of them picks them all">Group</button>}
+            ? <button className="sm" onClick={() => act.ungroupItems(selectedItems())} title={mainKey('ungroup')}>Ungroup</button>
+            : <button className="sm primary" onClick={() => run(async () => act.groupItems(selectedItems()))} title={`${mainKey('group')}: clicking any of them picks them all`}>Group</button>}
           <span className="spacer" />
           <button className="sm danger" onClick={() => act.removeItems(selectedItems())}>Delete {items.length}</button>
         </div>
@@ -170,7 +172,7 @@ function ObjectInspector({ it, index }: { it: SceneItem; index: number }) {
         <div className="row wrap">
           <button className="sm" onClick={() => turn(-90)} title="Turn 90° left">Turn left</button>
           <button className="sm" onClick={() => turn(90)} title="Turn 90° right">Turn right</button>
-          <button className="sm" onClick={() => run(async () => act.duplicateItem(index))} title="Make a copy (Ctrl+D)">Duplicate</button>
+          <button className="sm" onClick={() => run(async () => act.duplicateItem(index))} title={withKey('Make a copy', 'duplicate')}>Duplicate</button>
           <span className="spacer" />
           <button className="sm danger" onClick={() => act.removeItem(index)}>Delete</button>
         </div>
@@ -243,7 +245,7 @@ function Transform({ it, index }: { it: SceneItem; index: number }) {
   return (
     <div className="section">
       <div className="row between"><span className="section-title">Position</span>
-        <div className="btn-group" title="How far the arrow keys and Snap move things">
+        <div className="btn-group" title={prefs().nudge ? 'How far Snap moves things' : 'How far the arrow keys and Snap move things'}>
           {STEPS.map(([label, v]) => <button key={label} className={'sm' + (step === v ? ' on' : '')} onClick={() => useEditor.getState().set({ step: v })} title={fmtM(toMetres(v, ws))}>{label}</button>)}
         </div>
       </div>
@@ -510,7 +512,7 @@ function MarkerInspector({ m, index }: { m: Marker; index: number }) {
             if (y == null) { toastError(new Error('There is nothing under it to stand on.')); return }
             set('Drop to ground', (d) => { d.position = [m.position[0], y + 0.12, m.position[2]] })
           }}>Drop to the ground</button>
-          <button className="sm" onClick={() => run(async () => act.duplicatePlaced('marker', index))} title="Make a copy beside it, with the same settings (Ctrl+D)">Duplicate</button>
+          <button className="sm" onClick={() => run(async () => act.duplicatePlaced('marker', index))} title={withKey('Make a copy beside it, with the same settings', 'duplicate')}>Duplicate</button>
           <span className="spacer" />
           <button className="sm danger" onClick={act.removeSelected}>Delete</button>
         </div>
@@ -617,7 +619,7 @@ function MarkerMore({ m, set }: { m: Marker; set: SetMarker }) {
           const { project: p, lastItem } = useEditor.getState()
           const sel = p!.scene_items[lastItem]
           if (!sel) { toastError(new Error('Select an object first, then this marker.')); return }
-          set('Marker from object', (d) => { d.position = [...sel.position] as Vec3; d.yaw = sel.rotation[1] })
+          set('Marker from object', (d) => { d.position = [...sel.position] as Vec3; d.yaw = markerYaw(sel.rotation[1]) })
         }} title="Copies the position and heading of the object you selected last">Move to the last object</button>
         <button className="sm" onClick={() => run(async () => {
           const p = useEditor.getState().project!
@@ -666,7 +668,7 @@ function LightInspector({ l, index }: { l: Light; index: number }) {
           }, 'range')} />
         </Field>
         <div className="row">
-          <button className="sm" onClick={() => run(async () => act.duplicatePlaced('light', index))} title="Make a copy beside it, with the same settings (Ctrl+D)">Duplicate</button>
+          <button className="sm" onClick={() => run(async () => act.duplicatePlaced('light', index))} title={withKey('Make a copy beside it, with the same settings', 'duplicate')}>Duplicate</button>
           <span className="spacer" />
           <button className="sm danger" onClick={act.removeSelected}>Delete</button>
         </div>

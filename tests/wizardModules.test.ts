@@ -412,6 +412,39 @@ describe('city modules: falling back', () => {
   })
 })
 
+describe('joined structures: set down as one', () => {
+  it('keeps a deck up on its posts', () => {
+    const deck = { id: 'deck', name: 'deck', kind: 'other' as const, source: { pack: 'sr_city_stream', chunk: 'sr_chunk01', at: [0, 0, 0] as [number, number, number] }, size: [12, 3] as [number, number], height: 6, seen: 2, tris: 0,
+      parts: [{ id: 'walk', at: [0, 5, 0] as [number, number, number], yaw: 0, layer: 'kit' as const }, { id: 'post', at: [-5, 0, 0] as [number, number, number], yaw: 0, layer: 'kit' as const }, { id: 'post', at: [5, 0, 0] as [number, number, number], yaw: 0, layer: 'kit' as const }] }
+    const sits = { n: 4, ground: 4, wall: 0, roof: 0, hang: 0, inside: 0, back: [0, 0, 0, 0] as [number, number, number, number], ceiling: 0, lift: 0, open: [3, 3, 3, 3] as [number, number, number, number] }
+    who.set('post', { role: 'piece', settings: [] })
+    const lib = [...entries, { ...entries[0], id: 'post', name: 'post', size: [0.4, 0.4, 5] as [number, number, number], sits }]
+    const c = new GameCity(lib, { setting: 'downtown', seed: 1, identify, modules: MODULES, groups: [], structures: [deck], rule })
+    const g = (c as unknown as { groupList: { g: CityGroup }[] }).groupList.find((x) => x.g.name === 'deck')!.g
+    const at = c.standIns(g.parts, 0, 0, 0, 'deck').map((p) => [p.game!.id, (p.at[1] - 1) / 2])
+    expect(at).toEqual([['walk', 5], ['post', 0], ['post', 0]])
+  })
+})
+
+describe('city modules: inside the outer wall', () => {
+  it('keeps everything a module or a group brings inside the map, its awnings and fences too', () => {
+    // Fences run 8 m out past both sides of the plot.
+    const wide = (id: string) => ({ ...M_(id), parts: [...M_(id).parts, { id: 'dumpster', at: [-15, 0, 0], yaw: 0, layer: 'fence' }, { id: 'dumpster', at: [15, 0, 0], yaw: 0, layer: 'fence' }] as CityModule['parts'] })
+    let placed = 0
+    for (const layout of ['blocks', 'crossroads', 'lanes'] as const) for (const seed of [7, 11, 23]) {
+      const o = opts({ layout, seed }), [W, D] = wizardSize(o.players, layout), c = city(o, { modules: [wide('corner'), wide('court')] })
+      const s = wizardSample(o, c.pieces)
+      placed += c.placed.length
+      for (const p of gameParts(s)) {
+        const t = ((p.rot ?? 0) * Math.PI) / 180, C = Math.abs(Math.cos(t)), S = Math.abs(Math.sin(t))
+        expect(Math.abs(p.at[0]) + (C * p.size[0] + S * p.size[2]) / 2, `${layout} ${seed} ${p.game!.name}`).toBeLessThanOrEqual(W / 2 + 0.01)
+        expect(Math.abs(p.at[2]) + (S * p.size[0] + C * p.size[2]) / 2, `${layout} ${seed} ${p.game!.name}`).toBeLessThanOrEqual(D / 2 + 0.01)
+      }
+    }
+    expect(placed).toBeGreaterThan(0)
+  })
+})
+
 describe('city modules: set down on a flat floor', () => {
   // Units (2 per metre); the floor at y = 1. A house whose yard stood 0.9 m above its feet on a sloped street.
   const b = (label: string, at: [number, number, number], size: [number, number, number]) => ({ ...box(label, size, at, PB.concrete, PB.concrete, 0) })

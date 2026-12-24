@@ -18,6 +18,13 @@ import { GamePieces, TEXTURE_BUDGET, TRI_BUDGET, gameParts } from '../src/lib/ga
 import { wizardSample, wizardSize, type WizardLayout, type WizardSetting } from '../src/lib/mapWizard'
 import { analyzeMap, sampleInput } from '../src/lib/analysis'
 import { openVpp, type Vpp } from '../src/lib/sr1char/vpp'
+import { extractObject } from '../src/lib/gameObjects/extract'
+import { groundThings, type Stood } from '../src/lib/gameObjects/grounding'
+import { sunk } from '../src/lib/gameObjects/place'
+import { Bvh } from '../src/lib/analysis/bvh'
+import { SOLID } from '../src/lib/analysis/types'
+import { ground, PB, type Part } from '../src/lib/sampleKit'
+import type { ObjModel } from '../src/lib/geometry'
 
 const GAME = process.env.SR1_PACKFILES || 'C:/Games/SaintsReborn/dist/game/packfiles'
 const haveGame = existsSync(join(GAME, 'sr_city_stream.vpp_xbox2'))
@@ -44,6 +51,47 @@ describe.skipIf(!GAME_TESTS || !haveGame)('game pieces from Stilwater modules on
     const own = structureModules(joined, byId, where).length, loose = structureGroups(joined, byId, where).length
     report.push(`${own} structures to use as buildings, ${loose} for open ground; ${mods.filter((m) => openOf(m.parts, byId).length).length} modules with a side missing`)
     if (joined.length) { expect(own).toBeGreaterThan(5); expect(loose).toBeGreaterThan(5) }
+    // The models themselves, as the map builder has them (2 units a metre, the game's +X the editor's -X).
+    const chunks = new Map<string, ReturnType<typeof readChunk>>(), models = new Map<string, ObjModel | null>()
+    const bring = async (ids: string[]) => {
+      for (const e of [...new Set(ids)].filter((id) => !models.has(id)).map((id) => byId.get(id)!).sort((a, b) => a.chunk.localeCompare(b.chunk))) {
+        const vpp = packs.get(e.pack), file = vpp?.list().find((n) => n.toLowerCase() === (e.chunk + '.bbchunk_xbox2').toLowerCase())
+        if (!vpp || !file) { models.set(e.id, null); continue }
+        if (!chunks.has(file)) { chunks.clear(); chunks.set(file, readChunk(await vpp.read(file))) }
+        try {
+          const m = extractObject(chunks.get(file)!, e), P = Float32Array.from(m.positions, (v, i) => (i % 3 ? 2 * v : -2 * v))
+          models.set(e.id, { positions: P, faces: Uint32Array.from(m.triangles) } as unknown as ObjModel)
+        } catch { models.set(e.id, null) }
+      }
+    }
+    const stood = (parts: Part[]) => parts.filter((p) => p.game && p.label !== 'Game building').map((p): Stood => ({ id: p.game!.id, at: [p.at[0], p.at[1] - sunk(p, byId.get(p.game!.id)!, 0.5), p.at[2]], rot: p.rot ?? 0, p }))
+    const floor = [ground(600, 600, PB.concrete)]
+    /** Where everything stands once settled, with its triangles in the map. */
+    const settle = async (parts: Part[], plain: Part[]) => {
+      const items = stood(parts)
+      await bring(items.map((x) => x.id))
+      const moved = groundThings(items, plain, (id) => models.get(id), (id) => byId.get(id), 0.5)
+      return items.flatMap((x) => {
+        const at = moved.has(x) ? moved.get(x)! : x.at, m = models.get(x.id)
+        if (!at || !m) return []
+        const t = (x.rot * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t), P = m.positions
+        const tris = Float32Array.from({ length: m.faces.length * 3 }, (_, i) => { const v = 3 * m.faces[Math.floor(i / 3)], k = i % 3; return k === 0 ? at[0] + P[v] * c + P[v + 2] * s : k === 1 ? at[1] + P[v + 1] : at[2] - P[v] * s + P[v + 2] * c })
+        const b = [0, 1, 2].map((k) => { let lo = Infinity, hi = -Infinity; for (let i = k; i < tris.length; i += 3) { lo = Math.min(lo, tris[i]); hi = Math.max(hi, tris[i]) } return [lo, hi] })
+        return [{ x, tris, b, name: byId.get(x.id)!.name }]
+      })
+    }
+    /** Loose things nobody would leave like that: wholly under the floor (y = 1), or over 6 cm up with nothing near under them. */
+    const wrong = (all: Awaited<ReturnType<typeof settle>>) => all.filter(({ x, b }) => x.p!.game!.stands === 'floor'
+      // (Of things that go together the lowest: a fence hangs between its posts.)
+      && !all.some((o) => o.x !== x && o.x.p!.game!.unit?.n === x.p!.game!.unit?.n && Math.hypot(o.x.at[0] - x.at[0], o.x.at[2] - x.at[2]) < 40 && o.b[1][0] < b[1][0])).flatMap((q) => {
+      const [[x0, x1], [y0, y1], [z0, z1]] = q.b
+      if (y1 <= 1.01) return [`${q.name} under the floor`]
+      if (y0 <= 1.12 || y0 > 7) return []
+      const near = all.filter((o) => o !== q && o.b[0][0] < x1 && o.b[0][1] > x0 && o.b[2][0] < z1 && o.b[2][1] > z0 && o.b[1][0] < y0 + 0.3)
+      const ys: number[] = [], ts: number[] = []
+      const held = near.some((o) => { const bvh = new Bvh(o.tris, new Uint8Array(o.tris.length / 9).fill(SOLID)); return [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95].some((u) => [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95].some((v) => { bvh.column(x0 + (x1 - x0) * u, z0 + (z1 - z0) * v, y0 + 0.8, y0 - 0.25, SOLID, ys, ts); return ys.length > 0 })) })
+      return held ? [] : [`${q.name} ${((y0 - 1) / 2).toFixed(2)} m in the air`]
+    })
     const health = (s: Parameters<typeof sampleInput>[0]) => analyzeMap(sampleInput(s), { rayBudget: 300_000, trips: 60 }).score
     for (const [setting, layout, players] of MAPS) {
       const o = { setting, layout, players, density: 'packed' as const, seed: 4242 }
@@ -72,6 +120,9 @@ describe.skipIf(!GAME_TESTS || !haveGame)('game pieces from Stilwater modules on
         const open = openOf(p.m.parts, byId).map((side) => sideDir(side, p.rot))
         for (const d of open) expect(city.placed.some((q) => q !== p && (d === 'E' ? Math.abs(q.x0 - p.x1) : d === 'W' ? Math.abs(q.x1 - p.x0) : d === 'S' ? Math.abs(q.z0 - p.z1) : Math.abs(q.z1 - p.z0)) < 0.06), `${p.m.name}: open to the ${d}`).toBe(true)
       }
+      // Every loose thing on something, none of it under the floor.
+      const faults = wrong(await settle(s.parts, s.parts.filter((p) => !p.game)))
+      expect(faults, `${setting} ${layout}`).toEqual([])
       const [W, D] = wizardSize(players, layout)
       const reach = reachability({ W, D, strip: 14 }, city.placed, city.placedGroups)
       expect(reach.middle, `${setting} ${layout}: spawns reach the middle`).toBe(true)
@@ -81,6 +132,19 @@ describe.skipIf(!GAME_TESTS || !haveGame)('game pieces from Stilwater modules on
       report.push(`${setting} ${layout}: ${cs.modules} modules (${cs.names.slice(0, 5).join(', ')}), ${cs.groups} groups, ${cs.wallProps} wall things, ${cs.open} open lots; ` +
         `${Math.round(city.pieces.stats.triangles / 1000)}k triangles, ${city.pieces.stats.textures} textures; health ${health(s)} (single models: ${health(today)})` +
         (city.problems.length ? `\n  found: ${city.problems.join(' ')}` : ''))
+    }
+    // A house whose outside stairs have their posts in the ground: their lowest step is one players walk up.
+    const house = mods.find((m) => m.parts.some((p) => byId.get(p.id)!.name === 'bhrsr6a_medsb'))
+    if (house) {
+      const city = new GameCity(lib, { setting: 'rundown', seed: 1, modules: [{ ...house, settings: ['rundown'] }], groups: [] })
+      const kept = (city as unknown as { modules: { m: typeof house }[] }).modules[0].m
+      const stairs = (await settle(city.standIns(kept.parts, 0, 0, 0, 'house'), floor)).find((q) => q.name === 'bhrsr6a_medsb')!
+      const treads: number[] = []
+      for (let i = 0; i < stairs.tris.length; i += 9) {
+        const [ax, ay, az, bx, by, bz, cx, cy, cz] = stairs.tris.slice(i, i + 9), flat = Math.max(ay, by, cy) - Math.min(ay, by, cy) < 0.04, area = Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2
+        if (flat && area > 0.3 && ay > 1.02) treads.push(ay)
+      }
+      expect((Math.min(...treads) - 1) / 2).toBeLessThanOrEqual(0.28)
     }
     console.log(report.join('\n'))
   }, 900_000)

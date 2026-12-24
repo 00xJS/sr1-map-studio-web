@@ -7,8 +7,10 @@ import { uid, type Project } from '../lib/project'
 import { centreOf, mirrorEdit, mirrorSession, type Centre, type MirrorSession } from '../lib/mirrorEdit'
 import { overDummyCap } from '../lib/dummies/standIn'
 import { showsGameData } from '../lib/gameObjects/policy'
+import { DELETED } from '../lib/myWork'
 import { saveVersion } from '../lib/versions'
 import { toast } from '../ui'
+import { prefs } from '../lib/prefs'
 
 export type Selection = { kind: 'item' | 'marker' | 'light'; index: number } | null
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
@@ -25,8 +27,8 @@ export interface Swatch {
 }
 export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error'
 /** Why the map isn't being saved: the browser refused it, or another tab saved this map since (nothing is written then
- *  until the player chooses which one to keep; see SaveNotice.tsx). */
-export type SaveProblem = null | 'failed' | 'elsewhere'
+ *  until the player chooses which one to keep; see SaveNotice.tsx), or it was moved to Recently deleted. */
+export type SaveProblem = null | 'failed' | 'elsewhere' | 'deleted'
 export type SideTab = 'build' | 'check' | 'game' | 'ship'
 
 export interface HistoryEntry { project: Project; label: string; merge?: string }
@@ -251,7 +253,7 @@ function leaveMap() {
 interface Disk { at?: string; project: Project }
 let disk: Disk | null = null
 
-/** Snap, its step and the paint picked last, remembered in this browser. */
+/** Snap, its step and the paint picked last, remembered in this browser (the Settings page can start every map with snap on or off). */
 const KIT = 'sr1ms.tools'
 function readKit(): Partial<Pick<EditorState, 'snap' | 'step' | 'swatch'>> {
   try {
@@ -407,8 +409,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     disk = { at: savedAt, project }
     listen()
     // Paint taken from another map: this one doesn't have that picture.
-    const { swatch } = get(), src = swatch?.source
-    set({ project, mirror: false, selection: null, multi: [], lastItem: -1, past: [], future: [], saveState: 'saved', saveProblem: null, placeMode: null, tool: 'select', logs: [], locked: null, ...(src?.kind === 'file' && !project.files[src.vpath] ? { swatch: null } : {}) })
+    const { swatch } = get(), src = swatch?.source, { snap } = prefs()
+    set({ project, ...(snap === 'last' ? {} : { snap: snap === 'on' }), mirror: false, selection: null, multi: [], lastItem: -1, past: [], future: [], saveState: 'saved', saveProblem: null, placeMode: null, tool: 'select', logs: [], locked: null, ...(src?.kind === 'file' && !project.files[src.vpath] ? { swatch: null } : {}) })
     t?.stop()
   },
   close() {
@@ -571,7 +573,11 @@ function listen() {
   ;(tabs as { unref?: () => void }).unref?.() // Node (the tests) would wait for it
   tabs.onmessage = (e: MessageEvent<{ id: string; at: string }>) => {
     const { project, saveProblem } = useEditor.getState()
-    if (project?.id === e.data?.id && disk?.at && e.data.at !== disk.at && saveProblem !== 'elsewhere') useEditor.setState({ saveProblem: 'elsewhere' })
+    if (project?.id !== e.data?.id || !disk?.at) return
+    // Moved to Recently deleted there (lib/myWork.ts), or put back just as this tab has it: it can be saved again.
+    if (e.data.at === DELETED) useEditor.setState({ saveProblem: 'deleted' })
+    else if (e.data.at === disk.at) { if (saveProblem === 'deleted') { useEditor.setState({ saveProblem: null }); if (unsavedHere()) void saveNow() } }
+    else if (saveProblem !== 'elsewhere') useEditor.setState({ saveProblem: 'elsewhere' })
   }
 }
 
@@ -582,12 +588,12 @@ export const savesDone = () => saves.then(() => {})
 
 /**
  * Saves the map as it is now; false when it wasn't: the browser refused it, or another tab saved this map since it was
- * opened here (`saveProblem` says which, and the note under the top bar what to do).
+ * opened here, or it is in Recently deleted (`saveProblem` says which, and the note under the top bar what to do).
  */
 export function saveNow(withThumb = false): Promise<boolean> {
   const { project, saveProblem } = useEditor.getState()
   if (!project) return Promise.resolve(true)
-  if (saveProblem === 'elsewhere') return Promise.resolve(false)
+  if (saveProblem === 'elsewhere' || saveProblem === 'deleted') return Promise.resolve(false)
   const to = disk ?? (disk = { project })
   useEditor.setState({ saveState: 'saving' })
   const run = saves.then(() => writeMap(project, to, withThumb))
@@ -620,7 +626,8 @@ async function writeMap(project: Project, to: Disk, withThumb: boolean): Promise
     }
     const ok = await db.putProjectIf(project.id, to.at, (now) => ({ id: project.id, name: project.name, updated_at: at, project: updated, thumbnail, ...(thumbnail && thumbGame ? { thumb_game: true } : {}), cloud: now?.cloud }))
     if (!ok) {
-      if (disk === to) useEditor.setState((s) => ({ saveProblem: 'elsewhere', saveState: s.project === to.project ? 'saved' : 'unsaved' }))
+      const why = (await db.binned('map', project.id)) && !(await db.getProject(project.id)) ? 'deleted' as const : 'elsewhere' as const
+      if (disk === to) useEditor.setState((s) => ({ saveProblem: why, saveState: s.project === to.project ? 'saved' : 'unsaved' }))
       return false
     }
     if (at !== to.at) tabs?.postMessage({ id: project.id, at })
@@ -659,11 +666,11 @@ export function saveOver(at: string | undefined) {
 export function saveOnLeave() {
   const { project, saveState } = useEditor.getState()
   if (!project || (saveState === 'saved' && !unsavedHere())) return
-  const elsewhere = useEditor.getState().saveProblem === 'elsewhere'
+  const why = useEditor.getState().saveProblem
   const run = saveNow().then(async (ok) => {
     if (ok) return
     await saveVersion(project, 'Your changes from ' + new Date().toLocaleString())
-    toast(elsewhere ? 'This map was changed in another tab, so your changes here are kept in its Saved versions.' : 'Your last changes couldn\'t be saved as the map, so they are kept in its Saved versions.', 'info', 12000)
+    toast(why === 'deleted' ? 'This map is in Recently deleted. Your last changes are kept in its Saved versions, for when you put it back.' : why === 'elsewhere' ? 'This map was changed in another tab, so your changes here are kept in its Saved versions.' : 'Your last changes couldn\'t be saved as the map, so they are kept in its Saved versions.', 'info', 12000)
   }).catch(() => toast('Your last changes to this map couldn\'t be saved: the browser refused. Its storage may be full.', 'bad', 12000))
   saves = run
 }

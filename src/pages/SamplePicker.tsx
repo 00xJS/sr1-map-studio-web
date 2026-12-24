@@ -8,6 +8,7 @@ import type { Project } from '../lib/project'
 import type { WizardOptions } from '../lib/mapWizard'
 import type { PendingEdits } from '../lib/pendingEdits'
 import type { StartChoice } from './startBuild'
+import { isCancelled } from '../lib/cancelled'
 import { OpenGameMapPath } from './OpenOrImport'
 import './start.css'
 
@@ -30,8 +31,9 @@ const WAYS: { id: StartPath; icon: string; title: string; hint: string }[] = [
 /** What every way to start gets from the dialog. */
 export interface PathProps {
   busy: boolean
-  /** Build progress, shown over the preview. */
+  /** Build progress, shown over the preview, and how far it has got (0..1) when that is known. */
   progress: string | null
+  done?: number
   /** Where the way puts its Reroll and Create buttons (the dialog's footer). */
   footer: HTMLElement | null
   onCreate: (c: StartChoice) => void
@@ -59,25 +61,32 @@ export function StartSkeleton() {
  */
 export function SamplePicker(props: { onClose: () => void; onBuilt: (p: Project, edits?: PendingEdits) => Promise<void> | void; onBlank?: () => void; initial?: StartPath }) {
   const [path, setPath] = useState<StartPath | null>(props.initial ?? null)
-  const [progress, setProgress] = useState<string | null>(null)
+  const [{ text: progress, done }, setProgress] = useState<{ text: string | null; done?: number }>({ text: null })
+  // Stops the build; gone once the map is made and on its way to the editor.
+  const [stop, setStop] = useState<AbortController | null>(null)
   const [footer, setFooter] = useState<HTMLElement | null>(null)
   const [tuned, setTuned] = useState<{ o: WizardOptions; extras?: PendingEdits } | undefined>()
   const busy = progress !== null
   const create = async (c: StartChoice) => {
-    setProgress('Starting…')
+    const abort = new AbortController()
+    setProgress({ text: 'Starting…', done: 0 })
+    setStop(abort)
     try {
       const { buildChoice } = await import('./startBuild')
-      const { project, job } = await buildChoice(c, setProgress)
+      const { project, job } = await buildChoice(c, (text, at) => { if (!abort.signal.aborted) setProgress((q) => ({ text, done: at ?? q.done })) }, abort.signal)
+      setStop(null)
+      setProgress({ text: 'Opening it…', done: 1 })
       await props.onBuilt(project, job)
       props.onClose()
     } catch (e) {
-      toastError(e)
-      setProgress(null)
+      if (!isCancelled(e)) toastError(e)
+      setStop(null)
+      setProgress({ text: null })
     }
   }
   const close = busy ? undefined : props.onClose
   const way = WAYS.find((w) => w.id === path)
-  const shared: PathProps = { busy, progress, footer, onCreate: (c) => void create(c), onClose: props.onClose }
+  const shared: PathProps = { busy, progress, done, footer, onCreate: (c) => void create(c), onClose: props.onClose }
   let body: ReactNode = null
   if (path === 'generate') body = <GeneratePath {...shared} key={tuned?.o.seed} initial={tuned?.o} extras={tuned?.extras} />
   else if (path === 'describe') body = <DescribePath {...shared} onTune={(o, extras) => { setTuned({ o, extras }); setPath('generate') }} />
@@ -88,10 +97,10 @@ export function SamplePicker(props: { onClose: () => void; onBuilt: (p: Project,
     <Modal title={way ? <span className="row" style={{ gap: 8 }}><span aria-hidden>{way.icon}</span>{way.title}</span> : 'Start a map'} wide onClose={close} keepOpen={!!path}
       footer={<>
         {path && <button className="quiet" onClick={() => { setPath(null); setTuned(undefined) }} disabled={busy}>← Back</button>}
-        {busy && path !== 'generate' && <span className="grow small muted row" style={{ gap: 8 }}><span className="progress" style={{ width: 80 }}><div /></span>{progress}</span>}
+        {busy && path !== 'generate' && path !== 'city' && <span className="grow small muted row" style={{ gap: 8 }} role="status"><span className="progress determinate" style={{ width: 80 }}><div style={{ width: `${Math.round((done ?? 0) * 100)}%` }} /></span>{progress}</span>}
         <span className="grow" />
         <span className="row wrap start-actions" ref={setFooter} />
-        <button className="quiet" onClick={props.onClose} disabled={busy}>Cancel</button>
+        <button className="quiet" onClick={() => (stop ? stop.abort() : props.onClose())} disabled={busy && !stop} title={stop ? 'Stop making this map. Your choices stay.' : undefined}>Cancel</button>
       </>}>
       {!path && (
         <div className="col" style={{ gap: 10 }}>

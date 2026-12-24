@@ -104,13 +104,13 @@ export default function Catalog() {
     <div className="page">
       <section className="col" style={{ gap: 6 }}>
         <h1>Map catalog</h1>
-        <p className="muted">Every sample map in Map Studio, {SAMPLES.length} so far and growing. Each one is built in your browser from {game ? 'real buildings and props in your own game (Cyber maps from simple shapes)' : 'simple shapes and free textures'}, already has spawns, weapons and lights for all five modes, and is sized for full 8–12 player matches like the retail maps. Start one, change anything, then press Play to put it in your game.</p>
+        <p className="muted">Every sample map in Map Studio, {SAMPLES.length} so far and growing. Each one is built in your browser from {game ? 'real buildings and props in your own game (Cyber maps from simple shapes)' : 'simple shapes and free textures'}, already has spawns, weapons and lights for all five modes, and is sized for full 8–12 player matches like the retail maps. Start one, change anything, then press Install in game to put it in your game.</p>
       </section>
       {walked && (
         <div className="callout">
           <div className="col grow" style={{ gap: 2 }}>
             <b>You walked {walked.name}{walked.small ? ' (small version)' : ''}</b>
-            <span className="small muted">Start it to keep it in My maps and change it, or let it go.</span>
+            <span className="small muted">Start it to keep it in My work and change it, or let it go.</span>
           </div>
           <div className="row wrap">
             <button className="sm primary" onClick={() => keep(walked)}>Start this map</button>

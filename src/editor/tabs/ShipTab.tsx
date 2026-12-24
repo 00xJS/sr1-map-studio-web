@@ -10,6 +10,8 @@ import { statusSentence } from '../../lib/featureStatus'
 import { maxMapName } from '../../lib/project'
 import { hubEnabled } from '../../lib/backend'
 import { useLastBuild } from '../useExport'
+import { withKey } from '../../lib/keys'
+import { NAME_MAX } from '../../lib/prefs'
 
 const sanitize = (s: string) => s.trim().replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase()
 
@@ -39,6 +41,9 @@ export function ShipTab({ onInstall, onShare, onPublish, onSamples }: { onInstal
         <Field label={<>Description <Status id="map_description" /></>} hint={"The map's help text in the game's menus, in every game language. One paragraph; blank gives a short default." + statusSentence('map_description')}>
           <textarea rows={2} maxLength={400} value={project.description} onChange={(e) => update('Description', (d) => { d.description = e.target.value }, { merge: 'description' })} />
         </Field>
+        <Field label="Made by" hint="Shown with the map in the game's menus when the description is blank.">
+          <input value={project.author ?? ''} maxLength={NAME_MAX} onChange={(e) => update('Made by', (d) => { d.author = e.target.value || undefined }, { merge: 'author' })} />
+        </Field>
       </div>
 
       <div className="section">
@@ -48,7 +53,7 @@ export function ShipTab({ onInstall, onShare, onPublish, onSamples }: { onInstal
         <div className="row wrap">
           <button className="sm" onClick={onShare} title="A link anyone can open to play this map in their browser, no game or account needed">🔗 Share a link…</button>
           {hubEnabled && <button className="sm" onClick={onPublish}>Publish to the Showcase…</button>}
-          <button className="sm" onClick={() => toggleOverlay('versions', true)} title="Keep a copy of the map and go back to it later (Ctrl+Shift+S)">Saved versions…</button>
+          <button className="sm" onClick={() => toggleOverlay('versions', true)} title={withKey('Keep a copy of the map and go back to it later', 'versions')}>Saved versions…</button>
         </div>
       </div>
 

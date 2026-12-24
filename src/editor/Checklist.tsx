@@ -1,6 +1,7 @@
 // The "Ready to play" checklist. Each open item has a button that takes you to
 // the tool (or place) that fixes it.
 import { useEffect, useState } from 'react'
+import { scrollHow } from '../lib/prefs'
 import { useNavigate } from 'react-router-dom'
 import { editJob, useEditor } from './store'
 import { chooseTool } from './Tools'
@@ -48,11 +49,11 @@ export function useApplyFix(onSamples: () => void) {
         break
       case 'layers':
         st.set({ tab: 'build' })
-        setTimeout(() => document.getElementById('layers')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+        setTimeout(() => document.getElementById('layers')?.scrollIntoView({ behavior: scrollHow(), block: 'center' }), 50)
         break
       case 'modes':
         st.set({ tab: 'game' })
-        setTimeout(() => document.getElementById('game-modes')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+        setTimeout(() => document.getElementById('game-modes')?.scrollIntoView({ behavior: scrollHow(), block: 'center' }), 50)
         break
     }
   }

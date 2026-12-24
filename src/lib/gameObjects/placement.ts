@@ -16,7 +16,7 @@ export type Library = ReadonlyMap<string, GameObjectEntry>
 const OPPOSITE: Record<Side, Side> = { '+x': '-x', '-x': '+x', '+z': '-z', '-z': '+z' }
 
 /** A part is never placed without the other when at least this share of its placements have it at its spot. */
-const NEEDS_SHARE = 0.75
+export const NEEDS_SHARE = 0.75
 
 /** Names of things that go on walls, hang from above or sit on roofs, for a model the game's placements don't tell about. */
 const WALL_NAMES = /^(Poster|Power socket|Keypad|Security camera|Trophy head|Curtain|Sign bracket|Picture|Clock|Light switch|Fire alarm|Wall lamp|Neon sign|Marquee|Elevator panel|Awning|Fire escape|Balcony|Security grille|Window|Window frame|Shutter|Radiator|Pipe|Vent|Ladder)$/

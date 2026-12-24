@@ -370,9 +370,9 @@ export class Viewer {
     })
     el.addEventListener('pointercancel', (e) => { this.fingers.delete(e.pointerId); this.pointerDown = null })
     el.addEventListener('keydown', (e) => {
+      // (Only the flying keys: shortcuts.ts has the rest, and leaves alone what flying used.)
       if (e.ctrlKey || e.metaKey || e.altKey) return
       this.view.keyDown(e)
-      if (e.key.toLowerCase() === 'f') this.focusSelection()
     })
     el.addEventListener('keyup', (e) => this.view.keyUp(e))
     el.addEventListener('blur', () => this.view.clearKeys())

@@ -5,13 +5,14 @@ import { useEditor } from './store'
 import { useExport } from './useExport'
 import { ExportProgressBar } from './ExportProgressBar'
 import { Checklist, useApplyFix, useChecklist } from './Checklist'
+import { HealthLine } from './HealthPanel'
 import { buildErrorDetails, explainBuildError } from './buildErrors'
 import { Modal, toast, toastError } from '../ui'
 import { blockers } from '../lib/checklist'
 import { downloadBlob } from '../lib/exporter'
 import { installSupported } from '../lib/install'
 import { dataPackStatus, type DataPackStatus } from '../lib/datapack'
-import { maxMapName } from '../lib/project'
+import { isUntitled, maxMapName } from '../lib/project'
 import { autoNamed, exportBlocks } from './exportBlocks'
 
 const DEFAULT_TITLE = 'My Map'
@@ -53,7 +54,7 @@ export function PlayDialog({ onClose, onSamples }: { onClose: () => void; onSamp
   const applyFix = useApplyFix(onSamples)
   const exp = useExport()
   const s = project.settings
-  const [title, setTitle] = useState(s.display_name === DEFAULT_TITLE && project.name !== 'Untitled map' ? project.name.slice(0, 40) : s.display_name)
+  const [title, setTitle] = useState(s.display_name === DEFAULT_TITLE && !isUntitled(project.name) ? project.name.slice(0, 40) : s.display_name)
   const [pack, setPack] = useState<DataPackStatus | null>(null)
   useEffect(() => { dataPackStatus().then(setPack).catch(() => setPack(null)) }, [])
   const blocks = exportBlocks(s, pack)
@@ -89,6 +90,7 @@ export function PlayDialog({ onClose, onSamples }: { onClose: () => void; onSamp
         </div>
       ) : (
         <>
+          <HealthLine />
           {open.length > 0 && (
             <div className="col">
               <b>{blocked.length ? 'Before it can go in the game' : 'Nearly there. You could also:'}</b>

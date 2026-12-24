@@ -124,9 +124,10 @@ export interface SightLane { from: Vec3; to: Vec3; metres: number }
 /**
  * Getting around: 'sprint-gap' only a sprinting jump crosses, 'wide-gap' too wide to jump, 'hurt-drop' a fall that
  * costs health, 'kill-drop' one that kills (or off the map), 'climb-only' a wall with no way up: the game climbs only
- * at ledges a map lists, and an export lists them only for objects marked climbable.
+ * at ledges a map lists, and an export lists them only for objects marked climbable. 'raised-floor' a floor standing in
+ * the air with no way onto it but a jump (raised.ts).
  */
-export type MoveKind = 'sprint-gap' | 'wide-gap' | 'hurt-drop' | 'kill-drop' | 'climb-only'
+export type MoveKind = 'sprint-gap' | 'wide-gap' | 'hurt-drop' | 'kill-drop' | 'climb-only' | 'raised-floor'
 
 export interface MoveFinding {
   kind: MoveKind
@@ -163,7 +164,7 @@ export interface HealthReport {
   unreachable: { type: string; position: Vec3; /** Why players can't use it. */ why?: string }[]
   /** The busiest spots from the bot playtest. */
   hotspots: Vec3[]
-  /** Gaps, drops and climb-only walls next to the reachable floor. */
+  /** Gaps, drops, climb-only walls and floors in the air next to the reachable floor. */
   moves: MoveFinding[]
   /** The map's textures as the exporter will store them (textureBudget.ts), when they were measured. */
   textures?: { pictures: number; materials: number; mb: number; over: boolean }

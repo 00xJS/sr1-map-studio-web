@@ -1,4 +1,4 @@
-// "Open or import…": every way to bring a map in, in one menu (the site's header and My maps): a finished game map
+// "Open or import…": every way to bring a map in, in one menu (the site's header and My work): a finished game map
 // (its folder or a zip of it), a Map Studio backup, or a project from the desktop SR1 Map Studio. Also "Open a game
 // map" in the Start a map dialog (SamplePicker.tsx).
 import { useEffect, useRef, useState } from 'react'
@@ -6,15 +6,22 @@ import { useNavigate } from 'react-router-dom'
 import { FileButton, Modal, infoDialog, toastError } from '../ui'
 import { openInstalled, openMapFiles } from '../lib/mapFolder/store'
 import { foundGame, installedMaps } from '../lib/launcherGame'
+import { workChanged } from './MyWork'
 import './start.css'
 
 const PROJECT_FILES = '.zip,.json,.obj,.mtl,.glb,.gltf,.fbx,.png,.jpg,.jpeg,.tga,.bmp,.dds'
 
-/** Opens a Map Studio backup or a desktop project; returns the new map's id. */
-export async function importProject(files: File[]): Promise<string> {
+/** Opens a Map Studio backup or a desktop project; returns the new map's id, or null for a backup of everything (what it brought is on My work). */
+export async function importProject(files: File[]): Promise<string | null> {
   const { importDesktopProject, importProjectZip } = await import('../lib/projectFiles')
   const zip = files.find((f) => /\.zip$/i.test(f.name))
-  if (zip) return importProjectZip(zip)
+  if (zip) {
+    const { isBackup } = await import('../lib/backup')
+    if (!(await isBackup(zip))) return importProjectZip(zip)
+    const { loadAndTell } = await import('./MyWorkParts')
+    try { await loadAndTell(zip) } finally { workChanged() }
+    return null
+  }
   const r = await importDesktopProject(files)
   if (r.missing.length || r.notes.length) {
     await infoDialog('Desktop project imported', <div className="col">
@@ -66,7 +73,7 @@ export function OpenOrImport({ className = 'sm', label = 'Open or import…' }: 
   }, [open])
   const run = (f: () => Promise<void>) => { setOpen(false); setBusy(true); f().catch(toastError).finally(() => setBusy(false)) }
   const game = (files: File[]) => run(() => openMapFiles(files))
-  const project = (files: File[]) => run(async () => nav('/editor/' + (await importProject(files))))
+  const project = (files: File[]) => run(async () => { const id = await importProject(files); nav(id ? '/editor/' + id : '/') })
   return (
     <span className="menu-wrap" ref={wrap}>
       <button className={className} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen((v) => !v)}>{busy ? 'Opening…' : label}</button>
@@ -78,7 +85,7 @@ export function OpenOrImport({ className = 'sm', label = 'Open or import…' }: 
           <FileButton className="menu-item" accept=".zip" onFiles={game} title="A zip of a finished map folder">Game map zip…</FileButton>
           <hr />
           <span className="menu-head small faint">A Map Studio project</span>
-          <FileButton className="menu-item" multiple accept={PROJECT_FILES} onFiles={project} title="A .sr1map.zip backup, or a desktop .sr1map.json selected together with its models and textures">Backup or project file…</FileButton>
+          <FileButton className="menu-item" multiple accept={PROJECT_FILES} onFiles={project} title="A .sr1map.zip backup of one map, a backup of everything, or a desktop .sr1map.json selected together with its models and textures">Backup or project file…</FileButton>
           <FileButton className="menu-item" directory onFiles={project} title="Pick the folder that holds a desktop .sr1map.json and its files">Desktop project folder…</FileButton>
         </div>
       )}
@@ -98,7 +105,7 @@ export function OpenGameMapPath({ onDone }: { onDone: () => void }) {
         <FileButton className="primary" directory onFiles={open} disabled={busy}>{busy ? 'Opening…' : 'Choose the map folder…'}</FileButton>
         <FileButton accept=".zip" onFiles={open} disabled={busy}>Choose a zip…</FileButton>
       </div>
-      <span className="small faint">You can also drop a map folder or its zip on My maps. To open a Map Studio backup or a desktop project, use <b>Open or import…</b> at the top of the page.</span>
+      <span className="small faint">You can also drop a map folder or its zip on My work. To open a Map Studio backup or a desktop project, use <b>Open or import…</b> at the top of the page.</span>
     </div>
   )
 }

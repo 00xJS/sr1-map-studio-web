@@ -12,6 +12,7 @@ import { PrefabButton } from './PrefabBrowser'
 import { confirmDialog } from '../ui'
 import { GroundToolOptions } from './GroundToolOptions'
 import { clearMeasure, measureText, useMeasure } from './measure'
+import { mainKey, withKey } from '../lib/keys'
 
 const I = (d: ReactNode) => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
 const ICONS = {
@@ -30,21 +31,24 @@ const ICONS = {
   measure: I(<><path d="M3 17L17 3l4 4L7 21z" /><path d="M7 13l2 2M10 10l2 2M13 7l2 2" /></>),
 }
 
-type Entry = { id: string; label: string; short: string; key: string; tool: Tool; gizmo?: GizmoMode; help: string }
+type Entry = { id: string; label: string; short: string; tool: Tool; gizmo?: GizmoMode; /** Read when shown: it can name keys. */ readonly help: string }
+/** "press R (Shift+R) to turn it, "; nothing when turning has no key. */
+const turnKeys = () => { const [on, back] = [mainKey('turn'), mainKey('turn-back')]; return on ? `press ${on}${back ? ` (${back})` : ''} to turn it, ` : '' }
+
 export const TOOL_ENTRIES: Entry[] = [
-  { id: 'select', label: 'Select and move', short: 'Move', key: 'V', tool: 'select', gizmo: 'translate', help: 'Click to select; drag the arrows to move.' },
-  { id: 'rotate', label: 'Rotate', short: 'Turn', key: '2', tool: 'select', gizmo: 'rotate', help: 'Drag the rings to turn the selection.' },
-  { id: 'scale', label: 'Scale', short: 'Size', key: '3', tool: 'select', gizmo: 'scale', help: 'Drag to resize the selection.' },
-  { id: 'shape', label: 'Shape', short: 'Shape', key: 'H', tool: 'shape', help: 'A see-through preview follows your mouse: press R (Shift+R) to turn it, click to place.' },
-  { id: 'sculpt', label: 'Terrain', short: 'Terrain', key: 'T', tool: 'sculpt', help: 'Drag on a terrain to sculpt it.' },
-  { id: 'road', label: 'Road', short: 'Road', key: 'R', tool: 'road', help: 'Click points for a road, Enter to finish.' },
-  { id: 'paint', label: 'Paint bucket', short: 'Paint', key: 'B', tool: 'paint', help: 'Click a surface to paint it with the chosen texture.' },
-  { id: 'pick', label: 'Eyedropper', short: 'Pick', key: 'I', tool: 'pick', help: 'Click a surface to pick up its texture.' },
-  { id: 'spawn', label: 'Spawns & markers', short: 'Spawn', key: 'P', tool: 'spawn', help: 'Click the map to place a spawn or marker.' },
-  { id: 'weapon', label: 'Weapon', short: 'Weapon', key: 'K', tool: 'weapon', help: 'Click the map to place a weapon pickup.' },
-  { id: 'light', label: 'Light', short: 'Light', key: 'L', tool: 'light', help: 'Click the map to place a light.' },
-  { id: 'erase', label: 'Eraser', short: 'Erase', key: 'X', tool: 'erase', help: 'Click anything to delete it.' },
-  { id: 'measure', label: 'Measure', short: 'Measure', key: 'M', tool: 'measure', help: 'Click two points to see how far apart they are, in metres.' },
+  { id: 'select', label: 'Select and move', short: 'Move', tool: 'select', gizmo: 'translate', help: 'Click to select; drag the arrows to move.' },
+  { id: 'rotate', label: 'Rotate', short: 'Turn', tool: 'select', gizmo: 'rotate', help: 'Drag the rings to turn the selection.' },
+  { id: 'scale', label: 'Scale', short: 'Size', tool: 'select', gizmo: 'scale', help: 'Drag to resize the selection.' },
+  { id: 'shape', label: 'Shape', short: 'Shape', tool: 'shape', get help() { return `A see-through preview follows your mouse: ${turnKeys()}click to place.` } },
+  { id: 'sculpt', label: 'Terrain', short: 'Terrain', tool: 'sculpt', help: 'Drag on a terrain to sculpt it.' },
+  { id: 'road', label: 'Road', short: 'Road', tool: 'road', get help() { return `Click points for a road, ${mainKey('road-finish')} to finish.` } },
+  { id: 'paint', label: 'Paint bucket', short: 'Paint', tool: 'paint', help: 'Click a surface to paint it with the chosen texture.' },
+  { id: 'pick', label: 'Eyedropper', short: 'Pick', tool: 'pick', help: 'Click a surface to pick up its texture.' },
+  { id: 'spawn', label: 'Spawns & markers', short: 'Spawn', tool: 'spawn', help: 'Click the map to place a spawn or marker.' },
+  { id: 'weapon', label: 'Weapon', short: 'Weapon', tool: 'weapon', help: 'Click the map to place a weapon pickup.' },
+  { id: 'light', label: 'Light', short: 'Light', tool: 'light', help: 'Click the map to place a light.' },
+  { id: 'erase', label: 'Eraser', short: 'Erase', tool: 'erase', help: 'Click anything to delete it.' },
+  { id: 'measure', label: 'Measure', short: 'Measure', tool: 'measure', help: 'Click two points to see how far apart they are, in metres.' },
 ]
 
 export function chooseTool(id: string) {
@@ -63,7 +67,7 @@ export function ToolStrip() {
     <div className="toolstrip" role="toolbar" aria-label="Tools" data-tour="tools">
       {TOOL_ENTRIES.map((e) => (
         <button key={e.id} className={'tool' + (active(e) ? ' on' : '') + (e.id === 'shape' || e.id === 'erase' ? ' gap' : '')}
-          title={`${e.label} (${e.key}) · ${e.help}`} aria-label={e.label} onClick={() => chooseTool(e.id)} data-tour={e.id === 'paint' ? 'paint' : undefined}>
+          title={`${withKey(e.label, 'tool-' + e.id)} · ${e.help}`} aria-label={e.label} onClick={() => chooseTool(e.id)} data-tour={e.id === 'paint' ? 'paint' : undefined}>
           {ICONS[e.id as keyof typeof ICONS]}
           <span className="tool-label">{e.short}</span>
         </button>
@@ -193,7 +197,7 @@ export function ToolOptions() {
       )}
       {tool === 'measure' && <MeasureReadout />}
       {tool !== 'sculpt' && tool !== 'road' && tool !== 'measure' && <span className="small muted">{tool === 'spawn' ? MARKER_HINTS[toolSpawn] ?? help : help}</span>}
-      <button className="sm quiet" onClick={() => chooseTool('select')} title="Back to Select (Esc)">Done</button>
+      <button className="sm quiet" onClick={() => chooseTool('select')} title={withKey('Back to Select', 'back')}>Done</button>
     </div>
   )
 }

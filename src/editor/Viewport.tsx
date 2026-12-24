@@ -27,6 +27,7 @@ import { dropHasMap } from '../lib/mapFolder/files'
 import { openMapDrop } from '../lib/mapFolder/store'
 import { coarsePointer, useNarrow } from '../lib/touch'
 import { fmtM, toMetres } from '../lib/units'
+import { FLY, RUN, hints, keyRow, mainKey, withKey } from '../lib/keys'
 
 let active: Viewer | null = null
 /** The editor's viewer (for camera center, snapping and thumbnails). */
@@ -108,9 +109,9 @@ function CameraPad() {
   const plan = useEditor((s) => s.plan)
   return (
     <div className="camera-pad" data-tour="camera">
-      <button className={'sm' + (plan ? ' on' : '')} title={plan ? 'Plan view on: the map from straight above. Click for the 3D view (O).' : 'Plan view: the map from straight above, flat (O)'} aria-label="Plan view" aria-pressed={plan}
+      <button className={'sm' + (plan ? ' on' : '')} title={plan ? withKey('Plan view on: the map from straight above. Click for the 3D view', 'plan') + '.' : withKey('Plan view: the map from straight above, flat', 'plan')} aria-label="Plan view" aria-pressed={plan}
         onClick={() => useEditor.getState().set({ plan: !plan })}>▦</button>
-      {!plan && <button className={'sm' + (freeCam ? ' on' : '')} title={freeCam ? 'Free camera on: hold right mouse to look, WASD to fly. Click for the orbit camera.' : 'Free camera, like the desktop app'} aria-label="Free camera"
+      {!plan && <button className={'sm' + (freeCam ? ' on' : '')} title={freeCam ? `Free camera on: hold right mouse to look, ${keyRow(FLY)} to fly. Click for the orbit camera.` : 'Free camera, like the desktop app'} aria-label="Free camera"
         onClick={() => useEditor.getState().set({ freeCam: !freeCam })}>🎥</button>}
       {PAD.filter(([, label]) => !plan || !label.startsWith('Circle')).map(([icon, label, fn]) => <button key={label} className="sm" title={label} aria-label={label} onClick={fn}>{icon}</button>)}
       <ViewsMenu />
@@ -171,18 +172,18 @@ export function MyCharacter({ viewer }: { viewer?: () => Viewer | null } = {}) {
     if (input.current) input.current.value = ''
   }
   return (
-    <div className="row">
+    <div className="row wrap">
       {st.kind === 'on'
         ? <button className="sm" onClick={standIn} title="Show the plain stand-in in third person">Use the stand-in</button>
         : <button className="sm" disabled={st.kind === 'loading'} onClick={choose}
             title="Pick your Saints Reborn folder: the player is read from your own game files in this browser. Nothing is uploaded.">
             {st.kind === 'loading' ? 'Loading your character…' : 'Use my Saints Row character'}
           </button>}
-      <span className="small" style={{ opacity: 0.8 }}>
-        {st.kind === 'on' ? 'Your character is in. Press V for third person.'
+      <span className="small grow" style={{ opacity: 0.8, flexBasis: 150 }}>
+        {st.kind === 'on' ? `Your character is in.${mainKey('walk-third') && ` Press ${mainKey('walk-third')} for third person.`}`
           : st.kind === 'error' ? st.text
           : st.kind === 'idle' && st.folder ? `From ${st.folder} (asks once)`
-          : st.kind === 'idle' ? 'See the game’s player in third person (V), read from your game folder' : ''}
+          : st.kind === 'idle' ? `${withKey('See the game’s player in third person', 'walk-third')}, read from your game folder` : ''}
       </span>
       <input ref={(el) => { input.current = el; el?.setAttribute('webkitdirectory', '') }} type="file" multiple hidden onChange={(e) => picked(e.target.files)} />
     </div>
@@ -216,7 +217,7 @@ function WalkHud() {
       <div className="walk-crosshair" />
       <div className="walk-hud">
         <b>Walking the map <span className="small" style={{ fontWeight: 'normal', opacity: 0.8 }}>· {state.crouched ? 'Crouching' : 'Standing'}{state.tired ? ' · out of sprint' : ''} · head {(state.head / 2).toFixed(2)} m · eyes {(state.eye / 2).toFixed(2)} m</span></b>
-        <span className="small">{state.locked ? 'WASD run · Shift sprint (3 s, then it refills) · Space jump · C crouch · V third person · R back to start · Esc frees the mouse' : 'Click the map to look around with the mouse'}</span>
+        <span className="small">{state.locked ? hints([keyRow(RUN), 'run'], [mainKey('walk-sprint'), 'sprint (3 s, then it refills)'], [mainKey('walk-jump'), 'jump'], [mainKey('walk-crouch'), 'crouch'], [mainKey('walk-third'), 'third person'], [mainKey('walk-restart'), 'back to start'], ['Esc', 'frees the mouse']) : 'Click the map to look around with the mouse'}</span>
         <PhysicsHud viewer={active} />
         <WeatherHud viewer={active} />
         <div className="row">
@@ -253,7 +254,7 @@ function ViewBadges() {
     ...(collision ? [['Showing: Collision', 'Green = solid, red = players pass through. Click to hide it.', () => set({ collisionView: 'off' })] as [string, string, () => void]] : []),
     ...(wireframe ? [['Showing: Wireframe', 'Click to show the surfaces again.', () => set({ wireframe: false })] as [string, string, () => void]] : []),
     ...(solo ? [['Showing: One material', 'Everything else is hidden. Click to show the whole map.', () => set({ soloMaterial: null })] as [string, string, () => void]] : []),
-    ...(mirror ? [['⇄ Mirror mode', 'Edits are copied to the other half. Click to turn mirror mode off (Shift+M).', () => set({ mirror: false })] as [string, string, () => void]] : []),
+    ...(mirror ? [['⇄ Mirror mode', withKey('Edits are copied to the other half. Click to turn mirror mode off', 'mirror') + '.', () => set({ mirror: false })] as [string, string, () => void]] : []),
   ]
   if (!badges.length) return null
   return <div className="view-badges">{badges.map(([label, title, off]) => <button key={label} className="sm" title={title} onClick={off}>{label} <span aria-hidden>✕</span></button>)}</div>
@@ -401,7 +402,7 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
       {placeMode && (
         <div className="viewport-banner">
           {placeMode === 'marker' ? 'Click the map to place a marker' : placeMode === 'light' ? 'Click the map to place a light' : placeMode === 'decal' ? 'Click a wall to stick your tag on it (as many as you like)' : 'Click a triangle to pick its collision face'}
-          <button className="sm" onClick={() => useEditor.getState().set({ placeMode: null })}>Done (Esc)</button>
+          <button className="sm" onClick={() => useEditor.getState().set({ placeMode: null })}>{withKey('Done', 'back')}</button>
         </div>
       )}
       {empty && idle && (
@@ -419,11 +420,11 @@ export function Viewport({ onEmptyImport, onSamples }: { onEmptyImport: (files: 
       <CameraPad />
       <ViewBadges />
       <div className="viewport-hint">{plan
-        ? (coarse ? 'Plan view · One finger: slide · Pinch: zoom · Tap: select' : 'Plan view · Drag: slide · Scroll: zoom · WASD slide · O: back to 3D')
+        ? (coarse ? 'Plan view · One finger: slide · Pinch: zoom · Tap: select' : `Plan view · Drag: slide · Scroll: zoom · ${hints([keyRow(FLY), 'slide'], [mainKey('plan'), 'back to 3D', ': '])}`)
         : freeCam
-        ? 'Free camera: hold right mouse to look · WASD fly · Q/E down/up · Shift faster · Wheel: speed'
+        ? `Free camera: hold right mouse to look · ${hints([keyRow(FLY), 'fly'], [keyRow(['fly-down', 'fly-up'], '/'), 'down/up'], [mainKey('fly-fast'), 'faster'])} · Wheel: speed`
         : coarse ? 'One finger: spin · Pinch: zoom · Two fingers: slide · Tap: select'
-        : 'Left-drag: spin · Right-drag: slide · Scroll: zoom · WASD fly · Esc: back to Move · ?: all shortcuts'}</div>
+        : `Left-drag: spin · Right-drag: slide · Scroll: zoom · ${hints([keyRow(FLY), 'fly'], [mainKey('back'), 'back to Move', ': '], [mainKey('keys'), 'all shortcuts', ': '])}`}</div>
       </>}
     </div>
   )

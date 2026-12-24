@@ -10,6 +10,7 @@ import { statusSentence } from '../lib/featureStatus'
 import { isCustomNative, isGlass, isProp, type SceneItem } from '../lib/project'
 import { LIBRARY_PRESETS, OBJECT_BUDGET, PHYSICS_PRESETS, PHYSICS_SHAPES, countPhysics, presetOf, shapeOf, type PhysicsPreset, type PhysicsShape } from '../lib/physicsProps'
 import { loadPropLibrary } from '../lib/propLibrary'
+import { withKey } from '../lib/keys'
 
 /** The first presets shown as buttons; the rest are in the list. */
 const QUICK = ['light_crate', 'heavy', 'rolls', 'ball', 'explodes', 'breaks']
@@ -102,7 +103,7 @@ function PropSettings({ it, index, library }: { it: SceneItem; index: number; li
         <span className="col" style={{ gap: 0 }}><span>Bottom-heavy</span><span className="faint small">Weight sits low, so it rocks back upright like a punching bag.</span></span>
       </Check>
       <div className="row wrap">
-        <button className="sm primary" onClick={() => useEditor.getState().set({ walking: true, selection: null, multi: [] })} title="Walk the map: shoot props (click), blast them (G), kick them (F)">▶ Try it</button>
+        <button className="sm primary" onClick={() => useEditor.getState().set({ walking: true, selection: null, multi: [] })} title={`Walk the map: shoot props (click), ${withKey('blast them', 'walk-blast')}, ${withKey('kick them', 'walk-kick')}`}>▶ Try it</button>
         {isProp(it) && <button className="sm" disabled={busy} onClick={() => run(() => act.returnStatic(index))}>Back to a normal object</button>}
       </div>
       <span className="faint small">

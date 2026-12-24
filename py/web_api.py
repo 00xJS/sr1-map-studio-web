@@ -53,9 +53,12 @@ import retail_records
 import peg_mips
 import shared_textures
 import surface_registration
+import marker_facing
 
 # Retail material values (and, below, record settings) instead of the template's.
 retail_records.install()
+# Markers face in the game the way they do in the editor.
+marker_facing.install()
 # Full mip chains in the map's own textures, laid out as retail PEGs store them.
 peg_mips.install()
 # One texture per picture, however many materials use it (a city cut came to 136 MB of textures: black in game).

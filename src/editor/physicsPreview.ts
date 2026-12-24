@@ -15,6 +15,7 @@ import * as THREE from 'three'
 import type RapierNS from '@dimforge/rapier3d-compat'
 import type { SceneItem } from '../lib/project'
 import { bounds, cylinderAxis, cylinderPoints, mergePieces, pieces, presetOf, shapeOf, type P3, type PhysicsPreset } from '../lib/physicsProps'
+import { heldAction } from '../lib/keys'
 
 type R = typeof RapierNS
 let rapier: Promise<R> | null = null
@@ -86,10 +87,10 @@ export class PhysicsPreview {
     })
     on<KeyboardEvent>(window, 'keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || e.repeat) return
-      const k = e.key.toLowerCase()
-      if (k === 'g') this.grenade()
-      else if (k === 'f') this.kick()
-      else if (k === 't') this.reset()
+      const id = heldAction(e, 'walk')
+      if (id === 'walk-blast') this.grenade()
+      else if (id === 'walk-kick') this.kick()
+      else if (id === 'walk-props') this.reset()
     })
     loadRapier().then((R) => {
       if (this.disposed) return

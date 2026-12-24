@@ -2,9 +2,7 @@
 // textures, spawns for every mode, weapons and lights. Built in the browser
 // from these descriptions, so they need no downloads or game files.
 // Coordinates are editor units (the default world scale of 0.5 halves them in game).
-import { ALL_PREFABS } from './prefabRegistry'
-import { fileVPath, newLight, newMarker, newProject, uid, type FileRef, type Light, type Marker, type Project, type SceneItem, type Vec3 } from './project'
-import { compoundObj, shapeName, shapeObj, type Shape } from './shapes'
+import { fileVPath, newLight, newProject, uid, type FileRef, type Light, type Marker, type Project, type SceneItem, type Vec3 } from './project'
 import { KINDS } from './procedural'
 import { fitTextures, fullSize, paramsOf } from './textureFit'
 import { itemPictures } from './textureBudget'
@@ -22,8 +20,10 @@ import { FULL_TARGETS, populate, type PopulateTargets } from './samplePopulate'
 import { DENSE, LIGHT_DRESS, dress, type DressOptions } from './sampleDress'
 import { detailize } from './sampleDetail'
 import { cyberLife } from './prefabsCyberLife'
-import { unflicker } from './zfight'
-import { prefabModel } from './prefabModel'
+import { mapUnit, partGroups, type MapUnit } from './mapUnits'
+import { builtMarkers } from './analysis/builtInput'
+import { RAMP_TEXTURE, rampItem, rampModels } from './rampModel'
+import type { StairRun } from './stairRamps'
 
 export type { Sample, Theme }
 
@@ -231,6 +231,9 @@ export const hasCompact = (s: Sample) => (s.size ?? 'compact') === 'compact'
 /** Turns parts into scene objects: shapes and prefabs as OBJ files, textures generated or loaded, all stored in this browser. */
 // Textures are content-addressed files, so one generated or loaded texture serves every build in this session.
 const texCache = new Map<string, Promise<{ vpath: string; surface: number; ref: FileRef }>>()
+/** Painted textures being noted down, so the next build in this browser needn't paint them again. */
+const noting = new Set<Promise<void>>()
+export const texturesNoted = async (): Promise<void> => { await Promise.all(noting) }
 /** `size`: what a generated texture is painted at (its usual size when left out). */
 function storedTexture(t: Tex, size = 'gen' in t ? fullSize(t.gen) : 0) {
   const key = JSON.stringify(t) + (size ? '@' + size : '')
@@ -260,7 +263,9 @@ function storedTexture(t: Tex, size = 'gen' in t ? fullSize(t.gen) : 0) {
       const known = await db.getMeta<FileRef>(memo).catch(() => undefined)
       if (known && await db.hasBlob(known.hash).catch(() => false)) return { vpath: fileVPath(known.hash, known.name), surface, ref: known }
       const s = await storeFile(tagRecipe(await generatedPng(params, name), { kind: 'generated', params }), name)
-      void db.setMeta(memo, s.ref).catch(() => {})
+      // (Nobody waits for it here; a worker about to be stopped does.)
+      const noted: Promise<void> = db.setMeta(memo, s.ref).catch(() => {}).then(() => { noting.delete(noted) })
+      noting.add(noted)
       return { vpath: s.vpath, surface, ref: s.ref }
     })()
     p.catch(() => texCache.delete(key))
@@ -269,8 +274,6 @@ function storedTexture(t: Tex, size = 'gen' in t ? fullSize(t.gen) : 0) {
   return p
 }
 
-const seeThrough = (t: Tex) => !('lib' in t) && !('game' in t) && !!t.alpha
-
 /** The sky new maps get, so the game doesn't show a black sky (a generated picture: shares as a recipe). */
 export const DEFAULT_SKY: Tex = { gen: 'sky', tweak: { seed: 61 } }
 export async function skyFile(t: Tex = DEFAULT_SKY): Promise<{ vpath: string; ref: FileRef }> {
@@ -278,8 +281,13 @@ export async function skyFile(t: Tex = DEFAULT_SKY): Promise<{ vpath: string; re
   return { vpath: x.vpath, ref: x.ref }
 }
 
+/** How a build is getting on: what it is doing, and how far through the whole of it, 0..1 (left out: not known). */
+export type OnBuild = (text: string, done?: number) => void
+/** Share of a build that is painting textures; the rest is its objects. */
+const BUILD_FROM = 0.4
+
 /** `sizeOf`: what each generated texture is painted at (fitTextures), for a whole map; else each at its usual size. */
-export async function materialize(parts: Part[], onProgress?: (t: string) => void, sizeOf?: (t: Tex) => number): Promise<{ items: SceneItem[]; files: Record<string, FileRef> }> {
+export async function materialize(parts: Part[], onProgress?: OnBuild, sizeOf?: (t: Tex) => number): Promise<{ items: SceneItem[]; files: Record<string, FileRef> }> {
   const files: Record<string, FileRef> = {}
   const texture = async (t: Tex) => {
     const x = await storedTexture(t, 'gen' in t ? sizeOf?.(t) : undefined)
@@ -293,100 +301,77 @@ export async function materialize(parts: Part[], onProgress?: (t: string) => voi
   let painted = 0
   await Promise.all([...unique.values()].map(async (t) => {
     await texture(t)
-    if (++painted % 10 === 0 || painted === unique.size) onProgress?.(`Painting textures (${painted}/${unique.size})…`)
+    if (++painted % 10 === 0 || painted === unique.size) onProgress?.(`Painting textures (${painted}/${unique.size})…`, BUILD_FROM * (painted / unique.size))
   }))
 
-  const items: SceneItem[] = []
-  const shapeOf = (part: Part): Shape => ({
-    kind: part.kind, size: part.size, tile: part.tile ?? 4,
-    ...(part.segments ? { segments: part.segments } : {}), ...(part.taper !== undefined ? { taper: part.taper } : {}), ...(part.bevel ? { bevel: part.bevel } : {}), ...(part.lie ? { lie: true } : {}), ...(part.outline ? { outline: part.outline } : {}), ...(part.fit ? { fit: true } : {}),
-    ...(part.heights ? { cells: part.cells, heights: part.heights } : {}),
-  })
-  // Parts of a prefab (same group) become one object; the rest stay one object each.
-  const units: Part[][] = []
-  const byGroup = new Map<string, Part[]>()
-  // Pieces whose faces share a plane flicker as the camera moves: nudge them apart first (see zfight.ts).
-  const loose = unflicker(parts.filter((part) => !part.group))
-  let next = 0
-  for (const part of parts) {
-    if (!part.group) { units.push([loose[next++]]); continue }
-    if (!byGroup.has(part.group)) { byGroup.set(part.group, []); units.push(byGroup.get(part.group)!) }
-    byGroup.get(part.group)!.push(part)
-  }
   // Each object is its own job (model text, hash, store); several run at once, the scene keeps their order.
+  const units = partGroups(parts)
   const out: SceneItem[] = new Array(units.length)
-  const one = async (unit: Part[]): Promise<SceneItem> => {
-    if (unit.length === 1) {
-      const part = unit[0]
-      const shape = shapeOf(part)
-      const obj = await storeFile(tagRecipe(new Blob([shapeObj(shape)], { type: 'model/obj' }), { kind: 'shape', shape }), `${part.kind}.obj`)
-      files[obj.vpath] = obj.ref
-      const [top, side] = await Promise.all([texture(part.top), texture(part.side)])
-      // Terrain has a third material for its rocky ground.
-      const rock = part.kind === 'terrain' ? await texture(part.rock ?? part.side) : null
-      return ({
-        uid: uid(), name: shapeName(part.label, shape), path: obj.vpath, source_path: obj.vpath, shape,
-        position: part.at, rotation: [0, part.rot ?? 0, 0], scale: 1,
-        textures: { top: top.vpath, side: side.vpath, ...(rock ? { rock: rock.vpath } : {}) }, alpha: { top: seeThrough(part.top), side: seeThrough(part.side), ...(rock ? { rock: false } : {}) },
-        surface_ids: { top: top.surface, side: side.surface, ...(rock ? { rock: rock.surface } : {}) }, physics_intent: 'Static',
-        ...(part.water ? { swimmable_water: true } : {}),
-        ...(part.climbable ? { climbable: true } : {}),
-      })
-    }
-    // Prefab: origin at its placement point (or the first part's base), turned as placed; one material per distinct texture.
-    const tag = unit[0].prefab
-    const { pieces, matOf, mats, origin, turnBy } = prefabModel(unit)
-    const stored = await storeFile(tagRecipe(new Blob([compoundObj(pieces)], { type: 'model/obj' }), { kind: 'compound', pieces }), 'prefab.obj')
-    files[stored.vpath] = stored.ref
-    const textures: Record<string, string> = {}, alpha: Record<string, boolean> = {}, surface_ids: Record<string, number> = {}
-    for (const [name, t] of mats) {
+  const one = async (unit: MapUnit): Promise<SceneItem> => {
+    const obj = await storeFile(tagRecipe(new Blob([unit.text()], { type: 'model/obj' }), unit.recipe), unit.file)
+    files[obj.vpath] = obj.ref
+    const textures: Record<string, string> = {}, surface_ids: Record<string, number> = {}
+    for (const [name, t] of unit.mats) {
       const tx = await texture(t)
-      textures[name] = tx.vpath; alpha[name] = seeThrough(t); surface_ids[name] = tx.surface
+      textures[name] = tx.vpath; surface_ids[name] = tx.surface
     }
-    // Water parts: their materials, unless a solid part shares the same texture.
-    const solid = new Set(unit.filter((p) => !p.water).flatMap((p) => [matOf(p.top), matOf(p.side)]))
-    const water = [...new Set(unit.filter((p) => p.water).flatMap((p) => [matOf(p.top), matOf(p.side)]))].filter((m) => !solid.has(m))
     return {
-      uid: uid(), name: (unit[0].prefab && ALL_PREFABS[unit[0].prefab.key]?.label) || unit[0].group!.split('@')[0].replace(/[~|]+$/, ''), path: stored.vpath, source_path: stored.vpath,
-      position: origin, rotation: [0, turnBy, 0], scale: 1, textures, alpha, surface_ids, physics_intent: 'Static',
-      ...(water.length ? { swimmable_water: true, water_materials: water } : {}),
-      ...(tag ? { prefab: { key: tag.key, params: tag.params, defaults: { ...textures } } } : {}),
+      uid: uid(), name: unit.name, path: obj.vpath, source_path: obj.vpath,
+      position: unit.position, rotation: [0, unit.turn, 0], scale: 1, textures, alpha: unit.alpha, surface_ids, physics_intent: 'Static',
+      ...unit.extra,
+      ...(unit.prefab ? { prefab: { key: unit.prefab.key, params: unit.prefab.params, defaults: { ...textures } } } : {}),
     }
   }
   let taken = 0, done = 0
   await Promise.all(Array.from({ length: Math.min(8, units.length) }, async () => {
     while (taken < units.length) {
       const i = taken++
-      out[i] = await one(units[i])
-      if (++done % 20 === 0 || done === units.length) onProgress?.(`Building ${units[i][0].label.toLowerCase()} (${done}/${units.length})…`)
+      out[i] = await one(mapUnit(units[i]))
+      if (++done % 20 === 0 || done === units.length) onProgress?.(`Building ${units[i][0].label.toLowerCase()} (${done}/${units.length})…`, BUILD_FROM + (1 - BUILD_FROM) * (done / units.length))
     }
   }))
-  items.push(...out)
+  return { items: out, files }
+}
+
+/** The invisible stair ramps as objects of a new map, stored in this browser like the rest of it. */
+export async function buildRamps(runs: readonly StairRun[]): Promise<{ items: SceneItem[]; files: Record<string, FileRef> }> {
+  const files: Record<string, FileRef> = {}
+  if (!runs.length) return { items: [], files }
+  const { kind, size, seed } = RAMP_TEXTURE
+  const tex = await storedTexture({ gen: kind, tweak: { seed }, alpha: true }, size)
+  files[tex.vpath] = tex.ref
+  const items: SceneItem[] = []
+  for (const r of rampModels(runs)) {
+    const obj = await storeFile(tagRecipe(new Blob([r.text], { type: 'model/obj' }), { kind: 'compound', pieces: r.pieces }), 'stair_ramps.obj')
+    files[obj.vpath] = obj.ref
+    items.push(rampItem(r, uid(), obj.vpath, tex.vpath))
+  }
   return { items, files }
 }
 
 /** Builds a sample into a new project (geometry, textures and markers stored locally). */
-export async function buildSample(id: string, onProgress?: (t: string) => void, opts: { compact?: boolean } = {}): Promise<Project> {
+export async function buildSample(id: string, onProgress?: OnBuild, opts: { compact?: boolean } = {}): Promise<Project> {
   const sample = sampleFor(id, opts.compact)
   return buildFrom(sample, onProgress)
 }
 
 /** A project from a finished sample (one from sampleFor, or the new map wizard's). */
-export async function buildFrom(sample: Sample, onProgress?: (t: string) => void): Promise<Project> {
+export async function buildFrom(sample: Sample, onProgress?: OnBuild): Promise<Project> {
   const project = newProject(sample.name)
   // Models from the player's game (the wizard's "Game pieces") are placed from their game files; a model that
   // can't be read keeps its stand-in box.
   const game = sample.parts.filter((p) => p.game)
-  const placed = game.length ? await (await import('./gameObjects/wizardBuild')).placeGameParts(game, project.settings.world_scale || 0.5, onProgress) : null
+  const placed = game.length ? await (await import('./gameObjects/wizardBuild')).placeGameParts(game, project.settings.world_scale || 0.5, onProgress, sample.parts.filter((p) => !p.game)) : null
   const plain = [...sample.parts.filter((p) => !p.game), ...(placed?.failed ?? []).map(({ game: _, ...p }) => p)]
   // Its pictures are kept to what the game can load, counting what the game's models bring.
   const used = placed ? (await itemPictures(placed.items, placed.files, pictureSize)).bytes : 0
   const { items, files } = await materialize(plain, onProgress, fitTextures(plain, used).sizeOf)
   if (placed) { items.push(...placed.items); Object.assign(files, placed.files) }
+  // A finished sample brings its stair ramps (finishMap.ts).
+  const ramps = await buildRamps(sample.ramps ?? [])
+  items.push(...ramps.items); Object.assign(files, ramps.files)
   project.scene_items = items
-  // A little above the surface, as the editor's "snap to surface" does.
-  project.markers = sample.markers.map(([type, at, patch]) => {
-    const m: Marker = { ...newMarker(type, [at[0], at[1] + 0.1, at[2]]), ...patch }
+  project.markers = builtMarkers(sample.markers).map((m: Marker) => {
     if (m.type === 'Weapon pickup') m.label = m.weapon
     return m
   })

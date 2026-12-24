@@ -10,6 +10,7 @@ import { catalogs } from '../catalogs'
 import { parseObj } from '../geometry'
 import type { FileRef, Project, SceneItem } from '../project'
 import { getObject } from './client'
+import { sinkOf } from './stand'
 import type { GameObjectEntry } from './indexer'
 import type { Part } from '../sampleKit'
 import type { ObjectResult, ObjectTexture } from './worker'
@@ -209,13 +210,13 @@ export function objectFiles(e: Pick<GameObjectEntry, 'id' | 'name' | 'pack' | 'c
  * stands on the city's (sits.ts sink: a building's stairwell going down past the sidewalk, a bus stop's posts
  * reaching the street past the kerb). `ws`: the map's metres per unit.
  */
-export const sinkUnits = (e: Pick<GameObjectEntry, 'sits' | 'sink'>, ws: number) => (e.sink ?? e.sits?.sink ?? 0) / ws
+export const sinkUnits = (e: GameObjectEntry, ws: number) => sinkOf(e) / ws
 
 /**
  * Units a wizard stand-in's model goes down into the floor: its group's sink when it goes with others, none when it
  * is part of a whole Stilwater module (placed exactly as the city has it), else its own.
  */
-export const sunk = (p: Pick<Part, 'game'>, e: Pick<GameObjectEntry, 'sits' | 'sink'>, ws: number) =>
+export const sunk = (p: Pick<Part, 'game'>, e: GameObjectEntry, ws: number) =>
   p.game?.sink !== undefined ? p.game.sink / ws : p.game?.from ? 0 : sinkUnits(e, ws)
 
 export async function gameObjectItem(e: GameObjectEntry, at: [number, number, number], rot: number, ws: number): Promise<{ item: SceneItem; files: Record<string, FileRef> }> {

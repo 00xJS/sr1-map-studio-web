@@ -12,7 +12,7 @@ import type { CityGroup, CityModule, CityStructure, ModulePart, PlacementRule, S
 import { OPEN_SIDE } from './eyeCover'
 import type { GameObjectEntry } from './indexer'
 import { identify, type GameIdentity } from './identity'
-import type { Library } from './placement'
+import { NEEDS_SHARE, type Library } from './placement'
 
 type Rule = (e: GameObjectEntry) => PlacementRule
 /** What each model is: identify(), with the player's corrections on top. */
@@ -33,6 +33,18 @@ export function partnerSpots(e: GameObjectEntry, need: string, lib: Library): Sp
   if (own.length) return own
   return (lib.get(need)?.assembly ?? []).filter((a) => a.id === e.id).map((a) => ({ at: local([-a.at[0], -a.at[1], -a.at[2]], a.yaw), yaw: -a.yaw }))
 }
+
+/**
+ * The places of `need` that `e` is never without: all of its own the game nearly always fills (both wheels a wrecked
+ * van has left), but only one of a whole it is part of.
+ */
+export function neededSpots(e: GameObjectEntry, need: string, lib: Library): Spot[] {
+  const own = (e.assembly ?? []).filter((a) => a.id === need && a.share >= NEEDS_SHARE)
+  return own.length ? own.map((a) => ({ at: a.at, yaw: a.yaw })) : partnerSpots(e, need, lib).slice(0, 1)
+}
+
+/** Things that only make sense on water: a set cut round a pond comes without its water. */
+export const ON_WATER = /^lily pad/i
 
 export interface Completed { parts: ModulePart[]; added: number; dropped: number }
 
@@ -88,7 +100,8 @@ function completeOnce(parts: ModulePart[], lib: Library, rule: Rule, who: Who): 
     if (q.layer === 'ground') return false
     return onto(p, e, q, f, TOUCH + e.size[0] / 2)
   })
-  const spotsOf = (p: ModulePart, e: GameObjectEntry, need: string) => partnerSpots(e, need, lib).map((s) => { const [x, y, z] = world(s.at, p.yaw * RAD); return { at: [p.at[0] + x, p.at[1] + y, p.at[2] + z] as [number, number, number], yaw: p.yaw + s.yaw / RAD } })
+  const inPlace = (p: ModulePart, spots: Spot[]) => spots.map((s) => { const [x, y, z] = world(s.at, p.yaw * RAD); return { at: [p.at[0] + x, p.at[1] + y, p.at[2] + z] as [number, number, number], yaw: p.yaw + s.yaw / RAD } })
+  const spotsOf = (p: ModulePart, e: GameObjectEntry, need: string) => inPlace(p, partnerSpots(e, need, lib))
   /** Whether a partner (or another model of its name) is at one of these spots. */
   const there = (p: ModulePart, need: string, spots: Spot[]) => {
     const name = who(lib.get(need)!).name
@@ -100,6 +113,7 @@ function completeOnce(parts: ModulePart[], lib: Library, rule: Rule, who: Who): 
     const p = out[i], e = lib.get(p.id)
     if (!e) continue
     const rl = rule(e)
+    if (ON_WATER.test(who(e).name)) { gone.add(p); continue }
     // (Ground and fences stand where they are, whoever's they were.)
     if (p.layer !== 'shell' && rl.attach === 'building' && !STANDS.has(who(e).role) && (!onShell(p, e) || strange(e))) { gone.add(p); continue }
     if (p.layer !== 'shell' && loose(e, rl) && !backed(p, e)) { gone.add(p); continue }
@@ -108,10 +122,14 @@ function completeOnce(parts: ModulePart[], lib: Library, rule: Rule, who: Who): 
       if (!n) continue
       if (who(n).role === 'building') { if (!onShell(p, e)) gone.add(p); continue }
       const spots = spotsOf(p, e, need)
-      if (there(p, need, spots)) continue
-      if (!spots.length || added >= parts.length) { gone.add(p); break }
-      out.push({ id: need, at: spots[0].at.map(r2) as [number, number, number], yaw: Math.round(spots[0].yaw * 10) / 10, layer: p.layer === 'shell' ? 'kit' : p.layer })
-      added++
+      const some = there(p, need, spots)
+      if (!some && (!spots.length || added >= parts.length)) { gone.add(p); break }
+      // Of a whole it is part of, one place will do; of its own parts, every one it is never without.
+      const missing = inPlace(p, neededSpots(e, need, lib)).filter((s) => !there(p, need, [s]))
+      for (const s of some && !e.assembly?.some((a) => a.id === need) ? [] : missing) {
+        out.push({ id: need, at: s.at.map(r2) as [number, number, number], yaw: Math.round(s.yaw * 10) / 10, layer: p.layer === 'shell' ? 'kit' : p.layer })
+        added++
+      }
     }
   }
   // What was left out takes what can't be without it along.
@@ -174,6 +192,130 @@ export function units(parts: ModulePart[], lib: Library, rule: Rule, who: Who = 
   return parts.map((_, i) => root(i))
 }
 
+// ---------------- the ground a set brings ----------------
+
+/** Metres: a part this wide both ways and no thicker is a sheet of ground (or a deck), not a thing standing on it. */
+const SHEET = { wide: 4, thick: 0.6 }
+/** How far (metres) a sheet has to come out from under its building to be the ground round it, not a floor inside. */
+const COMES_OUT = 1
+/** A sheet of the city's own ground this wide (metres) is the street wherever it lies: a building's box takes in the yard of an L. */
+const TILE = 8
+/** How far (metres) a sheet may reach past its set's own plot: the city's are up to 90 m wide, and the map has its own ground there. */
+const PAST_PLOT = 1
+/** Ground this far (metres) above or below a building's feet at most is its street. */
+const STREET_WITHIN = 3
+/** Higher than this (metres) over the feet a sheet is a roof or a walkway: players walk under it. */
+const SHEET_TOP = 5
+/** Of a sheet's thickness, what may stand over the floor (metres): players walk up it. */
+const LIP = 0.2
+/** A sheet lies this far (metres) over the map's own floor: level with it, the two would flicker through each other. */
+const CLEAR = 0.03
+
+/** How far (metres) under the floor a sheet's lowest point goes for its top to be walked onto (less than none: it lies just over it). */
+export const sheetSinks = (e: GameObjectEntry) => Math.max(0, e.size[2] - LIP) - CLEAR
+
+/** Half a part's size along its set's x and z, turned as it stands. */
+function halves(p: ModulePart, e: GameObjectEntry): [number, number] {
+  const [w, d] = p.ext ?? (e.long === 'z' ? [e.size[1], e.size[0]] : [e.size[0], e.size[1]]), c = Math.abs(Math.cos(p.yaw * RAD)), s = Math.abs(Math.sin(p.yaw * RAD))
+  return [(w * c + d * s) / 2, (w * s + d * c) / 2]
+}
+
+/**
+ * Whether a part of a set is ground lying round its building: a wide flat sheet that comes out from under it. 'ground'
+ * for the city's own ground, 'piece' for one that goes by another name (a building's kit has whole blocks of paving
+ * in it); null for anything else, a floor inside the building and a sheet with something solid under it among them.
+ */
+export function sheetOf(p: ModulePart, parts: ModulePart[], lib: Library, who: Who = identify): 'ground' | 'piece' | null {
+  const e = lib.get(p.id)
+  if (!e || p.layer === 'shell' || p.layer === 'fence' || Math.abs(p.at[1]) > SHEET_TOP) return null
+  const [w, d] = p.ext ?? e.size
+  if (Math.min(w, d) < SHEET.wide || e.size[2] > SHEET.thick) return null
+  const ground = who(e).role === 'ground'
+  const [hx, hz] = halves(p, e), shell = parts.find((q) => q.layer === 'shell'), se = shell && lib.get(shell.id)
+  if (shell && se && !(ground && Math.min(w, d) >= TILE)) {
+    const [sx, sz] = halves(shell, se)
+    if (Math.max(Math.abs(p.at[0] - shell.at[0]) + hx - sx, Math.abs(p.at[2] - shell.at[2]) + hz - sz) < COMES_OUT) return null
+  }
+  // (A slab with its markings on it, a planter's top.)
+  const onto = parts.some((q) => {
+    const f = q === p || q === shell ? undefined : lib.get(q.id)
+    if (!f || f.size[2] <= LIP || q.at[1] > p.at[1] - LIP || Math.abs(q.at[1] + f.size[2] - p.at[1]) > 2 * LIP) return false
+    const [qx, qz] = halves(q, f)
+    return Math.abs(q.at[0] - p.at[0]) < qx && Math.abs(q.at[2] - p.at[2]) < qz && qx * qz >= (hx * hz) / 2
+  })
+  return onto ? null : ground ? 'ground' : 'piece'
+}
+
+/** Buildings sunk less than this (metres) are as good as not: what stands round them says more. */
+const SUNK = 0.1
+/** Things round a building that say where its street was: at least so many, so much of them at one height (metres apart), at most so high. */
+const TELL = { least: 2, share: 0.7, within: 0.35, highest: 4.2, near: 3 }
+
+/**
+ * The height (metres over the building's feet) most of what the city stands on the ground lies at, on and round a
+ * building: its hydrant, its bins, its lamp posts' feet. `n` of `of` things are at it; null when there are none.
+ */
+export function groundRound(parts: ModulePart[], lib: Library): { at: number; n: number; of: number } | null {
+  const shell = parts.find((p) => p.layer === 'shell'), se = shell && lib.get(shell.id)
+  if (!shell || !se) return null
+  const [sx, sz] = halves(shell, se)
+  const ys = parts.flatMap((p) => {
+    const e = p === shell || (p.layer !== 'prop' && p.layer !== 'detail' && p.layer !== 'fence') ? undefined : lib.get(p.id), t = e?.sits
+    if (!t?.n || t.ground < 0.8 * t.n || t.lift >= 0.15) return []
+    if (Math.abs(p.at[0] - shell.at[0]) >= sx + TELL.near || Math.abs(p.at[2] - shell.at[2]) >= sz + TELL.near) return []
+    return [p.at[1] + (t.sink ?? 0) - shell.at[1]]
+  }).sort((a, b) => a - b)
+  let best = { at: 0, n: 0, of: ys.length }
+  for (let i = 0, j = 0; i < ys.length; i++) {
+    while (j + 1 < ys.length && ys[j + 1] - ys[i] <= TELL.within) j++
+    if (j - i + 1 > best.n) best = { at: ys[(i + j) >> 1], n: j - i + 1, of: ys.length }
+  }
+  return best.n ? best : null
+}
+
+/**
+ * How high (metres) the street stood above a building's feet, as far as the library and its own surroundings know:
+ * how deep the building is sunk in the city (GameObjectEntry.sink), else what stands on the ground round it (right for
+ * 94 in 100 of the buildings whose sink is known). Undefined when neither says.
+ */
+export function streetAt(parts: ModulePart[], lib: Library): number | undefined {
+  const shell = parts.find((p) => p.layer === 'shell'), sink = shell && lib.get(shell.id)?.sink
+  if (sink && sink >= SUNK) return sink
+  const g = groundRound(parts, lib)
+  return g && g.n >= TELL.least && g.n >= TELL.share * g.of && g.at <= TELL.highest ? Math.max(0, g.at) : undefined
+}
+
+/** The same for buildings that can't say, from the city's other copies of them, by name, where those agree (right for 93 in 100). */
+export function streetsByName(sets: { parts: ModulePart[] }[], lib: Library): Map<string, number> {
+  const by = new Map<string, number[]>()
+  for (const { parts } of sets) {
+    const shell = parts.find((p) => p.layer === 'shell'), e = shell && lib.get(shell.id), at = e && streetAt(parts, lib)
+    if (at !== undefined) (by.get(e!.name) ?? by.set(e!.name, []).get(e!.name)!).push(at)
+  }
+  return new Map([...by].flatMap(([name, l]): [string, number][] => {
+    const m = l.sort((a, b) => a - b)[l.length >> 1]
+    return l.filter((v) => Math.abs(v - m) < TELL.within).length >= TELL.share * l.length ? [[name, m]] : []
+  }))
+}
+
+/**
+ * A set's parts without the ground that reaches far past its plot, over the neighbours and the map's outer wall; and
+ * how high (metres) the street stood above its building's feet: streetAt, else by its own sheets of ground, else as
+ * the city's other copies of the building have it (`copies`, streetsByName), else by the paving in its kit. Undefined
+ * when nothing says.
+ */
+export function onOwnGround(parts: ModulePart[], size: [number, number], lib: Library, who: Who = identify, copies?: Map<string, number>): { parts: ModulePart[]; street: number | undefined } {
+  const sheets = parts.flatMap((p) => { const kind = sheetOf(p, parts, lib, who); return kind ? [{ p, e: lib.get(p.id)!, kind }] : [] })
+  const middle = (kind: 'ground' | 'piece') => {
+    const l = sheets.filter((s) => s.kind === kind).map((s) => s.p.at[1] + sheetSinks(s.e)).filter((h) => Math.abs(h) <= STREET_WITHIN).sort((a, b) => a - b)
+    return l.length ? Math.max(0, l[l.length >> 1]) : undefined
+  }
+  const shell = parts.find((p) => p.layer === 'shell'), e = shell && lib.get(shell.id)
+  const street = e ? streetAt(parts, lib) ?? middle('ground') ?? copies?.get(e.name) ?? middle('piece') : undefined
+  const far = new Set(sheets.filter(({ p, e }) => { const [hx, hz] = halves(p, e); return Math.max(Math.abs(p.at[0]) + hx - size[0] / 2, Math.abs(p.at[2]) + hz - size[1] / 2) > PAST_PLOT }).map((s) => s.p))
+  return { parts: far.size ? parts.filter((p) => !far.has(p)) : parts, street }
+}
+
 // ---------------- structures ----------------
 
 /** Metres: the widest structure a map's plot or open lot takes, the tallest, and the smallest worth placing as one. */
@@ -183,7 +325,7 @@ const FOOT = 0.4
 /** Structures that are only ever part of something: rails need their stairs or deck, stairs something to lead to, a room its building. */
 const NEVER_ALONE = new Set<CityStructure['kind']>(['rails', 'stairs', 'room'])
 /** Parts that hold back earth or carry something a flat map hasn't got: built against a slope, a quay, a road. */
-const HOLDS_BACK = /retaining wall|guardrail|sea ?wall/i
+const HOLDS_BACK = /retaining wall|guardrail|sea ?wall|grate|drain/i
 /** Parts that show a building: without one they are a front with nothing behind it. */
 const OF_A_BUILDING = /^(door|window|shutter|shop ?front|store ?front|marquee|awning)/i
 /** Share of a structure's long side its feet have to span: on less it leans on something that isn't there. */

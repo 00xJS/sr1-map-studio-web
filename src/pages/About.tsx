@@ -13,7 +13,7 @@ export default function About() {
           <p className="small">This is the whole of Map Studio running from a folder on your PC. Making, editing, generating, checking and exporting maps all work without internet, and Map Studio sends nothing you make anywhere.</p>
           <ul className="small" style={{ margin: '0 0 10px', paddingLeft: 18, display: 'grid', gap: 4 }}>
             <li><b>Your maps</b> are in the <code>data</code> folder next to the program. Keep that folder when you update or move Map Studio.</li>
-            <li><b>Moving a map</b> to or from the online version: <b>Backup</b> on My maps saves a <code>.sr1map.zip</code>; <b>Open or import…</b> opens it on the other side.</li>
+            <li><b>Moving a map</b> to or from the online version: <b>Backup</b> on My work saves a <code>.sr1map.zip</code>; <b>Open or import…</b> opens it on the other side.</li>
             <li><b>Updates and AI apps</b> are in <Link to="/settings">Settings</Link>: get a new version, or build maps by talking to an AI app like Claude.</li>
             <li><b>Only online</b>: signing in and cloud saves, play links, the gallery, and the built-in AI assistant. They're at <a href={SITE_URL} target="_blank" rel="noreferrer">{new URL(SITE_URL).host}</a>.</li>
           </ul>
@@ -44,7 +44,7 @@ export default function About() {
       </div>
       <div className="card">
         <h3>Game data</h3>
-        <p className="small">This site doesn't host or distribute any Saints Row files. Reference files load from your own copy of the SR1 Map Studio package and stay in your browser; exported maps are built and downloaded on your device. The Showcase, when a site turns it on, shares only how a map is built from Map Studio's own textures, shapes and prefabs, plus the author's screenshots. Saints Row is a trademark of its owners; this project is not affiliated with them.</p>
+        <p className="small">This site doesn't host or distribute any Saints Row files. A few files load from your own copy of Kewizzle's original SR1 Map Studio and stay on your device; exported maps are built and downloaded on your device. The Showcase, when a site turns it on, shares only how a map is built from Map Studio's own textures, shapes and prefabs, plus the author's screenshots. Saints Row is a trademark of its owners; this project is not affiliated with them.</p>
       </div>
       <div className="card">
         <h3>Limits carried over from Kewizzle's original</h3>

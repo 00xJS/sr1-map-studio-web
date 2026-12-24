@@ -15,8 +15,10 @@ import { saveCurrentView, useSavedViews } from './savedViews'
 import { Modal, toast } from '../ui'
 import { AI_AVAILABLE } from '../lib/portable'
 import { normalize, prefabEntries } from '../lib/prefabIndex'
+import { keyLabel, pressedAction } from '../lib/keys'
+import { scrollHow } from '../lib/prefs'
 
-export interface Command { id: string; label: string; group: 'Actions' | 'Tools' | 'Settings' | 'Keys' | 'Prefabs'; keys?: string; hint?: string; run: () => void }
+export interface Command { id: string; label: string; group: 'Actions' | 'Tools' | 'Settings' | 'Keys' | 'Prefabs'; keys?: string; /** The action whose keys those are (lib/keys.ts). */ act?: string; hint?: string; run: () => void }
 
 /** What the top bar does, from the editor page. */
 export interface PaletteActions { walk: () => void; playHere: () => void; install: () => void; share: () => void; ai: () => void; publish?: () => void; tour: () => void }
@@ -32,7 +34,7 @@ export function revealSetting(tab: SideTab, title: string, more?: string) {
       .find((x) => x.textContent?.trim().toLowerCase().startsWith(title.toLowerCase()))
     const box = named ?? el?.closest<HTMLElement>('.section, .field, .more-fold') ?? el
     if (!box) return
-    box.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    box.scrollIntoView({ behavior: scrollHow(), block: 'center' })
     box.classList.add('flash')
     setTimeout(() => box.classList.remove('flash'), 1400)
   }, 80)
@@ -50,9 +52,11 @@ const SETTINGS: [string, SideTab, string?, string?][] = [
 
 const TAB_NAME: Record<SideTab, string> = { build: 'Build', check: 'Check', game: 'Game', ship: 'Ship' }
 
+const keyed = (act: string) => ({ act, keys: keyLabel(act) || undefined })
+
 function commands(a: PaletteActions): Command[] {
   const st = useEditor.getState
-  const flip = (k: 'snap' | 'wireframe' | 'freeCam' | 'allSettings' | 'plan' | 'mirror' | 'lightReach', label: string, keys?: string) => ({ id: 'toggle-' + k, label, group: 'Settings' as const, keys, hint: st()[k] ? 'on' : 'off', run: () => st().set({ [k]: !st()[k] }) })
+  const flip = (k: 'snap' | 'wireframe' | 'freeCam' | 'allSettings' | 'plan' | 'mirror' | 'lightReach', label: string, act?: string) => ({ id: 'toggle-' + k, label, group: 'Settings' as const, ...(act ? keyed(act) : {}), hint: st()[k] ? 'on' : 'off', run: () => st().set({ [k]: !st()[k] }) })
   const several = 'two or more objects picked'
   const out: Command[] = [
     { id: 'walk', label: 'Walk the map', group: 'Actions', hint: 'at player height', run: a.walk },
@@ -62,19 +66,19 @@ function commands(a: PaletteActions): Command[] {
     ...(AI_AVAILABLE ? [{ id: 'ai', label: 'Ask AI', group: 'Actions' as const, hint: 'describe a change', run: a.ai }] : []),
     ...(a.publish ? [{ id: 'publish', label: 'Publish to the Showcase', group: 'Actions' as const, run: a.publish }] : []),
     { id: 'check', label: 'Check my map', group: 'Actions', run: () => { st().set({ tab: 'check' }); void runHealthCheck() } },
-    { id: 'undo', label: 'Undo', group: 'Actions', keys: 'Ctrl+Z', run: () => st().undo() },
-    { id: 'redo', label: 'Redo', group: 'Actions', keys: 'Ctrl+Shift+Z', run: () => st().redo() },
+    { id: 'undo', label: 'Undo', group: 'Actions', ...keyed('undo'), run: () => st().undo() },
+    { id: 'redo', label: 'Redo', group: 'Actions', ...keyed('redo'), run: () => st().redo() },
     { id: 'history', label: 'Undo history', group: 'Actions', run: () => toggleOverlay('history', true) },
-    { id: 'versions', label: 'Saved versions', group: 'Actions', keys: 'Ctrl+Shift+S', run: () => toggleOverlay('versions', true) },
-    { id: 'zoom', label: 'Zoom to selection', group: 'Actions', keys: 'F', run: () => getViewer()?.focusSelection() },
+    { id: 'versions', label: 'Saved versions', group: 'Actions', ...keyed('versions'), run: () => toggleOverlay('versions', true) },
+    { id: 'zoom', label: 'Zoom to selection', group: 'Actions', ...keyed('focus'), run: () => getViewer()?.focusSelection() },
     { id: 'frame', label: 'See the whole map', group: 'Actions', run: () => getViewer()?.frameAll() },
     { id: 'tour', label: 'Take the tour', group: 'Actions', run: a.tour },
-    { id: 'keys', label: 'Keyboard, mouse and touch', group: 'Actions', keys: '?', run: () => toggleOverlay('keys', true) },
-    ...TOOL_ENTRIES.map((t): Command => ({ id: 'tool-' + t.id, label: t.label, group: 'Tools', keys: t.key, hint: t.help, run: () => chooseTool(t.id) })),
-    flip('allSettings', 'Show all settings'), flip('snap', 'Snap to the grid'), flip('wireframe', 'Wireframe'), flip('freeCam', 'Free camera'), flip('lightReach', "Show every light's reach"),
-    flip('plan', 'Plan view (from straight above)', 'O'), flip('mirror', 'Mirror mode (edits copied across the middle)', 'Shift+M'),
+    { id: 'keys', label: 'Keyboard, mouse and touch', group: 'Actions', ...keyed('keys'), run: () => toggleOverlay('keys', true) },
+    ...TOOL_ENTRIES.map((t): Command => ({ id: 'tool-' + t.id, label: t.label, group: 'Tools', ...keyed('tool-' + t.id), hint: t.help, run: () => chooseTool(t.id) })),
+    flip('allSettings', 'Show all settings'), flip('snap', 'Snap to the grid', 'snap'), flip('wireframe', 'Wireframe'), flip('freeCam', 'Free camera'), flip('lightReach', "Show every light's reach"),
+    flip('plan', 'Plan view (from straight above)', 'plan'), flip('mirror', 'Mirror mode (edits copied across the middle)', 'mirror'),
     { id: 'view-save', label: 'Save this camera view', group: 'Actions', run: () => { const n = saveCurrentView(); if (n) toast(`Saved as ${n}.`, 'ok', 1800) } },
-    { id: 'view-list', label: 'Saved camera views', group: 'Actions', keys: 'Alt+1 … 9 or Shift+1 … 9', run: () => useSavedViews.setState({ open: true }) },
+    { id: 'view-list', label: 'Saved camera views', group: 'Actions', ...keyed('view'), run: () => useSavedViews.setState({ open: true }) },
     { id: 'align-x', label: 'Line up along X (middles)', group: 'Actions', hint: several, run: () => alignSelected(0, 'mid') },
     { id: 'align-z', label: 'Line up along Z (middles)', group: 'Actions', hint: several, run: () => alignSelected(2, 'mid') },
     { id: 'align-y', label: 'Level the bottoms', group: 'Actions', hint: several, run: () => alignSelected(1, 'min') },
@@ -86,13 +90,13 @@ function commands(a: PaletteActions): Command[] {
     ...SETTINGS.map(([label, tab, title, more]): Command => ({ id: 'set-' + label, label, group: 'Settings', hint: TAB_NAME[tab] + ' tab', run: () => revealSetting(tab, title ?? label, more) })),
   ]
   // Keys the editor answers to that aren't above: listed so they can be found, run where that makes sense.
-  const have = new Set(out.map((c) => c.keys).filter(Boolean))
+  const have = new Set(out.map((c) => c.act).filter(Boolean))
   for (const s of SHORTCUTS) {
-    if (have.has(s.keys) || s.group === 'Tools') continue
-    const runs = !!s.run && !s.where && !['Ctrl+C / Ctrl+V', 'Ctrl+K', '?', 'Arrow keys'].includes(s.keys)
+    if (have.has(s.ids[0]) || s.group === 'Tools') continue
+    const runs = !!s.run && !['copy', 'palette', 'keys', 'nudge-ahead'].includes(s.ids[0])
     out.push({
-      id: 'key-' + s.group + s.keys + s.what, label: s.what, group: 'Keys', keys: s.keys, hint: s.group,
-      run: runs ? () => s.run!({ e: new KeyboardEvent('keydown'), st: st(), mod: true, key: '', typing: false }) : () => toggleOverlay('keys', true),
+      id: 'key-' + s.group + s.keys + s.what, label: s.what, group: 'Keys', keys: s.keys || undefined, hint: s.group,
+      run: runs ? () => s.run!({ e: new KeyboardEvent('keydown'), st: st(), id: s.ids[0] }) : () => toggleOverlay('keys', true),
     })
   }
   return out
@@ -131,10 +135,11 @@ export function CommandPalette({ actions }: { actions: PaletteActions }) {
   const all = useMemo(() => [...commands(actions), ...prefabCommands()], [actions])
   const found = useMemo(() => searchCommands(all, query), [all, query])
   const close = () => toggleOverlay('palette', false)
-  // Ctrl+K again closes it, wherever the focus is (the editor's own keys are off while a dialog is open).
+  // The key that opened it (Ctrl+K) closes it again, wherever the focus is (the editor's own keys are off while a dialog is open).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); toggleOverlay('palette', false) }
+      // (Only with Ctrl: a plain letter is typed in the box.)
+      if ((e.ctrlKey || e.metaKey) && pressedAction(e, ['edit']) === 'palette') { e.preventDefault(); e.stopPropagation(); toggleOverlay('palette', false) }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

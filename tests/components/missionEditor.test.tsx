@@ -10,7 +10,7 @@ import { newMission } from '../../src/lib/mission/model'
 import { proofMission } from '../../src/lib/mission/proof'
 
 const s = vi.hoisted(() => ({ missions: [] as any[], floors: vi.fn(), room: vi.fn(), at: 0, y: null as number | null, zip: vi.fn() }))
-vi.mock('../../src/lib/db', () => ({ db: { getMeta: async () => s.missions, setMeta: async (_: string, v: any[]) => { s.missions = v } }, requestPersistence: async () => true }))
+vi.mock('../../src/lib/db', async (orig) => ({ ...(await orig<typeof import('../../src/lib/db')>()), db: { getMeta: async () => s.missions, updateMeta: async (_: string, f: (now: any[], binned: boolean) => any[]) => { s.missions = f(s.missions, false) } }, requestPersistence: async () => true }))
 vi.mock('../../src/lib/exporter', () => ({ downloadBlob: s.zip }))
 vi.mock('../../src/lib/gameObjects/client', () => ({
   loadCityMap: async () => ({ summaries: [] }), connectCity: async () => {}, buildCityMap: async () => null, workerCityFloors: s.floors, workerCityRoom: s.room, useGameObjects: (f: any) => f({ connected: true }), NeedGameFolder: class extends Error {},
@@ -130,6 +130,20 @@ describe('the mission creator', () => {
     fireEvent.change(screen.getByLabelText('Mission name'), { target: { value: 'Slower' } })
     answer('wall')
     await waitFor(() => expect(screen.getAllByText('The start is too close to something solid, or partly inside it. Move it a little.')).toHaveLength(2))
+  })
+
+  it('gives the mission a marker in its own color, one undo step for one choice', async () => {
+    await open(proofMission())
+    fireEvent.click(screen.getByLabelText('A marker with my own color or logo'))
+    const color = screen.getByLabelText('Its color')
+    for (const value of ['#101010', '#808080', '#ff7800']) fireEvent.change(color, { target: { value } })
+    fireEvent.blur(color)
+    await waitFor(() => expect(saved().marker).toEqual({ color: '#ff7800' }))
+    expect(screen.getByText(/gang's emblem turns in your color/)).toBeTruthy()
+    click('Undo')
+    await waitFor(() => expect(saved().marker?.color).toBe('#20c0a0'))
+    click('Undo')
+    await waitFor(() => expect(saved().marker).toBeUndefined())
   })
 
   it('keeps the local gang out of a fight until told otherwise', async () => {

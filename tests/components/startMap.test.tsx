@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/pages/MapWizard', async (orig) => ({
   ...(await orig<typeof import('../../src/pages/MapWizard')>()),
-  Sketch: () => null, MapWizard: (p: { onCreate: (s: unknown) => void }) => <button onClick={() => p.onCreate({ name: 'Tuned' })}>create tuned</button>,
+  Sketch: () => null, MapWizard: (p: { game: boolean; onPieces: (game: boolean) => void; onCreate: (s: unknown) => void }) => <>
+    <button onClick={() => p.onCreate({ name: 'Tuned' })}>create tuned</button>
+    <button onClick={() => p.onPieces(false)}>look at a site map</button><output>{p.game ? 'game' : 'site'}</output>
+  </>,
 }))
 vi.mock('../../src/pages/CityWizard', () => ({ CityWizard: () => null, CitySketch: () => null }))
 vi.mock('../../src/editor/paint', () => ({ loadLibrary: async () => [] }))
@@ -20,6 +23,7 @@ vi.mock('../../src/lib/gameObjects/client', async (orig) => ({ ...(await orig<ty
 const { SamplePicker } = await import('../../src/pages/SamplePicker')
 const { BuildWith, SampleNote, buildsWithGame } = await import('../../src/pages/BuildWith')
 const { putRight } = await vi.importActual<typeof import('../../src/pages/MapWizard')>('../../src/pages/MapWizard')
+const { prefs, setPrefs } = await import('../../src/lib/prefs')
 const { useGameObjects } = await import('../../src/lib/gameObjects/client')
 
 beforeEach(() => { localStorage.clear(); useGameObjects.setState({ status: 'idle', entries: null }) })
@@ -64,11 +68,38 @@ describe('Build with', () => {
   })
 })
 
+describe('looking at a map made of the other pieces', () => {
+  it('shows it as it was made, and leaves the player\'s own choice alone', async () => {
+    useGameObjects.setState({ status: 'ready', entries: [{ id: 'a' }] as never })
+    setPrefs({ buildWith: 'game' })
+    const open = () => render(<MemoryRouter><SamplePicker onClose={() => {}} onBuilt={() => {}} initial="generate" /></MemoryRouter>)
+    const pressed = (name: RegExp) => screen.getByRole('button', { name }).getAttribute('aria-pressed') ?? screen.getByRole('button', { name }).className
+    open()
+    const look = await screen.findByRole('button', { name: 'look at a site map' }, { timeout: 20_000 })
+    expect(screen.getByRole('status').textContent).toBe('game')
+    const [site, game] = [pressed(/^Site pieces/), pressed(/Game pieces/)]
+    fireEvent.click(look)
+    expect(screen.getByRole('status').textContent).toBe('site')
+    expect([pressed(/^Site pieces/), pressed(/Game pieces/)]).toEqual([game, site])
+    expect(prefs().buildWith).toBe('game')
+    // Closed and opened again: still that map's pieces.
+    cleanup()
+    open()
+    expect((await screen.findByRole('status')).textContent).toBe('site')
+    // Choosing is another matter.
+    fireEvent.click(screen.getByRole('button', { name: /Game pieces/ }))
+    expect(screen.getByRole('status').textContent).toBe('game')
+    fireEvent.click(screen.getByRole('button', { name: /^Site pieces/ }))
+    expect(prefs().buildWith).toBe('site')
+    setPrefs({ buildWith: 'auto' })
+  }, 60_000)
+})
+
 describe('what the wizard puts right', () => {
-  it('claims ramps only for maps that get them as they open', () => {
-    expect(putRight(8, 328, true)).toBe('Fixed for you: ramps on 8 steep stairs, 328 invisible walls removed.')
-    expect(putRight(1, 0, true)).toBe('Fixed for you: a ramp on 1 steep staircase.')
-    expect(putRight(16, 8, false)).toBe('Fixed for you: 8 invisible walls removed. 16 steep stairs: Fix all in the Check tab adds ramps.')
-    expect(putRight(0, 0, true)).toBe('')
+  it('says what every map gets before it is shown', () => {
+    expect(putRight(8, 328)).toBe('Fixed for you: ramps on 8 steep stairs, 328 invisible walls removed.')
+    expect(putRight(1, 0)).toBe('Fixed for you: a ramp on 1 steep staircase.')
+    expect(putRight(0, 8)).toBe('Fixed for you: 8 invisible walls removed.')
+    expect(putRight(0, 0)).toBe('')
   })
 })

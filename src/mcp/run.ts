@@ -24,7 +24,8 @@ import { LAYOUTS, SETTINGS } from '../lib/mapWizard'
 import { queueEdits } from '../lib/pendingEdits'
 import { PHYSICS_PRESETS } from '../lib/physicsProps'
 import { ALL_PREFABS } from '../lib/prefabRegistry'
-import { GAME_MODES, newProject, type Project, type Vec3 } from '../lib/project'
+import { nameApart } from '../lib/myWork'
+import { GAME_MODES, startProject, type Project, type Vec3 } from '../lib/project'
 import { PASS } from '../lib/wizardClient'
 import { refreshSetup, useSetupStore } from '../lib/setup'
 import { SHAPE_PRESETS } from '../lib/shapes'
@@ -195,7 +196,7 @@ async function show(id: string, go: Go): Promise<Project> {
 async function createMap(a: Args, go: Go): Promise<ToolResult> {
   const name = str(a.name).slice(0, 40) || 'New map'
   let project: Project, note = '', checks = false
-  if (a.blank === true) project = newProject(name)
+  if (a.blank === true) project = startProject(name)
   else {
     const plan = planFromAction({ do: 'generate_map', ...a, name, ...(a.city ? { generator: 'city', size: a.city } : {}) } as Extract<AiAction, { do: 'generate_map' }>)
     const want = str(a.pieces) || 'auto'
@@ -209,6 +210,7 @@ async function createMap(a: Args, go: Go): Promise<ToolResult> {
     if (made.job) queueEdits(project.id, made.job)
     note = plan.city ? `A whole city (${plan.city}).` : `${SETTINGS[plan.options.setting].label}, ${LAYOUTS[plan.options.layout].label}, ${plan.options.players} players, seed ${plan.options.seed}, built from ${usesGame ? 'the player\'s game models' : 'Map Studio\'s own pieces'}.`
   }
+  await nameApart(project)
   await db.putProject({ id: project.id, name: project.name, updated_at: project.updated_at, project })
   void requestPersistence()
   await show(project.id, go)

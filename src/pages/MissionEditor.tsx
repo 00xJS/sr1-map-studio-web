@@ -20,8 +20,11 @@ import {
 } from '../lib/mission/model'
 import { charLabel, extraName, firstPart, pinsOf, roomAsk, spotOf, withSpot, type Pin, type Target } from '../lib/mission/pins'
 import { roomKey, SIGHT, type Room, type RoomAsk } from '../lib/mission/room'
-import { getMission, listMissions, saveMission } from '../lib/mission/store'
+import { getMission, listMissions } from '../lib/mission/store'
+import { db } from '../lib/db'
 import { WeaponPicks } from '../WeaponPicks'
+import { InBin } from './InBin'
+import { missionChanged, MissionNotice, unsavedMission, useMissionSaves } from './missionSaves'
 import { Check, Field, NumberInput, Status, toast, toastError } from '../ui'
 
 /** What the next click on the map puts down. */
@@ -104,19 +107,19 @@ export default function MissionEditor() {
   const [find, setFind] = useState('')
   const past = useRef<Mission[]>([])
   const [undos, setUndos] = useState(0)
+  const [binned, setBinned] = useState(false)
 
   useEffect(() => {
-    getMission(id).then((x) => setM(x ?? null)).catch((e) => { setM(null); toastError(e) })
+    // (One left while the browser refused to save it: what this tab still has is the latest.)
+    const held = unsavedMission(id)
+    if (held) { setBinned(false); setM(held) } else getMission(id).then(async (x) => { setBinned(!x && (await db.binned('mission', id))); setM(x ?? null) }).catch((e) => { setM(null); toastError(e) })
     listMissions().then(setOthers).catch(() => {})
     loadCityMap().then(setMap).catch(() => setMap(null))
   }, [id])
 
-  // Saved a moment after the last change, and at once when the page goes.
-  const now = useRef<Mission | null>(null), dirty = useRef(false)
+  const now = useRef<Mission | null>(null)
   now.current = m ?? null
-  const flush = useCallback(() => { if (dirty.current && now.current) { dirty.current = false; saveMission(now.current).catch(toastError) } }, [])
-  useEffect(() => { if (!dirty.current) return; const t = setTimeout(flush, 500); return () => clearTimeout(t) }, [m, flush])
-  useEffect(() => { window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush() } }, [flush])
+  useMissionSaves(id, m)
 
   /** Changes the mission. `keep` false while a drag is under way: the whole drag is one undo step. */
   const before = useRef<Mission | null>(null)
@@ -126,13 +129,13 @@ export default function MissionEditor() {
     before.current ??= cur
     if (keep) { past.current = [...past.current.slice(-49), before.current]; before.current = null; setUndos(past.current.length) }
     const next = { ...f(cur), updated_at: new Date().toISOString() }
-    now.current = next; dirty.current = true
+    now.current = next; missionChanged(next)
     setM(next)
   }, [])
   const undo = useCallback(() => {
     const p = past.current.pop()
     if (!p) return
-    setUndos(past.current.length); before.current = null; now.current = p; dirty.current = true
+    setUndos(past.current.length); before.current = null; now.current = p; missionChanged(p)
     // The step being worked on stays open when it's still there.
     setSel((c) => (c && spotOf(p, c) ? c : c?.at === 'step' && p.steps[c.step] ? { ...c, part: firstPart(p, c.step) } : null))
     setM(p)
@@ -182,7 +185,7 @@ export default function MissionEditor() {
         let next = now.current
         for (const q of pinsOf(next)) if (q.spot.y === null && q.spot.x === x && q.spot.z === z) next = withSpot(next, q.target, { ...q.spot, y: f.y })
         // Not when it has moved on meanwhile, nor in the middle of a drag (the release asks again).
-        if (next !== now.current && !before.current) { now.current = next; dirty.current = true; setM(next) }
+        if (next !== now.current && !before.current) { now.current = next; missionChanged(next); setM(next) }
       }
     } finally { filling.current = false }
   }, [map, readFloors])
@@ -270,6 +273,7 @@ export default function MissionEditor() {
   }, [pins, m, sel, tool])
 
   if (m === undefined || map === undefined) return <div className="page"><p className="muted">Loading…</p></div>
+  if (m === null && binned) return <InBin kind="mission" id={id} />
   if (m === null) return <div className="page"><h1>Mission not found</h1><p>It may have been deleted, or made on another device. <Link to="/missions">Back to missions</Link></p></div>
 
   const iconOf = (i: number) => pins.find((p) => p.target.at === 'step' && p.target.step === i)?.icon
@@ -426,6 +430,7 @@ export default function MissionEditor() {
         <button className="primary" disabled={!canExport(issues)} title={canExport(issues) ? 'A zip with the mod: unpack it into SaintsReborn/dist/mods' : 'Fix what is marked red first'} onClick={() => void save()}>Download the mod</button>
         <Status id="missions" />
       </div>
+      <MissionNotice mission={m} />
       <div className="mission-studio">
         {map ? (
           flat
