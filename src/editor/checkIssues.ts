@@ -94,7 +94,7 @@ export function buildIssues({ checklist, report, stairs, slivers, removeWalls }:
     const n = `${slivers.count} invisible wall${slivers.count === 1 ? '' : 's'}`
     const places = slivers.places.slice(0, 6)
     out.push(removeWalls
-      ? { id: 'walls', rank: 3, text: `${n}: left out of the collision at export.`, why: WHY.walls, places }
+      ? { id: 'walls', rank: 3, text: `${n} taken care of: players won't bump into ${slivers.count === 1 ? 'it' : 'them'} in the game.`, why: WHY.walls, places }
       : { id: 'walls', rank: 1, text: `${n}: players bump into nothing.`, why: WHY.walls, auto: { fix: { kind: 'walls' }, label: 'Remove at export' }, places })
   }
   return out.map((x, i) => [x, i] as const).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(([x]) => x)

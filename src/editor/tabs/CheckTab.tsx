@@ -112,7 +112,7 @@ export function CheckTab({ onSamples }: { onSamples: () => void }) {
         <span className="section-title">When it's built</span>
         <div data-setting="Remove invisible walls">
           <Check checked={removeWalls} onChange={(v) => useEditor.getState().update('Remove invisible walls', (d) => { d.settings.remove_invisible_walls = v })}>
-            <span className="stack tight"><span>Remove invisible walls</span><span className="faint small">Leaves paper-thin triangles out of the collision, so players don't bump into nothing.</span></span>
+            <span className="stack tight"><span>Remove invisible walls</span><span className="faint small">Paper-thin bits of a model that nobody can see but players bump into are left out in the game.</span></span>
           </Check>
         </div>
       </div>

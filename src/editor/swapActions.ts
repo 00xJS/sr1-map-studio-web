@@ -9,6 +9,7 @@ import { turn } from '../lib/sampleKit'
 import type { FileRef, Project, SceneItem, Vec3 } from '../lib/project'
 import { entryById, loadIndex } from '../lib/gameObjects/client'
 import { gameObjectItem, gameRefOf, sinkUnits } from '../lib/gameObjects/place'
+import { displayName } from '../lib/gameObjects/tags'
 import type { GameObjectEntry } from '../lib/gameObjects/indexer'
 import { fitTurn, prefabBox, type SwapOption, type SwapSpot } from '../lib/gameObjects/swap'
 import { mainKey } from '../lib/keys'
@@ -72,7 +73,7 @@ export async function spotOf(it: SceneItem, p: Project): Promise<SwapSpot> {
   const entry = await entryOf(it).catch(() => undefined)
   return {
     long: Math.max(st.ex, st.ez) * ws, short: Math.min(st.ex, st.ez) * ws, h: st.h * ws,
-    label: it.prefab ? ALL_PREFABS[it.prefab.key]?.label ?? it.name : entry?.name ?? it.name,
+    label: it.prefab ? ALL_PREFABS[it.prefab.key]?.label ?? it.name : (entry ? displayName(entry) : it.name),
     ...(entry ? { entry } : {}), ...(it.prefab ? { prefab: it.prefab.key } : {}),
   }
 }

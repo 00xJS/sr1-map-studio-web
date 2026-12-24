@@ -131,7 +131,7 @@ export default function Connect() {
       </Row>
 
       <Row id="gameFolder" ok={s.loaded ? !!s.gameFolder : null} status={s.gameFolder ? <>“{s.gameFolder.name}”{s.gameFolder.ready ? '' : ' · the browser asks again next time'}</> : s.loaded ? 'Not chosen' : 'Checking…'}>
-        <p className="small muted">{found ? 'Found on this PC. If you play from another copy of Saints Reborn, choose that one.' : <>Your Saints Reborn folder (or <code>dist\game\packfiles</code> inside it). {PORTABLE ? 'Map Studio looked in the usual places and didn\'t find it.' : 'The browser reads the packfiles it needs by byte range and remembers the folder, never the files.'}</>}</p>
+        <p className="small muted">{found ? 'Found on this PC. If you play from another copy of Saints Reborn, choose that one.' : <>Your Saints Reborn folder (or <code>dist\game\packfiles</code> inside it). {PORTABLE ? 'Map Studio looked in the usual places and didn\'t find it.' : 'The browser reads only the parts it needs. It remembers the folder and uploads nothing.'}</>}</p>
         <div className="row wrap">
           {folderPickerSupported()
             ? <button className="sm primary" disabled={busy} onClick={() => run(async () => { await pickGameFolder(); await refreshSetup() })}>{s.gameFolder ? 'Choose another folder…' : 'Choose folder…'}</button>
@@ -169,7 +169,7 @@ export default function Connect() {
       <div className="callout">
         <div className="col small">
           <b>Why it works this way</b>
-          <span>Exported Saints Row maps contain game data, so the hub only shares <i>projects</i>: your own models, textures, spawns and settings. Anyone who opens a shared map exports it with their own data pack. Files from your game install (like a CTS template or a map you import from the game) stay on your device too.</span>
+          <span>An installed Saints Row map has parts of the game in it, so sharing only sends your <i>project</i>: your own models, textures, spawns and settings. Anyone who opens a shared map exports it with their own data pack. Anything from your own game stays on your device.</span>
         </div>
       </div>
     </div>

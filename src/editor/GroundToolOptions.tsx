@@ -8,7 +8,7 @@ import { useEditor } from './store'
 import { NumberInput, toastError } from '../ui'
 import { peak, steepest, type Brush } from '../lib/terrain'
 import type { SceneItem } from '../lib/project'
-import { fmtUnits } from '../lib/units'
+import { fmtUnits, toMetres, toUnits } from '../lib/units'
 import { mainKey } from '../lib/keys'
 
 const BRUSHES: [Brush, string, string][] = [
@@ -30,6 +30,10 @@ export function GroundToolOptions({ tool }: { tool: 'sculpt' | 'road' }) {
   const g = useGround()
   const hasTerrain = useEditor((s) => !!s.project?.scene_items.some((it) => it.shape?.kind === 'terrain'))
   const road = g.road
+  const ws = useEditor((s) => s.project?.settings.world_scale || 0.5)
+  /** A road's size, shown and typed in metres. */
+  const metres = (value: number, min: number, max: number, step: number, set: (units: number) => void) =>
+    <NumberInput min={toMetres(min, ws)} max={toMetres(max, ws)} step={toMetres(step, ws)} digits={2} value={toMetres(value, ws)} onChange={(v) => set(+toUnits(v, ws).toFixed(4))} />
   const setRoad = (p: Partial<typeof road>) => g.set({ road: { ...road, ...p } })
   if (tool === 'sculpt') return (
     <>
@@ -38,16 +42,16 @@ export function GroundToolOptions({ tool }: { tool: 'sculpt' | 'road' }) {
           <button key={b} className={'sm' + (g.brush === b ? ' on' : '')} title={hint} onClick={() => g.set({ brush: b })}>{label}</button>
         ))}
       </div>
-      <label className="row small" title="Brush size, editor units (2 = 1 m)">Size
-        <input type="range" min={3} max={60} step={1} value={g.radius} onChange={(e) => g.set({ radius: +e.target.value })} />
+      <label className="row small" title="How far the brush reaches from its middle">Size
+        <input type="range" min={3} max={60} step={1} value={g.radius} onChange={(e) => g.set({ radius: +e.target.value })} /> {fmtUnits(g.radius, ws)}
       </label>
       <label className="row small" title="How fast the brush works">Strength
         <input type="range" min={1} max={20} step={0.5} value={g.strength} onChange={(e) => g.set({ strength: +e.target.value })} />
       </label>
       <label className="row small" title="Keep every slope at 45° or gentler, so players can walk up anything"><input type="checkbox" checked={g.walkable} onChange={(e) => g.set({ walkable: e.target.checked })} /> Walkable slopes</label>
       <span className="row">
-        <select value={g.terrainSize} onChange={(e) => g.set({ terrainSize: +e.target.value })} title="Width and depth of a new terrain (units; 2 units = 1 m)">
-          {[80, 120, 160, 200, 256].map((s) => <option key={s} value={s}>{s} × {s}</option>)}
+        <select value={g.terrainSize} onChange={(e) => g.set({ terrainSize: +e.target.value })} title="Width and depth of a new terrain" aria-label="Size of a new terrain">
+          {[80, 120, 160, 200, 256].map((s) => <option key={s} value={s}>{+toMetres(s, ws).toFixed(1)} × {+toMetres(s, ws).toFixed(1)} m</option>)}
         </select>
         <button className={'sm' + (hasTerrain ? '' : ' primary')} onClick={addTerrainHere} title="A flat grassy terrain at the middle of the view, ready to sculpt">+ Add terrain</button>
       </span>
@@ -56,17 +60,17 @@ export function GroundToolOptions({ tool }: { tool: 'sculpt' | 'road' }) {
   )
   return (
     <>
-      <label className="row small road-number" title="Kerb to kerb (units; 14 = two 3.5 m lanes)">Width
-        <NumberInput min={6} max={40} step={1} value={road.width} onChange={(width) => setRoad({ width })} />
+      <label className="row small road-number" title="Kerb to kerb: two lanes are 7 m">Width (m)
+        {metres(road.width, 6, 40, 1, (width) => setRoad({ width }))}
       </label>
-      <label className="row small road-number" title="Sidewalk each side, kerb included; 0 for none">Sidewalks
-        <NumberInput min={0} max={14} step={0.5} value={road.walk} onChange={(walk) => setRoad({ walk })} />
+      <label className="row small road-number" title="Sidewalk each side, kerb included; 0 for none">Sidewalks (m)
+        {metres(road.walk, 0, 14, 0.5, (walk) => setRoad({ walk }))}
       </label>
       <select value={road.lines} onChange={(e) => setRoad({ lines: e.target.value })} title="Lane markings">
         <option value="dashed">Dashed line</option><option value="double">Double yellow</option><option value="none">No markings</option>
       </select>
-      <label className="row small road-number" title="Units between street lamps; 0 for none">Lamps every
-        <NumberInput min={0} max={120} step={2} value={road.lamps} onChange={(lamps) => setRoad({ lamps })} />
+      <label className="row small road-number" title="How far apart the street lamps stand; 0 for none">Lamps every (m)
+        {metres(road.lamps, 0, 120, 2, (lamps) => setRoad({ lamps }))}
       </label>
       {g.draft > 0 && <span className="row">
         <button className="sm primary" onClick={finishRoad} disabled={g.draft < 2} title={[mainKey('road-finish'), 'click the last point again'].filter(Boolean).join(', or ')}>Finish road</button>

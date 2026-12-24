@@ -115,7 +115,7 @@ export function checkPublishFiles(files: PublishFile[], limits: PublishLimits = 
     total += f.size
     const text = f.textHead ?? decode(f.head)
     const game = gameSignature(f.head, f.name, text)
-    if (game) { problems.push(`${f.name} is Saints Row game data (${game}). Game files can't be shared on the hub.`); continue }
+    if (game) { problems.push(`${f.name} is Saints Row game data (${game}). Game files can't be shared.`); continue }
     if (f.size === 0) { problems.push(`${f.name} is empty.`); continue }
     if (!fileKind({ name: f.name, head: f.head, textHead: text })) {
       problems.push(`${f.name} isn't a supported file type. Only OBJ/MTL models and PNG, JPEG, BMP, GIF, WebP, TGA, DDS or TIFF images can be shared.`)
@@ -237,7 +237,7 @@ export function projectUploadPlan(source: Project): UploadPlan {
     const list = [...names]
     const shown = list.length > 3 ? `${list.slice(0, 3).join(', ')} and ${list.length - 3} more` : list.join(', ')
     const setting = owner.includes('(map settings)')
-    blockers.push(`${owner} uses ${list.length === 1 ? 'a file' : `${list.length} files`} from your Saints Row game files (${shown}). Game data can't be shared on the hub; ${setting ? 'clear it so players use the default from their own data pack' : 'remove it or replace it with your own files'} before publishing.`)
+    blockers.push(`${owner} uses ${list.length === 1 ? 'a file' : `${list.length} files`} from your Saints Row game files (${shown}). Game data can't be shared; ${setting ? 'clear it so players use the default from their own data pack' : 'remove it or replace it with your own files'} before publishing.`)
   }
   const seen = new Map<string, number>()
   for (const f of upload) seen.set(f.ref.hash, f.ref.size)

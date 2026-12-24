@@ -281,6 +281,11 @@ export interface PrefabDef {
   make: (x: number, z: number, rot: number, y: number, p?: Params) => Part[]
 }
 
+const LENGTH = /width|length|height|depth|spacing|\bgap|radius|thickness|diameter|\bspan|\breach|opening|raised to|\brise\b|ring size|sidewalks/i
+
+/** Whether a setting is a length in editor units, so the panel shows it in metres. A size of a few is a multiple ("1.2 times"), and one named "(m)" is in metres already. */
+export const isLength = (d: ParamDef): boolean => d.kind === 'number' && !d.label.includes('(m)') && (LENGTH.test(d.label) || (/size$/i.test(d.label) && (d.max ?? 0) >= 14))
+
 /** A prefab's settings with every default filled in. */
 export const prefabParams = (def: PrefabDef, p: Params = {}): Params =>
   Object.fromEntries((def.params ?? []).map((d) => [d.key, p[d.key] ?? d.default]))
@@ -300,7 +305,7 @@ const FRONT_OPTIONS: [string, string][] = [['S', 'Front toward +Z'], ['N', 'Fron
 const buildingParams = (w: number, d: number, h: number, style: Style): ParamDef[] => [
   { key: 'w', label: 'Width', kind: 'number', min: 6, max: 120, step: 1, default: w },
   { key: 'd', label: 'Depth', kind: 'number', min: 6, max: 120, step: 1, default: d },
-  { key: 'h', label: 'Height (7 = one floor)', kind: 'number', min: 4, max: 140, step: 1, default: h },
+  { key: 'h', label: 'Height', hint: 'A floor is 3.5 m', kind: 'number', min: 4, max: 140, step: 1, default: h },
   { key: 'style', label: 'Style', kind: 'select', options: STYLE_OPTIONS, default: style },
   { key: 'front', label: 'Shop front', kind: 'select', options: FRONT_OPTIONS, default: 'S' },
 ]

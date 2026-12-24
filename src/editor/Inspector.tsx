@@ -22,7 +22,7 @@ import { MARKER_HINTS, SIMPLE_MARKERS, markerLabel } from '../lib/labels'
 import { PIMP_EXIT, isCustomNative, isGlass, isProp, markerYaw, setMarkerType, type Light, type Marker, type Project, type SceneItem, type Vec3 } from '../lib/project'
 import { RETAIL_MARKER_TYPES } from '../lib/retailModes'
 import { ALL_PREFABS } from '../lib/prefabRegistry'
-import { prefabParams } from '../lib/prefabs'
+import { isLength, prefabParams } from '../lib/prefabs'
 import { photoAspect } from '../lib/prefabsSigns'
 import { pickupRespawnMs } from '../lib/player'
 import { py } from '../lib/py'
@@ -148,8 +148,10 @@ function MultiInspector({ indices }: { indices: number[] }) {
           <button className="sm danger" onClick={() => act.removeItems(selectedItems())}>Delete {items.length}</button>
         </div>
         <LayerField indices={indices} />
-        <SaveMine indices={indices} suggest={grouped ? 'My group' : 'My piece'} />
-        <SimilarButtons indices={indices} />
+        <div className="row wrap">
+          <SaveMine indices={indices} suggest={grouped ? 'My group' : 'My piece'} />
+          <SimilarButtons indices={indices} />
+        </div>
         <span className="faint small">{grouped ? 'A group: clicking any part picks the whole group. ' : ''}Drag the arrows to move them together. Shift+click an object to add or remove it, or hold Shift and draw a box.</span>
       </div>
       <TogetherPanel indices={indices} />
@@ -186,9 +188,9 @@ function ObjectInspector({ it, index }: { it: SceneItem; index: number }) {
         <div className="row wrap">
           <SaveMine indices={[index]} suggest={it.name} />
           {quick && <button className="sm quiet start" onClick={() => addQuick(quick)} title="Another of these with one key: it goes on the quick bar at the bottom of the view">+ Add to quick bar</button>}
+          <SimilarButtons indices={[index]} />
         </div>
         <span className="faint small">Drag the coloured arrows in the view to move it. Shift+click other objects to pick several, or hold Shift and draw a box round them.</span>
-        <SimilarButtons indices={[index]} />
         {it.game_object && <span className="small muted">From your game files: usable in your own maps, not shareable (share links and the Showcase leave it out; backups carry only where it came from).</span>}
       </div>
 
@@ -743,6 +745,7 @@ function PrefabSettings({ it, index }: { it: SceneItem; index: number }) {
   useEffect(() => () => { if (Object.keys(pending.current).length && sent.current !== pending.current) void apply(pending.current) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const change = (k: string, v: number | string) => setDraft((x) => ({ ...x, [k]: v }))
   const params = def.params!.filter((d) => d.kind !== 'path')
+  const metres = useScale() * it.scale
   return (
     <div className="section">
       <div className="row between"><span className="section-title">{def.label} settings</span>{busy && <span className="faint small">Rebuilding…</span>}</div>
@@ -753,7 +756,7 @@ function PrefabSettings({ it, index }: { it: SceneItem; index: number }) {
       ))}
       <div className="form-grid">
         {params.filter((d) => d.kind !== 'text').map((d) => (
-          <Field key={d.key} label={d.label} hint={d.hint}>
+          <Field key={d.key} label={isLength(d) ? d.label + ' (m)' : d.label} hint={d.hint}>
             {d.kind === 'select'
               ? <select value={String(values[d.key])} onChange={(e) => change(d.key, e.target.value)}>{d.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
               : d.kind === 'color'
@@ -763,7 +766,9 @@ function PrefabSettings({ it, index }: { it: SceneItem; index: number }) {
                     {values[d.key] ? <button className="sm" title="Use the style's own colour" onClick={(e) => { e.preventDefault(); change(d.key, '') }}>Reset</button> : <span className="faint small">Style's</span>}
                   </div>
                 )
-                : <NumberInput value={Number(values[d.key])} min={d.min} max={d.max} step={d.step} onChange={(v) => change(d.key, v)} />}
+                : isLength(d)
+                  ? <NumberInput value={toMetres(Number(values[d.key]), metres)} min={toMetres(d.min ?? 0, metres)} max={toMetres(d.max ?? 1000, metres)} step={+toMetres(d.step ?? 1, metres).toFixed(3)} digits={2} onChange={(v) => change(d.key, +toUnits(v, metres).toFixed(4))} />
+                  : <NumberInput value={Number(values[d.key])} min={d.min} max={d.max} step={d.step} onChange={(v) => change(d.key, v)} />}
           </Field>
         ))}
       </div>

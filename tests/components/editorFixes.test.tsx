@@ -48,13 +48,13 @@ describe("a prefab's settings", () => {
     act(() => st().select({ kind: 'item', index: 1 }))
     render(<SelectionInspector />)
     act(() => st().update('Move point', (d) => { d.scene_items[1].prefab!.params.path = '[[[0,0],[99,0]]]' }))
-    type(field('Road width'), '20')
+    type(field('Road width (m)'), '10')
     await waitFor(() => expect(width().width).toBe(20))
     expect(width().path).toBe('[[[0,0],[99,0]]]')
     // Undo shows in the panel, and the next change doesn't bring the undone one back.
     act(() => st().undo())
-    expect(field('Road width').value).toBe('14')
-    type(field('Lamp spacing'), '40')
+    expect(field('Road width (m)').value).toBe('7')
+    type(field('Lamp spacing (m)'), '20')
     await waitFor(() => expect(width().lamps).toBe(40))
     expect(width().width).toBe(14)
   })
@@ -63,7 +63,7 @@ describe("a prefab's settings", () => {
     open([item('floor'), road('[[[0,0],[10,0]]]')])
     act(() => st().select({ kind: 'item', index: 1 }))
     render(<SelectionInspector />)
-    type(field('Road width'), '22')
+    type(field('Road width (m)'), '11')
     act(() => st().select(null))
     await waitFor(() => expect(width().width).toBe(22))
     expect(updatePrefab).toHaveBeenCalledTimes(1)
@@ -73,10 +73,10 @@ describe("a prefab's settings", () => {
 it("the road tool's numbers take what is typed, up to their limit", () => {
   open([item('floor')])
   render(<GroundToolOptions tool="road" />)
-  const input = screen.getByText('Width').querySelector('input')!
-  type(input, '12')
+  const input = screen.getByText('Width (m)').querySelector('input')!
+  type(input, '6')
   expect(useGround.getState().road.width).toBe(12)
-  type(input, '62')
+  type(input, '31')
   expect(useGround.getState().road.width).toBe(40)
 })
 

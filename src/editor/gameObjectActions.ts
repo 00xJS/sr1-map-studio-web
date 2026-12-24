@@ -28,12 +28,12 @@ export const placeGameObject = command(async (edits: Edits, id: string, at: Vec3
   // Not on a map opened while it loaded (an AI reply mid-way when the map changed, too).
   stillCurrent(run)
   const st = useEditor.getState()
-  edits.update('Add ' + e.name, (d) => {
+  edits.update('Add ' + item.name, (d) => {
     Object.assign(d.files, files)
     d.scene_items.push(item)
   })
   st.select({ kind: 'item', index: currentProject()!.scene_items.length - 1 })
-  st.log(`Added ${e.name} from your game files (${e.size.join(' × ')} m). It is yours to use in your own maps; it can't be shared or published.`)
+  st.log(`Added ${item.name} from your game files (${e.size.join(' × ')} m). It is yours to use in your own maps; it can't be shared or published.`)
 })
 
 /** The placement ghost: the object itself, small textures. */

@@ -101,7 +101,16 @@ function MirrorMode() {
         <button className={'sm' + (on ? ' on' : '')} aria-pressed={on} onClick={() => useEditor.getState().set({ mirror: !on })}
           title={mainKey('mirror')}>{on ? '⇄ Mirror mode is on' : '⇄ Mirror mode'}</button>
       </div>
-      <span className="faint small">What you change on one half happens on the other too: moves, turns, size, paint and settings, new objects, markers and lights, and deletes. Turned 180° about the middle of the spawns as they are when you turn it on (the map's centre while there are fewer than two), red and blue spawns swapped. One Undo takes back both. Something moved onto the middle and its twin become one. Not copied: the AI's edits, the Check tab's fixes, and spawns, weapons and stair ramps placed automatically.</span>
+      <span className="faint small">What you change on one half of the map happens on the other too.</span>
+      <details className="small">
+        <summary>How it works</summary>
+        <ul className="faint small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+          <li>The other half is this one turned half way round the middle of the spawns, with red and blue swapped.</li>
+          <li>One Undo takes back both.</li>
+          <li>Something moved onto the middle and its twin become one.</li>
+          <li>Not copied: the AI's edits, the Check tab's fixes, and anything placed automatically.</li>
+        </ul>
+      </details>
       {sym && cost && <span className="small" data-testid="mirror-numbers">
         Twins: {sym.objects} of {sym.totalObjects} objects, {sym.markers} of {sym.totalMarkers} markers{sym.totalLights ? `, ${sym.lights} of ${sym.totalLights} lights` : ''}.{' '}
         {!cost.count ? 'Every spawn, weapon and drop-off has its twin.'

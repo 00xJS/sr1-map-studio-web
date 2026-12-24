@@ -11,6 +11,7 @@ import { parseObj } from '../geometry'
 import type { FileRef, Project, SceneItem } from '../project'
 import { getObject } from './client'
 import { sinkOf } from './stand'
+import { displayName } from './tags'
 import type { GameObjectEntry } from './indexer'
 import type { Part } from '../sampleKit'
 import type { ObjectResult, ObjectTexture } from './worker'
@@ -223,7 +224,7 @@ export async function gameObjectItem(e: GameObjectEntry, at: [number, number, nu
   const s = await objectFiles(e, ws)
   const game_object: GameObjectRef = { source: 'game', pack: e.pack, chunk: e.chunk, record: e.record, ...(e.parts ? { parts: e.parts } : {}), id: e.id, ws }
   const item: SceneItem = {
-    uid: crypto.randomUUID(), name: e.name, path: s.path, source_path: s.path,
+    uid: crypto.randomUUID(), name: displayName(e), path: s.path, source_path: s.path,
     position: at, rotation: [0, rot, 0], scale: 1,
     textures: { ...s.textures }, alpha: { ...s.alpha }, surface_ids: { ...s.surface_ids }, physics_intent: 'Static',
     triangles: s.triangles, game_object, ...(s.look ? { game_look: s.look } : {}),

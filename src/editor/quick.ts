@@ -6,6 +6,7 @@ import { TOOL_ENTRIES, chooseTool } from './Tools'
 import { markPrefabUsed } from './prefabLists'
 import { readMyPrefab } from './myPrefabs'
 import { entryById, useGameObjects } from '../lib/gameObjects/client'
+import { displayName } from '../lib/gameObjects/tags'
 import { prefabEntries } from '../lib/prefabIndex'
 import { SHAPE_PRESETS } from '../lib/shapes'
 import type { SceneItem } from '../lib/project'
@@ -15,6 +16,8 @@ import { toast } from '../ui'
 
 const rest = (id: string) => id.slice(id.indexOf(':') + 1)
 
+const pieceName = (id: string): string | null => { const e = entryById(id); return e ? displayName(e) : null }
+
 /** What a place holds, in words; null when it isn't there any more (a saved piece that was deleted). */
 export function quickLabel(id: string): string | null {
   const key = rest(id)
@@ -22,7 +25,7 @@ export function quickLabel(id: string): string | null {
   if (id.startsWith('shape:')) return SHAPE_PRESETS[key]?.label ?? null
   if (id.startsWith('mine:')) return readMyPrefab(key)?.name ?? null
   // The player's game library loads after the editor: until then it's there, without its name.
-  if (id.startsWith('game:')) return useGameObjects.getState().entries ? entryById(key)?.name ?? null : 'Game piece'
+  if (id.startsWith('game:')) return useGameObjects.getState().entries ? pieceName(key) : 'Game piece'
   return prefabEntries().find((e) => e.shape === id)?.label ?? null
 }
 

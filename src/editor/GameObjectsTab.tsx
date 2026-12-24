@@ -139,7 +139,7 @@ export function GameObjectsTab({ query, current, onChoose, onHover }: { query: s
   const favList = query ? [] : mine(favs), recentList = query || cat !== 'All' ? [] : mine(recent)
   const grid = (l: GameObjectEntry[]) => <div className="prefab-grid">{l.map((e) => <Tile key={e.id} e={e} on={current === 'game:' + e.id} fav={favSet.has('game:' + e.id)} onChoose={onChoose} onHover={onHover} />)}</div>
 
-  const head = <p className="faint small game-notice">{NOTICE} Read from your own Saints Reborn install in this browser; nothing is uploaded, and maps that use them can't go on the hub, the Showcase or a share link.</p>
+  const head = <p className="faint small game-notice">{NOTICE} Read from your own Saints Reborn install in this browser; nothing is uploaded, and maps that use them can't go on the Showcase or a share link.</p>
 
   if (status === 'indexing') {
     const pct = progress?.total ? Math.round((100 * progress.done) / progress.total) : 0

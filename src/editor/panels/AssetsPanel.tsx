@@ -68,7 +68,7 @@ export function AssetsPanel() {
               </select>
               <button disabled={busy} onClick={() => run(() => act.addGlass(style, center() as any))}>+ Add glass</button>
             </div>
-            <p className="faint small">Native pane: {catalogs.glass_size.map((v) => v.toFixed(2)).join(' × ')} game units. Move, rotate or duplicate it; export embeds its collision and shatter effect.</p>
+            <p className="faint small">A window from the game, {catalogs.glass_size.map((v) => v.toFixed(2)).join(' × ')} m, that shatters when shot. Its size is fixed; move, turn or copy it.</p>
           </>
         ) : <p className="faint small">Needs the glass prefab from your data pack. <Link to="/setup">Set up data pack</Link></p>}
       </div>
