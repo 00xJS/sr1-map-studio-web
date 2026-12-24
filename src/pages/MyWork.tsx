@@ -53,7 +53,8 @@ export function Thumb({ blob, none = 'No preview yet' }: { blob?: Blob; none?: s
     if (!blob) return
     const u = URL.createObjectURL(blob)
     setUrl(u)
-    return () => URL.revokeObjectURL(u)
+    // A little later: the list can be read again while this picture is still loading.
+    return () => { setTimeout(() => URL.revokeObjectURL(u), 5000) }
   }, [blob])
   return <div className="thumb">{url ? <img src={url} alt="" /> : <span>{none}</span>}</div>
 }
