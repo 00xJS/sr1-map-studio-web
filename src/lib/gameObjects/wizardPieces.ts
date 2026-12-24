@@ -740,6 +740,7 @@ export class GamePieces {
    */
   private withPartners(e: GameObjectEntry, label: string, at: Vec3, rot: number, copies = 1): Part[] {
     const out = [exactStandIn(e, label, at, rot, undefined, this.ext.get(e.id))]
+    let low = at[1]
     for (const id of this.rule?.(e).needs ?? []) {
       const q = this.byId.get(id), spots = neededSpots(e, id, this.byId)
       if (!q) continue
@@ -747,10 +748,12 @@ export class GamePieces {
         const [dx, dz] = turn(-a.at[0] * M, a.at[2] * M, rot)
         out.push(exactStandIn(q, label, [at[0] + dx, at[1] + a.at[1] * M, at[2] + dz], rot + (a.yaw * 180) / Math.PI, undefined, this.ext.get(id)))
         this.spend(q.tris * copies, q.tex)
+        // (What ends under it holds nothing up: the stone a gate has down in the ground.)
+        if (a.at[1] + q.size[2] >= -0.05) low = Math.min(low, at[1] + a.at[1] * M)
       }
     }
     // The lowest of them stands on the floor (a fence stands up on its base, not the base down in the ground).
-    const up = at[1] - Math.min(...out.map((p) => p.at[1]))
+    const up = at[1] - low
     return together(e, up > 0.005 ? out.map((p) => ({ ...p, at: [p.at[0], r2(p.at[1] + up), p.at[2]] as Vec3 })) : out)
   }
 
